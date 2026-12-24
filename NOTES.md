@@ -20,3 +20,12 @@ Decisions made while building overnight. Each says why, and what it costs if wro
 - **A settled conflict, or a day that gains a time, is reported as `Moved`.** The plan has no separate kind for these.
 - **Deadlines removed from LEARN are not reported or deleted.** They look the same as a failed check. Cost: cancelled work stays in the list.
 - **For Task 6: pass unchanged items to `save` too.** `diff` does not report a new weight or title, but `save` stores it.
+
+## Task 5: calendar feed
+
+- **Keychain storage was not written.** It needs a Mac to check. `feed_deadlines` takes the link as an argument and nothing stores it yet.
+- **The feed layout is a guess until you try a real one.** I assumed the course is in `LOCATION`, the due time is `DTSTART`, and titles end in " - Due" (which is removed so they match the dropbox title). Cost if wrong: duplicate items or odd course names, not wrong dates, unless `DTSTART` is not the due time. Check that one first.
+- **Other events stay in, with their full title**, such as "Quiz 1 - Availability Ends". Nothing is dropped silently.
+- **A time with no time zone, or an unknown one, becomes "date needed"**, following the "never guess" rule.
+- **A partly unreadable calendar is an error**, not a shorter list.
+- **Repeating events show their first date only.** Due dates should not repeat.

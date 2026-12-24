@@ -1,5 +1,8 @@
+pub mod feed;
 pub mod merge;
 pub mod store;
+#[cfg(test)]
+mod test_server;
 pub mod types;
 
 pub fn run() {

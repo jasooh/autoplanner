@@ -102,6 +102,7 @@ dependencies = [
  "chrono",
  "chrono-tz",
  "icalendar",
+ "regex",
  "reqwest",
  "rusqlite",
  "serde",
