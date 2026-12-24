@@ -1,3 +1,5 @@
+pub mod merge;
+pub mod store;
 pub mod types;
 
 pub fn run() {
