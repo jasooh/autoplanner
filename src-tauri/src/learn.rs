@@ -6,10 +6,10 @@ use std::{collections::HashSet, sync::LazyLock};
 use chrono::{DateTime, Days, NaiveDate, NaiveTime, SecondsFormat, Utc};
 use chrono_tz::America::Toronto;
 use regex::Regex;
-use reqwest::Client;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use tauri::Url;
 
+use crate::access::Access;
 use crate::session::{get_json, join, Problem, Versions, JSON};
 use crate::types::{course_code, entry_kind, Deadline, EntryKind, Source};
 
@@ -35,7 +35,7 @@ pub enum When {
 }
 
 pub struct Learn {
-    pub client: Client,
+    pub access: Access,
     pub base: Url,
     pub versions: Versions,
 }
@@ -62,7 +62,7 @@ impl Learn {
         let first = join(&self.base, &path)?;
         let (mut url, mut seen, mut courses) = (first.clone(), HashSet::new(), vec![]);
         loop {
-            let page: Page = get_json(&self.client, url, JSON).await?;
+            let page: Page = get_json(&self.access, url, JSON).await?;
             courses.extend(page.items.into_iter().map(|e| e.course(now)));
             if !page.paging_info.has_more_items {
                 return Ok(courses);
@@ -198,7 +198,7 @@ impl Learn {
         let mut url = join(&self.base, &format!("/d2l/api/le/{}/{path}", self.versions.le))?;
         let mut found = vec![];
         for _ in 0..MAX_PAGES {
-            match get_json(&self.client, url, JSON).await? {
+            match get_json(&self.access, url, JSON).await? {
                 Reply::All(items) => return Ok(items),
                 Reply::Page { next, objects } => {
                     found.extend(objects);
@@ -235,7 +235,7 @@ fn ids(courses: &[Course]) -> String {
 #[serde(rename_all = "PascalCase")]
 struct Enrolment {
     org_unit: EnrolledUnit,
-    access: Access,
+    access: Openness,
 }
 
 #[derive(Deserialize)]
@@ -247,7 +247,7 @@ struct EnrolledUnit {
 
 #[derive(Deserialize)]
 #[serde(rename_all = "PascalCase")]
-struct Access {
+struct Openness {
     is_active: bool,
     can_access: bool,
     start_date: Option<DateTime<Utc>>,
@@ -256,7 +256,7 @@ struct Access {
 
 impl Enrolment {
     fn course(self, now: DateTime<Utc>) -> Course {
-        let Access { is_active, can_access, start_date, end_date } = self.access;
+        let Openness { is_active, can_access, start_date, end_date } = self.access;
         let when = if start_date.is_some_and(|t| t > now) {
             When::OpensLater(start_date)
         } else if !is_active || !can_access || end_date.is_some_and(|t| t < now) {
@@ -356,8 +356,8 @@ pub(crate) mod testing {
     use crate::test_server::TestServer;
 
     pub fn learn_at(server: &TestServer) -> Learn {
-        let (client, base) = client(server);
-        Learn { client, base, versions: Versions { lp: "1.50".into(), le: "1.80".into() } }
+        let (access, base) = client(server);
+        Learn { access, base, versions: Versions { lp: "1.50".into(), le: "1.80".into() } }
     }
 
     pub fn enrolment(id: u64, name: &str, access: &str) -> String {

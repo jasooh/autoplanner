@@ -4,12 +4,12 @@ use std::{collections::HashMap, future::Future, sync::OnceLock};
 
 use chrono::{DateTime, Utc};
 use futures_util::{stream, FutureExt, StreamExt};
-use reqwest::Client;
 use serde::Serialize;
 use tauri::Url;
 
 use crate::crowdmark::crowdmark_deadlines;
 use crate::learn::{Course, Learn, When};
+use crate::access::Access;
 use crate::session::{whoami, Problem};
 use crate::types::Deadline;
 
@@ -69,7 +69,7 @@ pub struct Check {
 /// is reported by name, and what did work is kept.
 pub async fn check(
     learn: &Learn,
-    crowdmark: Option<(&Client, &Url)>,
+    crowdmark: Option<(&Access, &Url)>,
     choices: &HashMap<u64, bool>,
     now: DateTime<Utc>,
     on_course: impl Fn(&CourseReport) + Sync,
@@ -201,7 +201,7 @@ async fn ask(
 
 /// Looks for a bigger reason behind a refusal.
 async fn why_refused(learn: &Learn) -> Option<Problem> {
-    match whoami(&learn.client, &learn.base).await {
+    match whoami(&learn.access, &learn.base).await {
         Err(p @ (Problem::SignedOut | Problem::Offline)) => Some(p),
         _ => None,
     }
@@ -329,15 +329,12 @@ mod tests {
 
     #[tokio::test]
     async fn no_course_list_means_no_check() {
-        for (home, expected) in [(EXPIRED, Problem::SignedOut), ("Home", Problem::Blocked)] {
+        // Refused with a working session, then without one.
+        for (refused, expected) in
+            [("/enrollments/", Problem::Blocked), ("/lp/", Problem::SignedOut)]
+        {
             let server = server(move |path| {
-                if path == "/d2l/home" {
-                    Some(response("200 OK", "", home))
-                } else if path.contains("/lp/") {
-                    Some(response("403 Forbidden", "", ""))
-                } else {
-                    None
-                }
+                path.contains(refused).then(|| response("403 Forbidden", "", ""))
             });
             assert_eq!(run(&server, &[]).await, Err(expected));
         }

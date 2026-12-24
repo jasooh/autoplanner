@@ -1,10 +1,10 @@
 //! Assignments from Crowdmark, read the way its own student page reads them.
 
 use chrono::{DateTime, Utc};
-use reqwest::Client;
 use serde::Deserialize;
 use tauri::Url;
 
+use crate::access::Access;
 use crate::session::{get_json, join, Problem};
 use crate::types::{course_code, Deadline, Source};
 
@@ -73,7 +73,7 @@ struct Course {
 }
 
 /// Every dated or unfinished assessment, for all courses.
-pub async fn crowdmark_deadlines(client: &Client, base: &Url) -> Result<Vec<Deadline>, Problem> {
+pub async fn crowdmark_deadlines(client: &Access, base: &Url) -> Result<Vec<Deadline>, Problem> {
     let (assignments, masters) = pages::<Assignment, Master>(
         client,
         base,
@@ -119,7 +119,7 @@ fn linked(link: &Option<Link>) -> Option<&str> {
 }
 
 async fn pages<A, I>(
-    client: &Client,
+    client: &Access,
     base: &Url,
     path: &str,
 ) -> Result<(Vec<Record<A>>, Vec<Record<I>>), Problem>

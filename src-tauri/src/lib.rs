@@ -1,3 +1,4 @@
+pub mod access;
 pub mod check;
 pub mod crowdmark;
 pub mod feed;
@@ -157,30 +158,30 @@ async fn show_sign_in(app: AppHandle) -> Result<(), Failure> {
 
 #[tauri::command]
 async fn cancel_sign_in(app: AppHandle) -> Result<(), Failure> {
-    Ok(sign_in::close(&app)?)
+    Ok(sign_in::cancel(&app)?)
 }
 
 #[tauri::command]
 async fn check(app: AppHandle, running: State<'_, Running>, replace: bool) -> Result<Checked, Failure> {
     let _running = running.start()?;
     let base = Site::Learn.base();
-    let client = session::session_client(&app, &base)?;
-    let user = session::whoami(&client, &base).await?;
+    let access = sign_in::access(&app, Site::Learn)?;
+    let user = session::whoami(&access, &base).await?;
 
     let (choices, with_crowdmark) = {
         let db = database(&app)?;
         claim(&db, &user, replace)?;
         (choices(&db)?, store::setting(&db, CROWDMARK)?.as_deref() == Some("yes"))
     };
-    let versions = session::versions(&client, &base).await?;
+    let versions = session::versions(&access, &base).await?;
     let crowdmark_base = Site::Crowdmark.base();
     let crowdmark = with_crowdmark
-        .then(|| session::session_client(&app, &crowdmark_base))
+        .then(|| sign_in::access(&app, Site::Crowdmark))
         .transpose()?;
 
     let now: DateTime<Utc> = Utc::now();
     let result = check::check(
-        &Learn { client, base, versions },
+        &Learn { access, base, versions },
         crowdmark.as_ref().map(|c| (c, &crowdmark_base)),
         &choices,
         now,
@@ -189,6 +190,7 @@ async fn check(app: AppHandle, running: State<'_, Running>, replace: bool) -> Re
         },
     )
     .await?;
+    sign_in::close_all(&app)?;
 
     let db = database(&app)?;
     let codes = serde_json::to_string(&result.hidden).map_err(anyhow::Error::from)?;
@@ -260,6 +262,7 @@ fn include_crowdmark(app: AppHandle, include: bool) -> Result<(), Failure> {
 #[tauri::command]
 async fn disconnect(app: AppHandle, running: State<'_, Running>) -> Result<(), Failure> {
     let _running = running.start()?;
+    sign_in::close_all(&app)?;
     if let Some(window) = app.get_webview_window("main") {
         window.clear_all_browsing_data().map_err(anyhow::Error::from)?;
     }

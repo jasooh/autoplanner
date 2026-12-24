@@ -66,7 +66,7 @@ If something fails, write down the exact sentence on screen:
 | What you see | Likely cause |
 |---|---|
 | The window stays open on your LEARN or Crowdmark home page | The session cookies did not carry over. See `cookies_for` in `src-tauri/src/session.rs` |
-| "LEARN won't share your deadlines with this app" | The login works, but LEARN blocks data requests. Use the calendar link instead |
+| "LEARN won't share your deadlines with this app" | Both ways of asking failed. Copy the `[check]` lines from the terminal: they show which request was refused. They hold addresses, status codes and cookie names, never cookie values or page contents |
 | "sent something this app couldn't read" | LEARN or Crowdmark answers in a different shape than expected |
 | "Crowdmark wasn't checked" | Skipped, signed out, or its private data format changed |
 
@@ -108,7 +108,9 @@ Below are the decisions made while building, each with its reason and, where it 
 - **The web view itself keeps cookies on disk**, like a browser does. The app never writes them, but this is what lets a login survive a restart. If you want nothing on disk, both windows need to be private ones, and you would log in on every launch.
 - **Cookies go only to the exact same site and port**, and redirects to other sites are not followed. An expired session therefore shows up as an error.
 - **New cookies from LEARN are ignored** by the borrowed session. Cost: if LEARN renews sessions that way, a long check could expire early.
-- **When `whoami` fails, the app also tries `/d2l/home`**, because the plan uses that to tell a blocked API from a failed login.
+- **Only the sign-in window can say LEARN blocks the app.** The app used to decide this from `/d2l/home` loading, but LEARN may answer a signed-out visit there with status 200. That could show "You're signed in, but..." to someone who wasn't. Now it says so only after four refusals while the window stays on the home page.
+- **Two ways to ask for data** (`access.rs`). The app first borrows the session's cookies. If LEARN refuses, it hides the signed-in window instead of closing it and has that page make the same GET requests. A Waterloo browser extension gets its data this way. Scripts run only on LEARN's or Crowdmark's own pages, never on Waterloo's sign-in page. Untested on a Mac.
+- **Playwright was not used.** It would drive a second browser that has to be shipped with the app. The window does the same job with the web view the app already has.
 - **The app's commands are listed in `build.rs`** and granted only to the main window.
 
 ## Signing in and checking

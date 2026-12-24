@@ -224,7 +224,7 @@ mod tests {
 
     #[test]
     fn a_file_from_an_earlier_version_still_opens() {
-        let file = std::env::temp_dir().join(format!("autoplanner-{}.db", std::process::id()));
+        let file = std::env::temp_dir().join(format!("autoplanner-old-{}.db", std::process::id()));
         let _ = std::fs::remove_file(&file);
         open(&file).unwrap().execute("ALTER TABLE deadlines DROP COLUMN date_text", []).unwrap();
         let db = open(&file).unwrap();
