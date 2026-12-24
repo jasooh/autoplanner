@@ -2,27 +2,24 @@
 
 ## Status
 
-Work is on the branch `claude/deadline-poc`. Done: project setup, Task 4 and the parts of Tasks 1 and 5 that need no Mac or real login. Tasks 2, 3 and 6 are not started.
+Work is on the branch `claude/deadline-poc`. The app now signs in to LEARN and Crowdmark, collects deadlines, saves them and shows them. The design is in [docs/learn-flow.md](docs/learn-flow.md). Not started: reading course outlines (Task 3) and the chosen look. The screens are plain until a UI direction is picked.
 
 **Passed**
 
-- 37 Rust tests (`cd src-tauri && cargo test`) and the TypeScript build. All data is made up and all servers are local.
-- A one-off run of the real app on Linux against a fake local LEARN page. The login window opened, its session cookie reached `whoami`, and the page was refused when it tried to call the app. The printed name was not checked by eye. This run is not part of the test suite.
+- 71 Rust tests (`cd src-tauri && cargo test`) and the TypeScript build. All data is made up and all servers are local.
+- One-off runs of the real app on Linux against fake local LEARN and Crowdmark pages: first sign-in, a link that opens a new window, Crowdmark, one course part failing, two different dates, closing the sign-in window early, relaunching with an ended session, and relaunching offline. The fake login page was refused when it tried to call the app. These runs are not part of the test suite.
 
 **Untested**
 
-- Anything on a Mac, including the build and Mac cookie handling.
-- The real login, Duo, `whoami` on the real LEARN, and how long a session lasts.
-- A real calendar feed. The made-up data follows my guess at its layout (see Task 5 below).
+- Anything on a Mac, including Mac cookie handling.
+- The real LEARN and Crowdmark: login, Duo, what they answer, and how long a session lasts.
+- The screens for a different student, skipping Crowdmark, and course ticks were not clicked through. The Rust code behind the first and last has tests.
+- A real calendar feed. `feed.rs` works on made-up data, but the app does not use it yet, and its link has no Keychain storage.
 - A release build.
 
-**Skipped on purpose:** Keychain storage for the feed link, and every "Pass" step that needs your account.
+No Waterloo or Crowdmark site was contacted.
 
-No Waterloo site was contacted.
-
-## Test the login on your Mac
-
-First, from the plan: read Waterloo's guidelines on automated access. If they prohibit it, stop here and use the calendar feed.
+## Test it on your Mac
 
 1. Install the tools if you don't have them. Node must be 22.12 or newer.
 
@@ -44,7 +41,7 @@ First, from the plan: read Waterloo's guidelines on automated access. If they pr
    cd autoplanner && npm install
    ```
 
-3. Check that the tests pass on a Mac. Expect 37 passed.
+3. Check that the tests pass on a Mac. Expect 71 passed.
 
    ```bash
    (cd src-tauri && cargo test)
@@ -56,25 +53,23 @@ First, from the plan: read Waterloo's guidelines on automated access. If they pr
    npm run tauri dev
    ```
 
-5. Press **Who am I** before logging in. Expect a line starting with `FAILED`.
-6. Press **Log in**. Sign in and approve Duo in the new window. Wait for your LEARN home page.
-7. Press **Who am I** in the first window. **Pass:** `Logged in as <your name>`.
-8. Close the login window and press **Who am I** again. It should still work.
-9. Quit with Cmd+Q, run step 4 again and press **Who am I** without logging in. Write down whether it works, then try again later to see how long the session lasts.
+5. Press **Connect to LEARN**, sign in and approve Duo. **Pass:** the window closes by itself when your LEARN home page loads.
+6. On the Crowdmark page, press **Sign in with LEARN**. **Pass:** that window closes by itself too.
+7. Compare the list with LEARN and Crowdmark for two courses. Look for missing items, wrong times, duplicates and odd course names.
+8. Quit with Cmd+Q and run step 4 again. The saved list should appear at once. Note whether it checks by itself or asks you to sign in.
 
-If step 7 fails, the message says what to do:
+If something fails, write down the exact sentence on screen:
 
-| Message contains | Meaning | Next |
-|---|---|---|
-| `only the API is blocked` | The login works | Continue with Task 2's fallback |
-| `you are not logged in` or `not logged in yet` | The cookies did not carry over | See below |
-| `/d2l/api/versions/` | LEARN refused or changed the first request | Note the status code |
-
-For "not logged in", check that the login window really shows your home page. If it does, the likely cause is that `cookies_for_url` on a Mac only returns cookies set for exactly `learn.uwaterloo.ca`, not for all of `uwaterloo.ca`. Try `window.cookies()` filtered by domain in `src-tauri/src/session.rs` before moving to Electron.
+| What you see | Likely cause |
+|---|---|
+| The window stays open on your LEARN or Crowdmark home page | The session cookies did not carry over. See `cookies_for` in `src-tauri/src/session.rs` |
+| "LEARN won't share your deadlines with this app" | The login works, but LEARN blocks data requests. Use the calendar link instead |
+| "sent something this app couldn't read" | LEARN or Crowdmark answers in a different shape than expected |
+| "Crowdmark wasn't checked" | Skipped, signed out, or its private data format changed |
 
 ---
 
-Below are the decisions made while building overnight, each with its reason and, where it matters, the cost if wrong.
+Below are the decisions made while building, each with its reason and, where it matters, the cost if wrong.
 
 ## Setup
 
@@ -99,7 +94,7 @@ Below are the decisions made while building overnight, each with its reason and,
 
 - **Keychain storage was not written.** It needs a Mac to check. `feed_deadlines` takes the link as an argument and nothing stores it yet.
 - **The feed layout is a guess until you try a real one.** I assumed the course is in `LOCATION`, the due time is `DTSTART`, and titles end in " - Due" (which is removed so they match the dropbox title). Cost if wrong: duplicate items or odd course names, not wrong dates, unless `DTSTART` is not the due time. Check that one first.
-- **Other events stay in, with their full title**, such as "Quiz 1 - Availability Ends". Nothing is dropped silently.
+- **"Availability Ends" is a closing date, not a due date.** Opening times are left out. Other events stay in with their full title.
 - **A time with no time zone, or an unknown one, becomes "date needed"**, following the "never guess" rule.
 - **A partly unreadable calendar is an error**, not a shorter list.
 - **Repeating events show their first date only.** Due dates should not repeat.
@@ -112,3 +107,12 @@ Below are the decisions made while building overnight, each with its reason and,
 - **New cookies from LEARN are ignored** by the borrowed session. Cost: if LEARN renews sessions that way, a long check could expire early.
 - **When `whoami` fails, the app also tries `/d2l/home`**, because the plan uses that to tell a blocked API from a failed login.
 - **The app's commands are listed in `build.rs`** and granted only to the main window.
+
+## Signing in and checking
+
+Differences from the design are listed in section 11 of docs/learn-flow.md.
+
+- **All window cookies are read, then filtered** to what a browser would send to that site. On a Mac, `cookies_for_url` leaves out cookies set for the whole of `uwaterloo.ca`.
+- **Seconds are ignored when comparing dates**, because one site may say 11:59:00 and another 11:59:59.
+- **If the calendar shows both a due date and a closing date for a quiz**, they are one item.
+- **Deadlines that disappear from LEARN are still kept**, as in Task 4.

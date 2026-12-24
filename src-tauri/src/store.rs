@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use rusqlite::{params, types::Type, Connection, Error, Result};
+use rusqlite::{params, types::Type, Connection, Error, OptionalExtension, Result};
 use serde::{de::DeserializeOwned, Serialize};
 
 use crate::merge::{reconcile, Merged, Update};
@@ -19,10 +19,12 @@ pub fn open(path: &Path) -> Result<Connection> {
             title      TEXT NOT NULL,
             due_at     TEXT,             -- UTC, NULL = date needed
             all_day    INTEGER NOT NULL,
+            closes_at  TEXT,             -- UTC
             weight     TEXT,
             sources    TEXT NOT NULL,    -- JSON
             other_date TEXT              -- JSON, set when sources disagree
-        );",
+        );
+        CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
     )?;
     Ok(db)
 }
@@ -41,8 +43,8 @@ pub fn save(db: &Connection, approved: &[Merged]) -> Result<()> {
         let d = &m.deadline;
         tx.execute(
             "INSERT INTO deadlines
-                (id, source, source_id, course, title, due_at, all_day, weight, sources, other_date)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                (id, source, source_id, course, title, due_at, all_day, closes_at, weight, sources, other_date)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
             params![
                 id,
                 json(&d.source)?,
@@ -51,6 +53,7 @@ pub fn save(db: &Connection, approved: &[Merged]) -> Result<()> {
                 d.title,
                 d.due_at,
                 d.all_day,
+                d.closes_at,
                 d.weight,
                 json(&m.sources)?,
                 m.other_date.as_ref().map(json).transpose()?,
@@ -63,6 +66,21 @@ pub fn save(db: &Connection, approved: &[Merged]) -> Result<()> {
 /// Soonest first, with undated items at the end.
 pub fn load(db: &Connection) -> Result<Vec<Merged>> {
     Ok(rows(db)?.into_iter().map(|(_, m)| m).collect())
+}
+
+pub fn setting(db: &Connection, key: &str) -> Result<Option<String>> {
+    db.query_row("SELECT value FROM settings WHERE key = ?1", [key], |r| r.get(0)).optional()
+}
+
+pub fn set_setting(db: &Connection, key: &str, value: &str) -> Result<()> {
+    db.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?1, ?2)", [key, value])?;
+    Ok(())
+}
+
+/// Forgets every deadline, for when a different student signs in.
+pub fn clear(db: &Connection) -> Result<()> {
+    db.execute("DELETE FROM deadlines", [])?;
+    Ok(())
 }
 
 fn rows(db: &Connection) -> Result<Vec<(i64, Merged)>> {
@@ -79,6 +97,7 @@ fn rows(db: &Connection) -> Result<Vec<(i64, Merged)>> {
                         title: r.get("title")?,
                         due_at: r.get("due_at")?,
                         all_day: r.get("all_day")?,
+                        closes_at: r.get("closes_at")?,
                         weight: r.get("weight")?,
                     },
                     sources: from_json(&r.get::<_, String>("sources")?)?,
@@ -114,8 +133,9 @@ mod tests {
     #[test]
     fn everything_survives_a_round_trip() {
         let db = db();
+        let closing = Deadline { closes_at: at(FEB5_LATE), ..learn("1", "A3", FEB3_LATE) };
         let items = merge(
-            vec![learn("1", "A3", FEB3_LATE)],
+            vec![closing],
             vec![outline("o1", "A3", Some(FEB5_DAY)), outline("o2", "Essay", None)],
         );
         save(&db, &items).unwrap();
@@ -177,5 +197,17 @@ mod tests {
         let fresh = merge(vec![learn("1", "A3", FEB3_LATE)], vec![outline("o1", "A3", None)]);
         save(&db, &fresh).unwrap();
         assert_eq!(load(&db).unwrap(), fresh);
+    }
+
+    #[test]
+    fn settings_are_replaced_and_survive_a_clear() {
+        let db = db();
+        save(&db, &merge(vec![learn("1", "A3", FEB3_LATE)], vec![])).unwrap();
+        assert_eq!(setting(&db, "user").unwrap(), None);
+        set_setting(&db, "user", "1").unwrap();
+        set_setting(&db, "user", "2").unwrap();
+        clear(&db).unwrap();
+        assert_eq!(load(&db).unwrap(), []);
+        assert_eq!(setting(&db, "user").unwrap().as_deref(), Some("2"));
     }
 }

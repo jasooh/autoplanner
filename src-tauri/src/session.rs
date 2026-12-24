@@ -1,48 +1,83 @@
-//! Log in on Waterloo's own page, then borrow that session to fetch data.
+//! Sign in on the site's own page, then borrow that session to fetch data.
 //!
-//! The app never sees the password. Cookies are held only inside the client
-//! that `session_client` returns, and go away when it is dropped.
+//! The app never reads the sign-in pages, so it never sees the password.
+//! Cookies are held only inside the client that `session_client` returns, and
+//! go away when it is dropped.
 
 use std::{sync::Arc, time::Duration};
 
-use anyhow::{bail, ensure, Context, Result};
-use reqwest::{cookie::CookieStore, header::HeaderValue, redirect, Client};
-use serde::{de::DeserializeOwned, Deserialize};
-use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindowBuilder};
+use anyhow::Context;
+use reqwest::{cookie::CookieStore, header::HeaderValue, redirect, Client, StatusCode};
+use serde::{de::DeserializeOwned, Deserialize, Serialize};
+use tauri::{webview::Cookie, AppHandle, Manager, Url};
 
 pub const LEARN: &str = "https://learn.uwaterloo.ca";
 
-/// Opens LEARN in its own window. That window is not in any capability file,
-/// so the page cannot call into the app.
-pub async fn open_login(app: AppHandle) -> Result<()> {
-    if let Some(window) = app.get_webview_window("login") {
-        window.set_focus()?;
-        return Ok(());
-    }
-    WebviewWindowBuilder::new(&app, "login", WebviewUrl::External(LEARN.parse()?))
-        .title("Log in to LEARN")
-        .inner_size(900.0, 750.0)
-        .build()?;
-    Ok(())
+/// Why a request gave no data. An empty answer is never one of these.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub enum Problem {
+    SignedOut,
+    /// No answer at all.
+    Offline,
+    /// The site answered with an error of its own, or asked us to slow down.
+    Down,
+    Refused,
+    Unreadable,
+    /// Signed in, but the site will not answer data requests at all.
+    Blocked,
 }
 
-/// Copies the logged-in session for `base` into an HTTP client.
-pub async fn session_client(app: &AppHandle, base: &Url) -> Result<Client> {
-    // All windows share one cookie store, so this works after the login
-    // window is closed.
+/// The student whose session this is.
+#[derive(Debug, Clone, PartialEq)]
+pub struct User {
+    pub id: String,
+    pub name: String,
+}
+
+/// The newest API version of each part of LEARN.
+pub struct Versions {
+    /// Accounts and enrolments.
+    pub lp: String,
+    /// Course work.
+    pub le: String,
+}
+
+pub(crate) const JSON: &str = "application/json";
+/// Tries after the first one, for failures that may pass by themselves.
+const RETRIES: u32 = 2;
+
+/// Copies the session for `base` into an HTTP client. Works without a session
+/// too: requests then answer `SignedOut`.
+pub fn session_client(app: &AppHandle, base: &Url) -> anyhow::Result<Client> {
+    // All windows share one cookie store, so this works after the sign-in
+    // window is closed. `cookies_for_url` is not used because on a Mac it
+    // leaves out cookies set for a parent domain.
     let window = app.get_webview_window("main").context("the main window is closed")?;
-    let cookies: Vec<_> = window
-        .cookies_for_url(base.clone())
-        .context("could not read the session")?
-        .iter()
+    let all = window.cookies().context("could not read the session")?;
+    client_with_cookies(base, &cookies_for(all, base))
+}
+
+/// The cookies a browser would send to `base`.
+fn cookies_for(all: Vec<Cookie<'static>>, base: &Url) -> Vec<(String, String)> {
+    let host = base.host_str().unwrap_or_default();
+    all.iter()
+        .filter(|c| {
+            c.domain().is_some_and(|d| {
+                let d = d.trim_start_matches('.');
+                host == d || host.strip_suffix(d).is_some_and(|rest| rest.ends_with('.'))
+            })
+        })
+        .filter(|c| c.path().is_none_or(|p| p == "/"))
+        .filter(|c| c.secure() != Some(true) || base.scheme() == "https")
         .map(|c| (c.name().to_owned(), c.value().to_owned()))
-        .collect();
-    ensure!(!cookies.is_empty(), "not logged in yet");
-    client_with_cookies(base, &cookies)
+        .collect()
 }
 
 /// Sends the cookies to `base` and nowhere else, even after a redirect.
-fn client_with_cookies(base: &Url, cookies: &[(String, String)]) -> Result<Client> {
+pub(crate) fn client_with_cookies(
+    base: &Url,
+    cookies: &[(String, String)],
+) -> anyhow::Result<Client> {
     let pairs: Vec<_> = cookies.iter().map(|(name, value)| format!("{name}={value}")).collect();
     let mut header = HeaderValue::from_bytes(pairs.join("; ").as_bytes())
         .ok()
@@ -74,77 +109,178 @@ impl CookieStore for OneSite {
     fn set_cookies(&self, _: &mut dyn Iterator<Item = &HeaderValue>, _: &Url) {}
 
     fn cookies(&self, url: &Url) -> Option<HeaderValue> {
-        (url.origin() == self.base.origin()).then(|| self.header.clone())
+        (url.origin() == self.base.origin() && !self.header.is_empty())
+            .then(|| self.header.clone())
     }
 }
 
-/// Asks LEARN whose session this is.
-pub async fn whoami(client: &Client, base: &Url) -> Result<String> {
+pub async fn versions(client: &Client, base: &Url) -> Result<Versions, Problem> {
     #[derive(Deserialize)]
     #[serde(rename_all = "PascalCase")]
     struct Product {
         product_code: String,
         latest_version: String,
     }
+    let products: Vec<Product> =
+        get_json(client, join(base, "/d2l/api/versions/")?, JSON).await?;
+    let latest = |code: &str| {
+        products
+            .iter()
+            .find(|p| p.product_code == code)
+            .map(|p| p.latest_version.clone())
+            .ok_or(Problem::Unreadable)
+    };
+    Ok(Versions { lp: latest("lp")?, le: latest("le")? })
+}
+
+/// Asks LEARN whose session this is. This is the only proof of a login: LEARN
+/// sets its cookies even when it refuses one.
+pub async fn whoami(client: &Client, base: &Url) -> Result<User, Problem> {
     #[derive(Deserialize)]
     #[serde(rename_all = "PascalCase")]
-    struct User {
+    struct Reply {
+        identifier: String,
         first_name: String,
-        last_name: String,
     }
+    let ask = async {
+        let v = versions(client, base).await?;
+        let url = join(base, &format!("/d2l/api/lp/{}/users/whoami", v.lp))?;
+        get_json::<Reply>(client, url, JSON).await
+    };
+    match ask.await {
+        Ok(r) => Ok(User { id: r.identifier, name: r.first_name }),
+        Err(Problem::Offline) => Err(Problem::Offline),
+        Err(Problem::Down) => Err(Problem::Down),
+        Err(_) => Err(match home_loads(client, base).await {
+            Ok(true) => Problem::Blocked,
+            Ok(false) => Problem::SignedOut,
+            Err(p) => p,
+        }),
+    }
+}
 
-    let products: Vec<Product> = get_json(client, base, "/d2l/api/versions/").await?;
-    let version = &products
-        .iter()
-        .find(|p| p.product_code == "lp")
-        .context("LEARN did not list its API version")?
-        .latest_version;
+/// A signed-out visit is sent away from the home page, by a redirect or by a
+/// small page with status 200.
+async fn home_loads(client: &Client, base: &Url) -> Result<bool, Problem> {
+    let (status, url, body) = fetch(client, join(base, "/d2l/home")?, "text/html").await?;
+    Ok(status.is_success()
+        && url.path().starts_with("/d2l/home")
+        && !body.contains("sessionExpired=1"))
+}
 
-    match get_json::<User>(client, base, &format!("/d2l/api/lp/{version}/users/whoami")).await {
-        Ok(user) => Ok(format!("{} {}", user.first_name, user.last_name)),
-        Err(e) if home_loads(client, base).await => {
-            bail!("{e}. The home page does load, so the login works and only the API is blocked.")
+pub async fn get_json<T: DeserializeOwned>(
+    client: &Client,
+    url: Url,
+    accept: &str,
+) -> Result<T, Problem> {
+    let (status, url, body) = fetch(client, url, accept).await?;
+    if status.is_redirection()
+        || status == StatusCode::UNAUTHORIZED
+        || url.path().starts_with("/d2l/login")
+    {
+        return Err(Problem::SignedOut);
+    }
+    if !status.is_success() {
+        return Err(Problem::Refused);
+    }
+    serde_json::from_str(&body).map_err(|_| {
+        // Real data that mentions the login page still parses, so it never
+        // gets here.
+        if body.trim_start().starts_with('<') && body.contains("/d2l/login") {
+            Problem::SignedOut
+        } else {
+            Problem::Unreadable
         }
-        Err(e) => bail!("{e}. The home page does not load either, so you are not logged in."),
+    })
+}
+
+/// Sends a GET, trying again if the failure may be brief. Returns the final
+/// address too, because LEARN shows some errors by redirecting.
+async fn fetch(
+    client: &Client,
+    url: Url,
+    accept: &str,
+) -> Result<(StatusCode, Url, String), Problem> {
+    let mut tries = 0;
+    loop {
+        let mut wait = pause(tries);
+        let problem = match client.get(url.clone()).header("Accept", accept).send().await {
+            Ok(r) if r.status() == StatusCode::TOO_MANY_REQUESTS => {
+                let asked = r.headers().get("Retry-After").and_then(|v| v.to_str().ok()?.parse().ok());
+                match asked {
+                    // Too long to keep someone waiting.
+                    Some(seconds) if seconds > 60 => return Err(Problem::Down),
+                    Some(seconds) => wait = Duration::from_secs(seconds),
+                    None => {}
+                }
+                Problem::Down
+            }
+            Ok(r) if r.status().is_server_error() => Problem::Down,
+            Ok(r) => {
+                let (status, url) = (r.status(), r.url().clone());
+                match r.text().await {
+                    Ok(body) => return Ok((status, url, body)),
+                    Err(_) => Problem::Offline,
+                }
+            }
+            Err(e) if e.is_timeout() => Problem::Down,
+            Err(_) => Problem::Offline,
+        };
+        if tries == RETRIES {
+            return Err(problem);
+        }
+        tries += 1;
+        tokio::time::sleep(wait).await;
     }
 }
 
-/// Error messages name the path and the reason, never the page or cookies.
-async fn get_json<T: DeserializeOwned>(client: &Client, base: &Url, path: &str) -> Result<T> {
-    let reply = client
-        .get(base.join(path)?)
-        .send()
-        .await
-        .map_err(|e| e.without_url())
-        .with_context(|| format!("{path} failed"))?;
-    let status = reply.status();
-    ensure!(status.is_success(), "{path} answered {status}");
-    reply.json().await.ok().with_context(|| format!("{path} did not return the expected data"))
+fn pause(tries: u32) -> Duration {
+    if cfg!(test) {
+        Duration::from_millis(1)
+    } else {
+        Duration::from_secs(1 + 2 * u64::from(tries))
+    }
 }
 
-/// A logged-out visit is redirected away from the home page.
-async fn home_loads(client: &Client, base: &Url) -> bool {
-    let Ok(url) = base.join("/d2l/home") else { return false };
-    match client.get(url).send().await {
-        Ok(r) => r.status().is_success() && r.url().path().starts_with("/d2l/home"),
-        Err(_) => false,
+/// Joins a path to `base`, refusing to leave that site.
+pub(crate) fn join(base: &Url, path: &str) -> Result<Url, Problem> {
+    let url = base.join(path).map_err(|_| Problem::Unreadable)?;
+    if url.origin() == base.origin() { Ok(url) } else { Err(Problem::Unreadable) }
+}
+
+#[cfg(test)]
+pub(crate) mod testing {
+    use super::*;
+    use crate::test_server::TestServer;
+
+    pub const VERSIONS: &str = r#"[
+        {"ProductCode":"le","LatestVersion":"1.80","SupportedVersions":["1.80"]},
+        {"ProductCode":"lp","LatestVersion":"1.50","SupportedVersions":["1.49","1.50"]}
+    ]"#;
+    pub const USER: &str =
+        r#"{"Identifier":"7","FirstName":"Made","LastName":"Up","UniqueName":"mup"}"#;
+    /// What an expired session gets, with status 200.
+    pub const EXPIRED: &str =
+        "<html><script>window.location='/d2l/login?sessionExpired=1'</script></html>";
+
+    pub fn client(server: &TestServer) -> (Client, Url) {
+        let base: Url = server.url.parse().unwrap();
+        let cookies = [("a".into(), "SECRET1".into()), ("b".into(), "SECRET2".into())];
+        (client_with_cookies(&base, &cookies).unwrap(), base)
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    use super::testing::*;
     use super::*;
     use crate::test_server::{response, TestServer};
 
-    const VERSIONS: &str = r#"[
-        {"ProductCode":"le","LatestVersion":"1.80","SupportedVersions":["1.80"]},
-        {"ProductCode":"lp","LatestVersion":"1.50","SupportedVersions":["1.49","1.50"]}
-    ]"#;
-
-    fn client(server: &TestServer) -> (Client, Url) {
-        let base: Url = server.url.parse().unwrap();
-        let cookies = [("a".into(), "SECRET1".into()), ("b".into(), "SECRET2".into())];
-        (client_with_cookies(&base, &cookies).unwrap(), base)
+    async fn get(server: &TestServer) -> Result<Vec<u8>, Problem> {
+        let (client, base) = client(server);
+        get_json(&client, base.join("/data").unwrap(), JSON).await
     }
 
     #[tokio::test]
@@ -174,51 +310,92 @@ mod tests {
         assert_eq!(reply.url().path(), "/away");
     }
 
+    #[test]
+    fn only_cookies_a_browser_would_send_are_used() {
+        let cookie = |text: &str| Cookie::parse(text.to_owned()).unwrap();
+        let all = vec![
+            cookie("own=1; Domain=learn.uwaterloo.ca; Path=/"),
+            cookie("campus=2; Domain=.uwaterloo.ca; Path=/"),
+            cookie("other=3; Domain=adfs.uwaterloo.ca; Path=/"),
+            cookie("lookalike=4; Domain=notlearn.uwaterloo.ca; Path=/"),
+            cookie("suffix=5; Domain=loo.ca; Path=/"),
+            cookie("folder=6; Domain=learn.uwaterloo.ca; Path=/shibboleth"),
+            cookie("nowhere=7"),
+        ];
+        let names: Vec<_> = cookies_for(all, &LEARN.parse().unwrap())
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect();
+        assert_eq!(names, ["own", "campus"]);
+
+        let secure = vec![cookie("s=1; Domain=learn.uwaterloo.ca; Path=/; Secure")];
+        assert_eq!(cookies_for(secure, &"http://learn.uwaterloo.ca".parse().unwrap()), []);
+    }
+
     #[tokio::test]
     async fn whoami_uses_the_current_version() {
         let learn = TestServer::start(|path| match path {
             "/d2l/api/versions/" => response("200 OK", "", VERSIONS),
-            "/d2l/api/lp/1.50/users/whoami" => response(
-                "200 OK",
-                "",
-                r#"{"Identifier":"1","FirstName":"Made","LastName":"Up","UniqueName":"mup"}"#,
-            ),
+            "/d2l/api/lp/1.50/users/whoami" => response("200 OK", "", USER),
             _ => response("404 Not Found", "", ""),
         });
         let (client, base) = client(&learn);
-        assert_eq!(whoami(&client, &base).await.unwrap(), "Made Up");
+        let user = whoami(&client, &base).await.unwrap();
+        assert_eq!(user, User { id: "7".into(), name: "Made".into() });
     }
 
     #[tokio::test]
     async fn whoami_tells_a_blocked_api_from_a_failed_login() {
-        // Whether /d2l/home loads is what separates the two.
+        // Whether /d2l/home really loads is what separates the two.
         for (home, expected) in [
-            (response("200 OK", "", "<html>Home</html>"), "only the API is blocked"),
-            (response("302 Found", "Location: /d2l/login\r\n", ""), "not logged in"),
-            (response("302 Found", "Location: http://127.0.0.1:1/\r\n", ""), "not logged in"),
+            (response("200 OK", "", "<html>Home</html>"), Problem::Blocked),
+            (response("200 OK", "", EXPIRED), Problem::SignedOut),
+            (response("302 Found", "Location: /d2l/login\r\n", ""), Problem::SignedOut),
+            (response("302 Found", "Location: http://127.0.0.1:1/\r\n", ""), Problem::SignedOut),
         ] {
             let learn = TestServer::start(move |path| match path {
                 "/d2l/api/versions/" => response("200 OK", "", VERSIONS),
                 "/d2l/home" => home.clone(),
                 "/d2l/login" => response("200 OK", "", "<html>Log in</html>"),
-                _ => response("403 Forbidden", "", "SECRET page"),
+                _ => response("403 Forbidden", "", ""),
             });
             let (client, base) = client(&learn);
-            let e = format!("{:#}", whoami(&client, &base).await.unwrap_err());
-            assert!(e.contains("403") && e.contains(expected), "{e}");
-            assert!(!e.contains("SECRET"), "{e}");
+            assert_eq!(whoami(&client, &base).await, Err(expected));
         }
     }
 
     #[tokio::test]
-    async fn a_login_page_instead_of_data_is_an_error() {
-        let learn = TestServer::start(|path| match path {
-            "/d2l/api/versions/" => response("200 OK", "", VERSIONS),
-            "/d2l/home" => response("302 Found", "Location: /d2l/login\r\n", ""),
-            _ => response("200 OK", "", "<html>Log in</html>"),
-        });
-        let (client, base) = client(&learn);
-        let e = format!("{:#}", whoami(&client, &base).await.unwrap_err());
-        assert!(e.contains("not logged in"), "{e}");
+    async fn every_bad_answer_has_the_right_reason() {
+        for (reply, expected) in [
+            (response("200 OK", "", EXPIRED), Problem::SignedOut),
+            (response("401 Unauthorized", "", ""), Problem::SignedOut),
+            (response("302 Found", "Location: http://127.0.0.1:1/\r\n", ""), Problem::SignedOut),
+            (response("403 Forbidden", "", ""), Problem::Refused),
+            (response("404 Not Found", "", ""), Problem::Refused),
+            (response("503 Service Unavailable", "", ""), Problem::Down),
+            (response("429 Too Many Requests", "Retry-After: 0\r\n", ""), Problem::Down),
+            (response("200 OK", "", "<html>Something else</html>"), Problem::Unreadable),
+            (response("200 OK", "", "{\"not\":\"a list\"}"), Problem::Unreadable),
+            (response("200 OK", "", ""), Problem::Unreadable),
+        ] {
+            let text = reply.clone();
+            let server = TestServer::start(move |_| reply.clone());
+            assert_eq!(get(&server).await, Err(expected), "{text}");
+        }
+        let nobody = "http://127.0.0.1:1".parse::<Url>().unwrap();
+        let client = client_with_cookies(&nobody, &[]).unwrap();
+        assert_eq!(get_json::<()>(&client, nobody, JSON).await, Err(Problem::Offline));
+    }
+
+    #[tokio::test]
+    async fn a_brief_failure_is_retried() {
+        for first in ["503 Service Unavailable", "429 Too Many Requests"] {
+            let calls = AtomicUsize::new(0);
+            let server = TestServer::start(move |_| match calls.fetch_add(1, Ordering::SeqCst) {
+                0 => response(first, "Retry-After: 0\r\n", ""),
+                _ => response("200 OK", "", "[1]"),
+            });
+            assert_eq!(get(&server).await, Ok(vec![1]), "{first}");
+        }
     }
 }

@@ -1,4 +1,7 @@
+use std::sync::LazyLock;
+
 use chrono::{DateTime, Utc};
+use regex::Regex;
 use serde::{Deserialize, Serialize};
 
 /// Where a deadline came from. Order is trust order: LEARN before the outline.
@@ -6,7 +9,11 @@ use serde::{Deserialize, Serialize};
 pub enum Source {
     LearnDropbox,
     LearnQuiz,
+    /// Dated items in a course's content.
+    LearnContent,
+    LearnCalendar,
     LearnFeed,
+    Crowdmark,
     Outline,
 }
 
@@ -22,14 +29,40 @@ pub struct Deadline {
     pub due_at: Option<DateTime<Utc>>,
     /// If true, `due_at` is midnight in Toronto at the start of the day.
     pub all_day: bool,
+    /// When it stops accepting work. Never shown as the due date.
+    pub closes_at: Option<DateTime<Utc>>,
     /// The outline's own wording, for example "20%".
     pub weight: Option<String>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
-pub enum CourseResult {
-    Found(Vec<Deadline>),
-    Empty,
-    /// The reason, in words that are safe to show and log.
-    Failed(String),
+/// Finds the first "CS 136" or "CS136L" and writes it with one space.
+pub fn course_code(text: &str) -> Option<String> {
+    static CODE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"\b([A-Z]{2,8}) ?(\d{3}[A-Z]?)\b").unwrap());
+    CODE.captures(text).map(|c| format!("{} {}", &c[1], &c[2]))
+}
+
+/// What a calendar entry's time means.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum EntryKind {
+    Due,
+    Closes,
+    Opens,
+    /// Made by hand, for example an exam or a lecture.
+    Other,
+}
+
+/// Splits "Quiz 1 - Availability Ends" into its title and what the time means.
+pub fn entry_kind(title: &str) -> (&str, EntryKind) {
+    for (ending, kind) in [
+        (" - Due", EntryKind::Due),
+        (" - Availability Ends", EntryKind::Closes),
+        (" - Available", EntryKind::Opens),
+        (" - Availability Starts", EntryKind::Opens),
+    ] {
+        if let Some(rest) = title.strip_suffix(ending) {
+            return (rest, kind);
+        }
+    }
+    (title, EntryKind::Other)
 }

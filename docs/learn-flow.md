@@ -1,6 +1,6 @@
-# LEARN login and fetch flow
+# LEARN and Crowdmark login and fetch flow
 
-Status: **proposal, not approved, nothing built.** Goal: a student who isn't technical presses one button, signs in the way they always do, and sees every deadline LEARN knows about. They are never shown an empty list that is really an error.
+Status: **built except the calendar link offer (end of step 4), and tested only against fake local pages.** Not yet tried on a Mac or with a real login. Section 11 lists where the build differs from this plan. Goal: a student who isn't technical presses one button, signs in the way they always do, and sees every deadline LEARN knows about. They are never shown an empty list that is really an error.
 
 No Waterloo page was opened for this research. Facts about Waterloo's own pages come from search results. Brightspace request details were checked against [D2L's developer docs](https://docs.valence.desire2learn.com/). Real-world behaviour comes from reading the code of open-source tools. Anything marked **[check]** needs one real login to confirm.
 
@@ -77,8 +77,8 @@ Each course fills in as it finishes, so a slow one doesn't look like a freeze.
   ! 2 items have no date in LEARN.  [ Add dates ]
   ENGL 119 has nothing posted in LEARN yet.
 
-  Some courses post dates only in the outline or on
-  Crowdmark. Check those too.
+  Some courses post dates only in the outline.
+  Check those too.
 ```
 
 Then one optional offer: **"Keep this up to date without signing in"**. It opens LEARN's calendar page beside three short instructions. The student turns on the setting themselves, because the app must stay read-only.
@@ -86,6 +86,16 @@ Then one optional offer: **"Keep this up to date without signing in"**. It opens
 ### Later launches
 
 Saved deadlines appear at once with "Last checked today at 9:12". If the session has ended, one quiet line says "Sign in again to check for changes", with one button. Old data is never hidden or cleared because of an expired login.
+
+### Crowdmark
+
+Crowdmark is included, and is ticked by default on the Connect screen. After LEARN, the same kind of window opens Crowdmark's Waterloo sign-in page. The student presses "Sign in with LEARN", which should be instant because they have just signed in **[check]**. They can press "Skip Crowdmark".
+
+- **LEARN never depends on it.** If Crowdmark is skipped, signed out or broken, LEARN's results still show, with a line saying Crowdmark wasn't checked.
+- **Signed in** means the window reached `app.crowdmark.com/student` and the assignment list then loaded.
+- **Data:** `/api/v2/student/assignments` and `/api/v2/student/courses`, the requests Crowdmark's own student page makes. They are not officially documented, so they can change without notice. The shapes come from the waterloo-deadline-aggregator code **[check]**.
+- **Same title in LEARN and Crowdmark** becomes one item. Different dates show both.
+- Undated work that is already submitted or marked, such as a midterm, is left out.
 
 ## 4. How the app knows the login worked
 
@@ -96,7 +106,7 @@ Two things that look like proof are not:
 
 So: when the window finishes loading a page under `learn.uwaterloo.ca/d2l/home`, call `whoami`. Only a real name counts as success. Until then, wait and try again on the next page load. Never read or script the login page.
 
-**Weak spot in today's code:** `home_loads` in `session.rs` accepts any 200 at `/d2l/home`. If LEARN sends that small redirect page there, an expired login would be reported as "only the API is blocked". It must also look for the expired marker. Write that test first.
+The 200 answer with the expired page is now recognised as signed out, with tests.
 
 ## 5. What to fetch
 
@@ -179,11 +189,11 @@ Limits: 3 courses at a time, a 30-second timeout, up to 2 retries for network er
 
 **Build order:** 1) automatic login detection and the expired-page fix, 2) fetching with per-part results, 3) the four screens, 4) calendar link and Disconnect.
 
-## 9. Your decisions
+## 9. Decisions
 
-1. **Is this allowed?** My searches found Waterloo's [computing guidelines](https://uwaterloo.ca/information-systems-technology/about/policies-standards-and-guidelines/campus-computing-and-network/guidelines-use-waterloo-computing-and-network-resources), but nothing that clearly permits or bans reading LEARN with an app. Read them, and ask IST before giving this to other students. If the answer is no, build approach B alone.
-2. **Should the sign-in window remember the student?** Your plan says session cookies never reach disk, but a normal web view stores cookies like a browser does. Recommended: allow it, because "remember this device" can then save a Duo approval. The alternative is a private window, with a full login on every launch.
-3. **Crowdmark.** Some courses post work there and not in LEARN. It is outside your plan, so the results screen only mentions it. "Every deadline" isn't true without it.
+1. **Reading LEARN with the app is allowed**, as confirmed by the repo owner. My own searches found no page that clearly permits or bans it.
+2. **The sign-in window may remember the student.** Its web view stores cookies like a browser does. The app itself still never writes or logs them.
+3. **Crowdmark is included.**
 
 ## 10. To confirm in your first real login
 
@@ -192,3 +202,12 @@ Limits: 3 courses at a time, a 30-second timeout, up to 2 retries for network er
 - Whether a login survives quitting the app. Brightspace's session cookies have no expiry date, so they may be lost on quit.
 - Whether calendar events and scheduled items come back, and whether an extension shows the student's own date.
 - How course names look, so "CS 136" can be picked out of them.
+- Whether pressing "Sign in with LEARN" on Crowdmark is instant, and whether its assignment list loads.
+
+## 11. Differences from this plan
+
+- **After being signed out midway, the next check covers every course again**, not only the unfinished ones. Simpler, and it takes seconds.
+- **Sign-in is noticed by looking at the window's address** every 0.7 seconds, not on page load. This also covers pages that change without loading.
+- **Calendar entries made by hand** are kept only if the title mentions an exam, midterm, final, test, quiz, assignment, "due" or "deadline". Otherwise every lecture would be listed. Cost: an exam with an unusual title is missed.
+- **Unticking a course hides its deadlines**, including Crowdmark's. They stay saved and return when it is ticked again.
+- **Not built:** the calendar link offer and an "Add dates" button. Undated items have their own section.

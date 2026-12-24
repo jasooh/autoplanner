@@ -3,5 +3,15 @@
   "identifier": "main",
   "description": "Only our own window gets permissions. The login window is deliberately not listed.",
   "windows": ["main"],
-  "permissions": ["core:default", "allow-open-login", "allow-who-am-i"]
+  "permissions": [
+    "core:default",
+    "allow-saved",
+    "allow-sign-in",
+    "allow-show-sign-in",
+    "allow-cancel-sign-in",
+    "allow-check",
+    "allow-choose-course",
+    "allow-include-crowdmark",
+    "allow-disconnect"
+  ]
 }

@@ -1,0 +1,23 @@
+/* Plain on purpose: the look has not been chosen yet. */
+:root {
+  color-scheme: light dark;
+  font: 15px/1.5 system-ui, sans-serif;
+  --quiet: light-dark(#595959, #a6a6a6);
+  --line: light-dark(#d9d9d9, #404040);
+  --alert: light-dark(#8a3b00, #ffb27a);
+}
+body { margin: 0; }
+main { max-width: 640px; margin: 0 auto; padding: 32px 24px 64px; }
+h1 { font-size: 24px; line-height: 1.25; margin: 0 0 16px; }
+h2 { font-size: 15px; margin: 28px 0 4px; }
+p { margin: 0 0 12px; }
+ul, ol { margin: 0 0 16px; padding-left: 22px; }
+button { font: inherit; padding: 6px 14px; margin: 0 8px 8px 0; }
+label { display: block; margin: 0 0 6px; }
+summary { cursor: pointer; }
+details { margin-top: 28px; }
+.quiet { color: var(--quiet); }
+.alert { color: var(--alert); }
+.list { list-style: none; padding: 0; }
+.list li { display: grid; grid-template-columns: 92px 1fr auto; gap: 0 16px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.list .note { grid-column: 2 / -1; }

@@ -1,15 +1,14 @@
 //! LEARN's calendar feed. It works without logging in, because the link itself
 //! is the secret. Never put the link in an error, a log or a saved item.
 
-use std::{sync::LazyLock, time::Duration};
+use std::time::Duration;
 
 use anyhow::{anyhow, ensure, Result};
 use chrono::{DateTime, NaiveTime, Utc};
 use chrono_tz::America::Toronto;
 use icalendar::{Calendar, Component, DatePerhapsTime, Event, EventLike};
-use regex::Regex;
 
-use crate::types::{Deadline, Source};
+use crate::types::{course_code, entry_kind, Deadline, EntryKind, Source};
 
 pub async fn feed_deadlines(url: &str) -> Result<Vec<Deadline>> {
     // Subscribe links are often written webcal://, which is just https.
@@ -56,13 +55,15 @@ fn parse(text: &str) -> Result<Vec<Deadline>> {
             && events.len() == started,
         "calendar feed: the reply was not a complete calendar"
     );
-    Ok(events.into_iter().map(deadline).collect())
+    Ok(events.into_iter().filter_map(deadline).collect())
 }
 
-fn deadline(event: &Event) -> Deadline {
+/// `None` for the time something opens, which is not a deadline.
+fn deadline(event: &Event) -> Option<Deadline> {
     let summary = event.get_summary().unwrap_or("Untitled").trim();
     let location = event.get_location().unwrap_or("").trim();
-    let (due_at, all_day) = match event.get_start() {
+    let (title, kind) = entry_kind(summary);
+    let (at, all_day) = match event.get_start() {
         Some(DatePerhapsTime::Date(day)) => {
             let start = day.and_time(NaiveTime::MIN).and_local_timezone(Toronto).single();
             (start.map(|t| t.with_timezone(&Utc)), start.is_some())
@@ -71,7 +72,12 @@ fn deadline(event: &Event) -> Deadline {
         Some(DatePerhapsTime::DateTime(t)) => (t.try_into_utc(), false),
         None => (None::<DateTime<Utc>>, false),
     };
-    Deadline {
+    let (due_at, closes_at) = match kind {
+        EntryKind::Opens => return None,
+        EntryKind::Closes => (None, at),
+        EntryKind::Due | EntryKind::Other => (at, None),
+    };
+    Some(Deadline {
         source: Source::LearnFeed,
         source_id: event.get_uid().unwrap_or(summary).to_owned(),
         course: course_code(location)
@@ -79,18 +85,12 @@ fn deadline(event: &Event) -> Deadline {
             .unwrap_or_else(|| {
                 if location.is_empty() { "Unknown course" } else { location }.to_owned()
             }),
-        title: summary.strip_suffix(" - Due").unwrap_or(summary).to_owned(),
+        title: title.to_owned(),
         due_at,
-        all_day,
+        all_day: all_day && due_at.is_some(),
+        closes_at,
         weight: None,
-    }
-}
-
-/// Finds the first "CS 136" or "CS136L" and writes it with one space.
-fn course_code(text: &str) -> Option<String> {
-    static CODE: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"\b([A-Z]{2,8}) ?(\d{3}[A-Z]?)\b").unwrap());
-    CODE.captures(text).map(|c| format!("{} {}", &c[1], &c[2]))
+    })
 }
 
 #[cfg(test)]
@@ -131,6 +131,7 @@ mod tests {
                 title: "A3".into(),
                 due_at: at(FEB3_LATE),
                 all_day: false,
+                closes_at: None,
                 weight: None,
             }
         );
@@ -171,7 +172,15 @@ mod tests {
         assert_eq!(one("SUMMARY:A3").course, "Unknown course");
         assert_eq!(one("SUMMARY:Read\\, reflect\\; submit").title, "Read, reflect; submit");
         assert_eq!(one("SUMMARY:A long\n  title").title, "A long title");
-        assert_eq!(one("SUMMARY:Quiz 1 - Availability Ends").title, "Quiz 1 - Availability Ends");
+    }
+
+    #[test]
+    fn opening_and_closing_times_are_not_due_dates() {
+        let closes = one("SUMMARY:Quiz 1 - Availability Ends\nDTSTART:20270204T045900Z");
+        assert_eq!((closes.title.as_str(), closes.due_at), ("Quiz 1", None));
+        assert_eq!(closes.closes_at, at(FEB3_LATE));
+        let opens = event("SUMMARY:Quiz 1 - Available\nDTSTART:20270204T045900Z");
+        assert_eq!(parse(&calendar(&opens)).unwrap(), []);
     }
 
     #[test]

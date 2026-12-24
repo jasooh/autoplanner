@@ -14,7 +14,7 @@ pub struct SourceDate {
     pub all_day: bool,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct Merged {
     /// `source` and `source_id` here name the item that supplied `due_at`.
     pub deadline: Deadline,
@@ -24,7 +24,7 @@ pub struct Merged {
     pub other_date: Option<SourceDate>,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize)]
 pub enum Change {
     New(Merged),
     /// The date changed, gained a time, or a disagreement was settled.
@@ -50,6 +50,7 @@ pub fn merge(learn: Vec<Deadline>, outline: Vec<Deadline>) -> Vec<Merged> {
     let mut merged = vec![];
     for (_, mut items) in groups {
         items.sort_by_key(|d| d.source);
+        join_closing(&mut items);
         // Two "Reflection" items in one source: no way to tell which is which.
         if items.windows(2).any(|w| w[0].source == w[1].source) {
             merged.extend(items.into_iter().map(|d| combine(vec![d])));
@@ -58,6 +59,24 @@ pub fn merge(learn: Vec<Deadline>, outline: Vec<Deadline>) -> Vec<Merged> {
         }
     }
     merged
+}
+
+/// A calendar lists a quiz's due date and closing date as two entries. Joins
+/// them, unless a source has more than one such pair under the same title.
+fn join_closing(items: &mut Vec<Deadline>) {
+    let only_closes = |d: &Deadline| d.due_at.is_none() && d.closes_at.is_some();
+    let mut i = 0;
+    while i < items.len() {
+        let end = i + items[i..].iter().take_while(|d| d.source == items[i].source).count();
+        if end - i == 2 && only_closes(&items[i]) != only_closes(&items[i + 1]) {
+            let closing = if only_closes(&items[i]) { i } else { i + 1 };
+            let closes_at = items.remove(closing).closes_at;
+            items[i].closes_at = items[i].closes_at.or(closes_at);
+            i += 1;
+        } else {
+            i = end;
+        }
+    }
 }
 
 /// Compares a check with what is saved. Items missing from `fresh` are not
@@ -172,6 +191,7 @@ fn carry_over(saved: &Merged, fresh: Merged, all_fresh: &[Merged]) -> Merged {
     sources.extend(missing);
     let mut deadline = fresh.deadline;
     deadline.weight = deadline.weight.or_else(|| saved.deadline.weight.clone());
+    deadline.closes_at = deadline.closes_at.or(saved.deadline.closes_at);
     build(deadline, sources, dates)
 }
 
@@ -188,8 +208,9 @@ fn combine(items: Vec<Deadline>) -> Merged {
     let sources = items.iter().map(|d| (d.source, d.source_id.clone())).collect();
     let dates = items.iter().filter_map(source_date).collect();
     let weight = items.iter().find_map(|d| d.weight.clone());
+    let closes_at = items.iter().find_map(|d| d.closes_at);
     let first = items.into_iter().next().expect("combine needs an item");
-    build(Deadline { weight, ..first }, sources, dates)
+    build(Deadline { weight, closes_at, ..first }, sources, dates)
 }
 
 fn build(
@@ -227,13 +248,14 @@ fn build(
 }
 
 /// Outlines usually give a day and LEARN gives a time, so a day agrees with
-/// any time on that day in Toronto.
+/// any time on that day in Toronto. Seconds are ignored: one site says 11:59:00
+/// where another says 11:59:59.
 fn agree(a: &SourceDate, b: &SourceDate) -> bool {
     if a.all_day || b.all_day {
         let day = |d: &SourceDate| d.due_at.with_timezone(&Toronto).date_naive();
         day(a) == day(b)
     } else {
-        a.due_at == b.due_at
+        a.due_at.timestamp().div_euclid(60) == b.due_at.timestamp().div_euclid(60)
     }
 }
 
@@ -281,6 +303,7 @@ pub(crate) mod testing {
             title: title.into(),
             due_at: at(due),
             all_day: false,
+            closes_at: None,
             weight: None,
         }
     }
@@ -385,6 +408,45 @@ mod tests {
         let m = merge(vec![feed, learn("1", "A3", FEB3_LATE)], vec![]);
         assert_eq!(m.len(), 1);
         assert_eq!(m[0].deadline.source, Source::LearnDropbox);
+    }
+
+    #[test]
+    fn seconds_do_not_make_a_conflict() {
+        let crowdmark = Deadline {
+            source: Source::Crowdmark,
+            ..learn("c1", "A3", "2027-02-04T04:59:59Z")
+        };
+        let m = merge(vec![learn("1", "A3", FEB3_LATE), crowdmark], vec![]);
+        assert_eq!((m.len(), &m[0].other_date), (1, &None));
+    }
+
+    #[test]
+    fn due_and_closing_entries_of_one_quiz_are_one_item() {
+        let entry = |id: &str| Deadline {
+            source: Source::LearnCalendar,
+            ..learn(id, "Quiz 1", FEB3_LATE)
+        };
+        let closes = Deadline { due_at: None, closes_at: at(FEB5_LATE), ..entry("8") };
+        let quiz = Deadline { source: Source::LearnQuiz, ..learn("1", "Quiz 1", FEB3_LATE) };
+        let m = merge(vec![closes, quiz, entry("7")], vec![]);
+        assert_eq!(m.len(), 1);
+        assert_eq!(m[0].deadline.closes_at, at(FEB5_LATE));
+        assert_eq!(m[0].sources.len(), 2);
+    }
+
+    #[test]
+    fn closing_date_comes_from_any_source_and_survives_a_failed_one() {
+        let quiz = || Deadline { due_at: None, ..learn("1", "Quiz 1", FEB3_LATE) };
+        let closes = Deadline {
+            source: Source::LearnCalendar,
+            closes_at: at(FEB5_LATE),
+            ..quiz()
+        };
+        let saved = merge(vec![quiz(), closes], vec![]);
+        assert_eq!((saved.len(), saved[0].deadline.closes_at), (1, at(FEB5_LATE)));
+        assert_eq!(saved[0].deadline.due_at, None);
+        let after = &reconcile(&saved, &merge(vec![quiz()], vec![]))[0].after;
+        assert_eq!(after.deadline.closes_at, at(FEB5_LATE));
     }
 
     #[test]

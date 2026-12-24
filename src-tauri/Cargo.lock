@@ -101,6 +101,7 @@ dependencies = [
  "anyhow",
  "chrono",
  "chrono-tz",
+ "futures-util",
  "icalendar",
  "regex",
  "reqwest",
