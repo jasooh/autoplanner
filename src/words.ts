@@ -1,12 +1,12 @@
 // Turns what the Rust side reports into words for the student.
 
 export type Problem = "SignedOut" | "Offline" | "Down" | "Refused" | "Unreadable" | "Blocked";
-export type Part = "Assignments" | "Quizzes" | "Calendar" | "Content" | "Crowdmark";
+export type Part = "Assignments" | "Quizzes" | "Calendar" | "Content" | "Outline" | "Crowdmark";
 export type Trouble = { part: Part; problem: Problem };
 
 export type Failure =
   | { reason: "Problem"; detail: Problem }
-  | { reason: "Outline"; detail: "NotAnOutline" | "NoTable" }
+  | { reason: "NoSemester" }
   | { reason: "Busy" }
   | { reason: "DifferentStudent"; detail: string }
   | { reason: "Internal"; detail: string };
@@ -25,12 +25,28 @@ export type Merged = {
   other_date: { source: string; due_at: string; all_day: boolean } | null;
 };
 
-export type CourseReport = { id: number; course: string; found: number; problems: Trouble[] };
-export type CourseChoice = {
-  id: number;
+export type OnLearn = "Open" | "Closed" | "Missing" | { OpensLater: string | null };
+export type CourseReport = {
+  course: string;
+  on_learn: OnLearn;
+  found: number;
+  outline: "NoTable" | "Missing" | "Unknown" | { Read: number };
+  problems: Trouble[];
+};
+export type Term = { code: string; name: string };
+export type Choice = {
+  id: string;
+  code: string;
   name: string;
-  when: "Current" | "Older" | { OpensLater: string | null };
   checked: boolean;
+  on_learn: OnLearn;
+  outline: boolean;
+};
+export type Semesters = {
+  semesters: { term: Term; courses: Choice[] }[];
+  suggested: Term;
+  other: Choice[];
+  outline_problem: Problem | null;
 };
 
 const format = (options: Intl.DateTimeFormatOptions) =>
@@ -77,25 +93,17 @@ export function notes(m: Merged): string[] {
   return lines;
 }
 
-/** Why one outline file was not added. */
-export function outlineFailure(file: string, f: Failure): string {
-  if (f.reason !== "Outline") return `${file} couldn't be added.`;
-  return f.detail === "NoTable"
-    ? `${file} has no table of dates and marks, so nothing was added.`
-    : `${file} isn't a page saved from outline.uwaterloo.ca. PDFs can't be read.`;
-}
-
 /** Why nothing could be checked. */
 export function failure(problem: Problem, site: string): string {
   switch (problem) {
     case "SignedOut":
       return `Sign in again to check ${site} for changes.`;
     case "Offline":
-      return `Couldn't reach ${site}. Check your internet connection, then try again.`;
+      return `Couldn't reach ${site === "The outline site" ? "the outline site" : site}. Check your internet connection, then try again.`;
     case "Down":
       return `${site} isn't responding. Try again later.`;
     case "Blocked":
-      return `You're signed in, but ${site} won't share your deadlines with this app.`;
+      return `You're signed in, but ${site === "The outline site" ? "the outline site" : site} won't share your deadlines with this app.`;
     default:
       return `${site} sent something this app couldn't read. Try again later.`;
   }
@@ -106,15 +114,48 @@ const PARTS: Record<Part, string> = {
   Quizzes: "quizzes",
   Calendar: "calendar",
   Content: "course content",
+  Outline: "the course outline",
   Crowdmark: "Crowdmark",
 };
 
-/** What to say about a finished course, or null if there is nothing to say. */
-export function courseNote(c: CourseReport): string | null {
-  if (c.problems.length > 1) return `${c.course} couldn't be checked.`;
-  if (c.problems.length === 1) return `${c.course}: ${PARTS[c.problems[0].part]} couldn't be checked.`;
-  if (c.found === 0) return `${c.course} has no assignments or quizzes you can see in LEARN yet.`;
-  return null;
+const list = (words: string[]) =>
+  words.length < 2 ? words.join("") : `${words.slice(0, -1).join(", ")} and ${words.at(-1)}`;
+
+/** What went wrong with a course, or null if nothing did. */
+export function courseProblem(c: CourseReport): string | null {
+  const parts = [...new Set(c.problems.map((t) => PARTS[t.part]))];
+  return parts.length ? `${c.course}: ${list(parts)} couldn't be checked.` : null;
+}
+
+const notOnLearn = (state: OnLearn): string | null => {
+  if (state === "Open") return null;
+  if (state === "Closed") return "closed to you in LEARN";
+  if (state === "Missing") return "not in LEARN";
+  return state.OpensLater ? `opens in LEARN ${day(state.OpensLater)}` : "not open in LEARN yet";
+};
+
+/** What each site had for a course. */
+export function courseSummary(c: CourseReport): string {
+  const failed = (...parts: Part[]) => c.problems.some((t) => parts.includes(t.part));
+  const said = [notOnLearn(c.on_learn)];
+  if (c.on_learn === "Open") {
+    if (c.found) said.push(`${count(c.found, "item")} in LEARN`);
+    else if (!failed("Assignments", "Quizzes")) said.push("nothing visible in LEARN yet");
+  }
+  if (typeof c.outline === "object") said.push(`${count(c.outline.Read, "item")} in the outline`);
+  else if (c.outline === "NoTable") said.push("the outline has no table of dates");
+  else if (c.outline === "Missing") said.push("no outline on the outline site");
+  const problem = courseProblem(c);
+  const found = said.filter((s) => s !== null).join(", ");
+  return [found && `${c.course}: ${sentence(found)}`, problem].filter((s) => !!s).join(" ");
+}
+
+/** What to expect of a course, before it is chosen. */
+export function choiceNote(c: Choice, outlinesKnown: boolean): string {
+  return [
+    notOnLearn(c.on_learn),
+    outlinesKnown && !c.outline && c.on_learn !== "Closed" ? "no outline posted" : null,
+  ].filter((s) => s !== null).join(", ");
 }
 
 /** For problems that are not about one course. */
@@ -123,6 +164,11 @@ export function generalNote({ part, problem }: Trouble): string {
     return problem === "SignedOut"
       ? "Crowdmark wasn't checked, because you're not signed in to it."
       : `Crowdmark wasn't checked. ${failure(problem, "Crowdmark")}`;
+  }
+  if (part === "Outline") {
+    return problem === "SignedOut"
+      ? "Course outlines weren't checked, because you're not signed in to the outline site."
+      : `Course outlines weren't checked. ${failure(problem, "The outline site")}`;
   }
   return part === "Calendar"
     ? "The LEARN calendar couldn't be checked, so exam dates may be missing."

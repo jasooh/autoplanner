@@ -11,6 +11,7 @@ use tauri::Url;
 
 use crate::access::Access;
 use crate::session::{get_json, join, Problem, Versions, JSON};
+use crate::term::Term;
 use crate::types::{course_code, entry_kind, Deadline, EntryKind, Source};
 
 const MAX_PAGES: usize = 50;
@@ -23,6 +24,8 @@ pub struct Course {
     /// "CS 136", or the full name if there is no code in it.
     pub code: String,
     pub name: String,
+    /// `None` if LEARN names no semester for it.
+    pub term: Option<Term>,
     pub when: When,
 }
 
@@ -30,7 +33,8 @@ pub struct Course {
 pub enum When {
     Current,
     OpensLater(Option<DateTime<Utc>>),
-    /// Ended, or closed to the student.
+    /// The student is enrolled but may not open it.
+    Closed,
     Older,
 }
 
@@ -243,6 +247,8 @@ struct Enrolment {
 struct EnrolledUnit {
     id: u64,
     name: String,
+    #[serde(default)]
+    code: String,
 }
 
 #[derive(Deserialize)]
@@ -259,7 +265,9 @@ impl Enrolment {
         let Openness { is_active, can_access, start_date, end_date } = self.access;
         let when = if start_date.is_some_and(|t| t > now) {
             When::OpensLater(start_date)
-        } else if !is_active || !can_access || end_date.is_some_and(|t| t < now) {
+        } else if !can_access {
+            When::Closed
+        } else if !is_active || end_date.is_some_and(|t| t < now) {
             When::Older
         } else {
             When::Current
@@ -268,6 +276,8 @@ impl Enrolment {
         Course {
             org_unit_id: self.org_unit.id,
             code: course_code(&name).unwrap_or_else(|| name.clone()),
+            // The name first: it is what the student sees.
+            term: Term::find(&name).or_else(|| Term::find(&self.org_unit.code)),
             name,
             when,
         }
@@ -394,6 +404,7 @@ mod tests {
             org_unit_id: 11,
             code: "CS 136".into(),
             name: "CS 136 - Winter 2027".into(),
+            term: Term::from_code("1271"),
             when: When::Current,
         }
     }
@@ -418,6 +429,17 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_semester_can_come_from_the_course_code() {
+        let body = enrolments(&[
+            enrolment(11, "CS 136", OPEN).replace("x_11", "CS136_LEC_1271"),
+            enrolment(12, "Co-op Community", OPEN),
+        ]);
+        let server = TestServer::start(move |_| response("200 OK", "", &body));
+        let found = learn_at(&server).list_courses(now()).await.unwrap();
+        assert_eq!((found[0].term, found[1].term), (Term::from_code("1271"), None));
+    }
+
+    #[tokio::test]
     async fn a_page_that_repeats_is_an_error_not_a_loop() {
         let server = TestServer::start(|_| {
             let page = enrolments(&[enrolment(11, "CS 136", OPEN)])
@@ -439,7 +461,7 @@ mod tests {
             (access(true, past, future), When::Current),
             // Active flags stay on for years, so the end date decides.
             (access(true, past, past), When::Older),
-            (access(false, past, "null"), When::Older),
+            (access(false, past, "null"), When::Closed),
             (access(false, future, "null"), When::OpensLater(Some(opens))),
             (access(true, future, "null"), When::OpensLater(Some(opens))),
             (OPEN.replace("\"IsActive\":true", "\"IsActive\":false"), When::Older),

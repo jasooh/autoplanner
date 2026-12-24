@@ -1,38 +1,41 @@
 pub mod access;
 pub mod check;
+pub mod courses;
 pub mod crowdmark;
 pub mod feed;
 pub mod learn;
 pub mod merge;
 pub mod outline;
+pub mod outline_site;
 pub mod session;
 pub mod sign_in;
 pub mod store;
+pub mod term;
 #[cfg(test)]
 mod test_server;
 pub mod types;
 
-use std::collections::HashMap;
-
 use chrono::{DateTime, Utc};
 use rusqlite::Connection;
-use serde::Serialize;
+use serde::{de::DeserializeOwned, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 use tokio::sync::{Mutex, MutexGuard};
 
-use check::{CourseChoice, CourseReport, Trouble};
+use check::{CourseReport, Sites, Trouble};
+use courses::{Choices, Semesters};
 use learn::Learn;
 use merge::{Change, Merged};
-use outline::OutlineProblem;
 use session::{Problem, User};
 use sign_in::Site;
+use term::Term;
 
 /// Why a command did not work, for the main window to put into words.
 #[derive(Debug, Serialize)]
 #[serde(tag = "reason", content = "detail")]
 pub enum Failure {
     Problem(Problem),
-    Outline(OutlineProblem),
+    /// No semester has been chosen yet.
+    NoSemester,
     /// Something else is still running.
     Busy,
     /// The saved deadlines belong to someone else. Holds the new name.
@@ -71,6 +74,7 @@ impl Running {
 
 #[derive(Debug, PartialEq, Serialize)]
 struct Saved {
+    semester: Option<Term>,
     deadlines: Vec<Merged>,
     last_checked: Option<String>,
     /// Whether to include Crowdmark. `None` until the student has chosen.
@@ -84,15 +88,17 @@ struct Checked {
     /// Nothing was saved before, so everything is new.
     first: bool,
     courses: Vec<CourseReport>,
-    choices: Vec<CourseChoice>,
     problems: Vec<Trouble>,
+    /// A later semester the student could switch to.
+    newer: Option<Term>,
     saved: Saved,
 }
 
 const USER: &str = "user";
 const LAST_CHECKED: &str = "last_checked";
 const CROWDMARK: &str = "crowdmark";
-const CHOICES: &str = "courses";
+const CHOICES: &str = "course_choices";
+const SEMESTER: &str = "semester";
 const HIDDEN: &str = "hidden";
 
 fn database(app: &AppHandle) -> Result<Connection, Failure> {
@@ -101,25 +107,35 @@ fn database(app: &AppHandle) -> Result<Connection, Failure> {
     Ok(store::open(&folder.join("deadlines.db"))?)
 }
 
+/// The key of a setting that each semester has its own of.
+fn of(term: Term, key: &str) -> String {
+    format!("{key} {}", term.code())
+}
+
+fn semester(db: &Connection) -> Result<Option<Term>, Failure> {
+    Ok(store::setting(db, SEMESTER)?.and_then(|code| Term::from_code(&code)))
+}
+
 fn read_saved(db: &Connection) -> Result<Saved, Failure> {
-    let hidden = hidden(db)?;
-    let mut deadlines = store::load(db)?;
+    let semester = semester(db)?;
+    let (term, hidden, checked) = match semester {
+        Some(t) => (t.code(), of(t, HIDDEN), of(t, LAST_CHECKED)),
+        // Saved before the app asked for a semester.
+        None => (String::new(), HIDDEN.to_owned(), LAST_CHECKED.to_owned()),
+    };
+    let hidden: Vec<String> = json_setting(db, &hidden)?;
+    let mut deadlines = store::load(db, &term)?;
     deadlines.retain(|m| !hidden.contains(&m.deadline.course));
     Ok(Saved {
+        semester,
         deadlines,
-        last_checked: store::setting(db, LAST_CHECKED)?,
+        last_checked: store::setting(db, &checked)?,
         crowdmark: store::setting(db, CROWDMARK)?.map(|v| v == "yes"),
     })
 }
 
-fn choices(db: &Connection) -> Result<HashMap<u64, bool>, Failure> {
-    let text = store::setting(db, CHOICES)?;
-    Ok(text.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default())
-}
-
-/// Codes of courses the student has unticked.
-fn hidden(db: &Connection) -> Result<Vec<String>, Failure> {
-    let text = store::setting(db, HIDDEN)?;
+fn json_setting<T: DeserializeOwned + Default>(db: &Connection, key: &str) -> Result<T, Failure> {
+    let text = store::setting(db, key)?;
     Ok(text.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default())
 }
 
@@ -130,11 +146,23 @@ fn claim(db: &Connection, user: &User, replace: bool) -> Result<(), Failure> {
         if !replace {
             return Err(Failure::DifferentStudent(user.name.clone()));
         }
+        // Chosen on the screen just before signing in, so it is theirs.
+        let crowdmark = store::setting(db, CROWDMARK)?;
         store::clear(db)?;
-        store::set_setting(db, CHOICES, "{}")?;
-        store::set_setting(db, HIDDEN, "[]")?;
+        if let Some(value) = crowdmark {
+            store::set_setting(db, CROWDMARK, &value)?;
+        }
     }
     store::set_setting(db, USER, &user.id)?;
+    Ok(())
+}
+
+fn choose(db: &Connection, term: Term, changed: Choices) -> Result<(), Failure> {
+    let mut all: Choices = json_setting(db, CHOICES)?;
+    all.extend(changed);
+    let text = serde_json::to_string(&all).map_err(anyhow::Error::from)?;
+    store::set_setting(db, CHOICES, &text)?;
+    store::set_setting(db, SEMESTER, &term.code())?;
     Ok(())
 }
 
@@ -147,7 +175,11 @@ fn saved(app: AppHandle) -> Result<Saved, Failure> {
 #[tauri::command]
 async fn sign_in(app: AppHandle, running: State<'_, Running>, site: String) -> Result<bool, Failure> {
     let _running = running.start()?;
-    let site = if site == "crowdmark" { Site::Crowdmark } else { Site::Learn };
+    let site = match site.as_str() {
+        "crowdmark" => Site::Crowdmark,
+        "outline" => Site::Outline,
+        _ => Site::Learn,
+    };
     Ok(sign_in::sign_in(&app, site).await??)
 }
 
@@ -161,96 +193,86 @@ async fn cancel_sign_in(app: AppHandle) -> Result<(), Failure> {
     Ok(sign_in::cancel(&app)?)
 }
 
-#[tauri::command]
-async fn check(app: AppHandle, running: State<'_, Running>, replace: bool) -> Result<Checked, Failure> {
-    let _running = running.start()?;
+/// Confirms who is signed in, and gets LEARN ready to read.
+async fn open_learn(app: &AppHandle, replace: bool) -> Result<(Learn, User), Failure> {
     let base = Site::Learn.base();
-    let access = sign_in::access(&app, Site::Learn)?;
+    let access = sign_in::access(app, Site::Learn)?;
     let user = session::whoami(&access, &base).await?;
-
-    let (choices, with_crowdmark) = {
-        let db = database(&app)?;
-        claim(&db, &user, replace)?;
-        (choices(&db)?, store::setting(&db, CROWDMARK)?.as_deref() == Some("yes"))
-    };
+    claim(&database(app)?, &user, replace)?;
     let versions = session::versions(&access, &base).await?;
-    let crowdmark_base = Site::Crowdmark.base();
-    let crowdmark = with_crowdmark
-        .then(|| sign_in::access(&app, Site::Crowdmark))
-        .transpose()?;
+    Ok((Learn { access, base, versions }, user))
+}
+
+/// What the student can choose from. `replace` forgets another student's data.
+#[tauri::command]
+async fn semesters(
+    app: AppHandle,
+    running: State<'_, Running>,
+    replace: bool,
+) -> Result<Semesters, Failure> {
+    let _running = running.start()?;
+    let (learn, _) = open_learn(&app, replace).await?;
+    let outline = sign_in::access(&app, Site::Outline)?;
+    let now = Utc::now();
+    let (courses, problem) =
+        check::list_courses(&learn, (&outline, &Site::Outline.base()), now).await?;
+    let choices = json_setting(&database(&app)?, CHOICES)?;
+    Ok(courses::semesters(&courses, problem, &choices, now))
+}
+
+/// Remembers the semester, and which courses are ticked, by course ID.
+#[tauri::command]
+fn choose_semester(app: AppHandle, term: String, courses: Choices) -> Result<Saved, Failure> {
+    let term = Term::from_code(&term).ok_or(Failure::NoSemester)?;
+    let db = database(&app)?;
+    choose(&db, term, courses)?;
+    read_saved(&db)
+}
+
+#[tauri::command]
+async fn check(app: AppHandle, running: State<'_, Running>) -> Result<Checked, Failure> {
+    let _running = running.start()?;
+    let (learn, user) = open_learn(&app, false).await?;
+    let (term, choices, with_crowdmark) = {
+        let db = database(&app)?;
+        let term = semester(&db)?.ok_or(Failure::NoSemester)?;
+        let with_crowdmark = store::setting(&db, CROWDMARK)?.as_deref() == Some("yes");
+        (term, json_setting::<Choices>(&db, CHOICES)?, with_crowdmark)
+    };
+    let outline = sign_in::access(&app, Site::Outline)?;
+    let crowdmark =
+        with_crowdmark.then(|| sign_in::access(&app, Site::Crowdmark)).transpose()?;
+    let (outline_base, crowdmark_base) = (Site::Outline.base(), Site::Crowdmark.base());
+    let sites = Sites {
+        learn: &learn,
+        outline: (&outline, &outline_base),
+        crowdmark: crowdmark.as_ref().map(|c| (c, &crowdmark_base)),
+    };
 
     let now: DateTime<Utc> = Utc::now();
-    let result = check::check(
-        &Learn { access, base, versions },
-        crowdmark.as_ref().map(|c| (c, &crowdmark_base)),
-        &choices,
-        now,
-        |course| {
-            let _ = app.emit_to("main", "course-checked", course);
-        },
-    )
+    let result = check::check(&sites, term, &choices, now, |course| {
+        let _ = app.emit_to("main", "course-checked", course);
+    })
     .await?;
     sign_in::close_all(&app)?;
 
     let db = database(&app)?;
     let codes = serde_json::to_string(&result.hidden).map_err(anyhow::Error::from)?;
-    store::set_setting(&db, HIDDEN, &codes)?;
-    let before = store::load(&db)?;
-    let mut found = result.deadlines;
-    found.retain(|d| !result.hidden.contains(&d.course));
-    let fresh = merge::merge(found, vec![]);
+    store::set_setting(&db, &of(term, HIDDEN), &codes)?;
+    let before = store::load(&db, &term.code())?;
+    let fresh = merge::merge(result.deadlines, result.outlines);
     let changes = merge::diff(&before, &fresh);
-    store::save(&db, &fresh)?;
-    store::set_setting(&db, LAST_CHECKED, &now.to_rfc3339())?;
+    store::save(&db, &term.code(), &fresh)?;
+    store::set_setting(&db, &of(term, LAST_CHECKED), &now.to_rfc3339())?;
     Ok(Checked {
         name: user.name,
         changes,
         first: before.is_empty(),
         courses: result.courses,
-        choices: result.choices,
         problems: result.problems,
+        newer: result.newer,
         saved: read_saved(&db)?,
     })
-}
-
-#[derive(Debug, PartialEq, Serialize)]
-struct AddedOutline {
-    course: String,
-    term: String,
-    /// Deadlines in it, dated or not. Can be zero.
-    found: usize,
-    saved: Saved,
-}
-
-/// Adds a page saved from outline.uwaterloo.ca. The page is only read here,
-/// and never shown.
-fn save_outline(db: &Connection, html: &str) -> Result<AddedOutline, Failure> {
-    let outline = outline::parse_outline(html).map_err(Failure::Outline)?;
-    let before = store::load(db)?;
-    // A cross-listed course goes by the code that LEARN uses.
-    let known = |code: &&String| before.iter().any(|m| m.deadline.course == **code);
-    let course = outline.courses.iter().find(known).unwrap_or(&outline.courses[0]).clone();
-    let mut items = outline.items;
-    for item in &mut items {
-        item.course = course.clone();
-    }
-    let found = items.len();
-    store::save(db, &merge::merge(vec![], items))?;
-    Ok(AddedOutline { course, term: outline.term, found, saved: read_saved(db)? })
-}
-
-#[tauri::command]
-fn add_outline(app: AppHandle, html: String) -> Result<AddedOutline, Failure> {
-    save_outline(&database(&app)?, &html)
-}
-
-#[tauri::command]
-fn choose_course(app: AppHandle, id: u64, checked: bool) -> Result<(), Failure> {
-    let db = database(&app)?;
-    let mut all = choices(&db)?;
-    all.insert(id, checked);
-    let text = serde_json::to_string(&all).map_err(anyhow::Error::from)?;
-    Ok(store::set_setting(&db, CHOICES, &text)?)
 }
 
 #[tauri::command]
@@ -283,9 +305,9 @@ pub fn run() {
             sign_in,
             show_sign_in,
             cancel_sign_in,
+            semesters,
+            choose_semester,
             check,
-            add_outline,
-            choose_course,
             include_crowdmark,
             disconnect
         ])
@@ -297,47 +319,64 @@ pub fn run() {
 mod tests {
     use super::*;
     use crate::merge::testing::*;
-    use crate::types::Deadline;
+
+    fn db() -> Connection {
+        store::open(std::path::Path::new(":memory:")).unwrap()
+    }
+
+    fn term(code: &str) -> Term {
+        Term::from_code(code).unwrap()
+    }
 
     #[test]
     fn another_students_deadlines_are_not_mixed_in() {
-        let db = store::open(std::path::Path::new(":memory:")).unwrap();
+        let db = db();
         let user = |id: &str| User { id: id.into(), name: "Made".into() };
         claim(&db, &user("1"), false).unwrap();
-        store::save(&db, &merge::merge(vec![learn("1", "A3", FEB3_LATE)], vec![])).unwrap();
+        choose(&db, term("1271"), Choices::from([("1271 CS 136".into(), false)])).unwrap();
+        store::set_setting(&db, CROWDMARK, "no").unwrap();
+        store::save(&db, "1271", &merge::merge(vec![learn("1", "A3", FEB3_LATE)], vec![])).unwrap();
         claim(&db, &user("1"), false).unwrap();
-        assert_eq!(store::load(&db).unwrap().len(), 1);
+        assert_eq!(read_saved(&db).unwrap().deadlines.len(), 1);
 
         assert!(matches!(claim(&db, &user("2"), false), Err(Failure::DifferentStudent(_))));
-        assert_eq!(store::load(&db).unwrap().len(), 1, "nothing is lost by asking");
+        assert_eq!(read_saved(&db).unwrap().deadlines.len(), 1, "nothing is lost by asking");
         claim(&db, &user("2"), true).unwrap();
-        assert_eq!(store::load(&db).unwrap(), []);
+        let empty = Saved { semester: None, deadlines: vec![], last_checked: None, crowdmark: Some(false) };
+        assert_eq!(read_saved(&db).unwrap(), empty);
+        assert_eq!(json_setting::<Choices>(&db, CHOICES).unwrap(), Choices::new());
         claim(&db, &user("2"), false).unwrap();
     }
 
     #[test]
-    fn an_outline_joins_what_learn_already_gave() {
-        let db = store::open(std::path::Path::new(":memory:")).unwrap();
-        // The same assignment, under the course's other code.
-        let a1 = Deadline { course: "SE 212".into(), ..learn("1", "A1", "2026-09-23T01:00:00Z") };
-        store::save(&db, &merge::merge(vec![a1], vec![])).unwrap();
-        let page = include_str!("../../fixtures/outline.html").replace(
-            r#"<span class="outline-courses">CS 136</span>"#,
-            r#"<span class="outline-courses">CS 136, SE 212</span>"#,
-        );
-        let added = save_outline(&db, &page).unwrap();
-        assert_eq!((added.course.as_str(), added.found), ("SE 212", 8));
-        assert_eq!(added.saved.deadlines.len(), 8, "A1 is not listed twice");
-        // The same outline again, as after a new revision.
-        assert_eq!(save_outline(&db, &page).unwrap().saved.deadlines.len(), 8);
+    fn only_the_chosen_semester_is_shown() {
+        let db = db();
+        let save = |term, due| {
+            store::save(&db, term, &merge::merge(vec![learn("1", "A3", due)], vec![])).unwrap()
+        };
+        save("", FEB3_LATE);
+        assert_eq!(read_saved(&db).unwrap().deadlines.len(), 1, "from before semesters");
+
+        choose(&db, term("1271"), Choices::new()).unwrap();
+        store::set_setting(&db, &of(term("1271"), LAST_CHECKED), "2027-02-01T12:00:00Z").unwrap();
+        assert_eq!(read_saved(&db).unwrap().deadlines, []);
+        save("1271", FEB5_LATE);
+        assert_eq!(read_saved(&db).unwrap().deadlines[0].deadline.due_at, at(FEB5_LATE));
+
+        choose(&db, term("1269"), Choices::new()).unwrap();
+        let fall = read_saved(&db).unwrap();
+        assert_eq!((fall.deadlines.len(), fall.last_checked), (0, None));
+        choose(&db, term("1271"), Choices::new()).unwrap();
+        assert_eq!(read_saved(&db).unwrap().deadlines.len(), 1, "switching back loses nothing");
     }
 
     #[test]
     fn hidden_courses_are_kept_but_not_shown() {
-        let db = store::open(std::path::Path::new(":memory:")).unwrap();
-        store::save(&db, &merge::merge(vec![learn("1", "A3", FEB3_LATE)], vec![])).unwrap();
-        store::set_setting(&db, HIDDEN, r#"["CS 136"]"#).unwrap();
+        let db = db();
+        choose(&db, term("1271"), Choices::new()).unwrap();
+        store::save(&db, "1271", &merge::merge(vec![learn("1", "A3", FEB3_LATE)], vec![])).unwrap();
+        store::set_setting(&db, &of(term("1271"), HIDDEN), r#"["CS 136"]"#).unwrap();
         assert_eq!(read_saved(&db).unwrap().deadlines, []);
-        assert_eq!(store::load(&db).unwrap().len(), 1);
+        assert_eq!(store::load(&db, "1271").unwrap().len(), 1);
     }
 }

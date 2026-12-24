@@ -1,11 +1,17 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
-  count, courseNote, day, failure, generalNote, isPast, notes, outlineFailure, time, when,
-  type CourseChoice, type CourseReport, type Failure, type Merged, type Trouble,
+  choiceNote, count, courseProblem, courseSummary, day, failure, generalNote, isPast, notes, time, when,
+  type Choice, type CourseReport, type Failure, type Merged, type Semesters, type Term, type Trouble,
 } from "./words";
 
-type Saved = { deadlines: Merged[]; last_checked: string | null; crowdmark: boolean | null };
+type Saved = {
+  /** Null until the student has chosen one. */
+  semester: Term | null;
+  deadlines: Merged[];
+  last_checked: string | null;
+  crowdmark: boolean | null;
+};
 type Change =
   | { New: Merged }
   | { Moved: { from: Merged; to: Merged } }
@@ -16,12 +22,10 @@ type Checked = {
   changes: Change[];
   first: boolean;
   courses: CourseReport[];
-  choices: CourseChoice[];
   problems: Trouble[];
+  newer: Term | null;
   saved: Saved;
 };
-
-type AddedOutline = { course: string; term: string; found: number; saved: Saved };
 
 const app = document.querySelector<HTMLElement>("#app")!;
 const DUO_HINT_AFTER = 3 * 60 * 1000;
@@ -60,7 +64,7 @@ function connectScreen(message?: string) {
       "ol", "",
       el("li", "", "Sign in on Waterloo's own page"),
       el("li", "", "Approve the Duo request on your phone"),
-      el("li", "", "Your deadlines are collected here"),
+      el("li", "", "Pick your semester, and your deadlines are collected here"),
     ),
     el("label", "", box, " Also check Crowdmark"),
     button("Connect to LEARN", () =>
@@ -74,35 +78,30 @@ function connectScreen(message?: string) {
       "This app never sees your password. It only reads your courses. It can't submit or change anything.",
       "quiet",
     ),
-    outlineButton(),
   );
 }
 
-/** Reads outline pages the student has saved. */
-function outlineButton() {
-  const files = el("input", "");
-  files.type = "file";
-  files.accept = ".html,.htm";
-  files.multiple = true;
-  files.hidden = true;
-  files.onchange = () =>
-    run(async () => {
-      const results: string[] = [];
-      for (const file of files.files ?? []) {
-        try {
-          const added = await invoke<AddedOutline>("add_outline", { html: await file.text() });
-          saved = added.saved;
-          results.push(`${added.course} (${added.term}): ${count(added.found, "item")} read from the outline.`);
-        } catch (error) {
-          results.push(outlineFailure(file.name, error as Failure));
-        }
-      }
-      if (results.length) home(results.join(" "));
-    });
-  return el("span", "", files, button("Add a course outline", () => files.click()));
-}
+type Site = "learn" | "outline" | "crowdmark";
+const WAITING: Record<Site, { title: string; hint: string; skip: string }> = {
+  learn: {
+    title: "Finish signing in in the other window",
+    hint: "This page moves on by itself.",
+    skip: "Cancel",
+  },
+  outline: {
+    title: "Now the course outline site",
+    hint: "It uses the same Waterloo sign-in. Finish it in the other window if it asks. This page moves on by itself.",
+    skip: "Skip course outlines",
+  },
+  crowdmark: {
+    title: "Now sign in to Crowdmark",
+    hint: "In the other window, press “Sign in with LEARN”. This page moves on by itself.",
+    skip: "Skip Crowdmark",
+  },
+};
 
-function waitingScreen(crowdmark: boolean) {
+function waitingScreen(site: Site) {
+  const words = WAITING[site];
   const hint = text(
     "Didn't get a Duo request? Open Duo Mobile on your phone, or choose another way to approve on Waterloo's page.",
     "quiet",
@@ -110,23 +109,21 @@ function waitingScreen(crowdmark: boolean) {
   hint.hidden = true;
   const timer = setTimeout(() => (hint.hidden = false), DUO_HINT_AFTER);
   show(
-    el("h1", "", crowdmark ? "Now sign in to Crowdmark" : "Finish signing in in the other window"),
-    crowdmark
-      ? text("In the other window, press “Sign in with LEARN”. This page moves on by itself.")
-      : text("This page moves on by itself."),
+    el("h1", "", words.title),
+    text(words.hint),
     button("Show the sign-in window", () => invoke("show_sign_in").catch(() => {})),
-    button(crowdmark ? "Skip Crowdmark" : "Cancel", () => invoke("cancel_sign_in")),
+    button(words.skip, () => invoke("cancel_sign_in")),
     hint,
   );
   return () => clearTimeout(timer);
 }
 
 /** Resolves to false if the student closed the window. */
-async function signIn(site: "learn" | "crowdmark"): Promise<boolean> {
+async function signIn(site: Site): Promise<boolean> {
   show(el("h1", "", "Opening the sign-in page..."));
   // An earlier sign-in often still works, and then no window opens.
   let stop = () => {};
-  const timer = setTimeout(() => (stop = waitingScreen(site === "crowdmark")), 1500);
+  const timer = setTimeout(() => (stop = waitingScreen(site)), 1500);
   try {
     return await invoke<boolean>("sign_in", { site });
   } finally {
@@ -135,22 +132,96 @@ async function signIn(site: "learn" | "crowdmark"): Promise<boolean> {
   }
 }
 
+/** Outlines and Crowdmark are extra. Whatever happens there, LEARN is still
+ * checked, and the check reports the state of the others. */
+const signInExtra = (site: "outline" | "crowdmark") => signIn(site).catch(() => false);
+
 async function connect() {
   if (!(await signIn("learn"))) return home("Sign-in wasn't finished. Nothing was changed.");
-  // Crowdmark is extra. Whatever happens there, LEARN is still checked, and
-  // the check reports Crowdmark's state.
-  if (saved.crowdmark) await signIn("crowdmark").catch(() => false);
-  await check();
+  await signInExtra("outline");
+  if (saved.crowdmark) await signInExtra("crowdmark");
+  if (saved.semester) await check();
+  else await pickSemester();
 }
 
-async function check(replace = false) {
+async function changeSemester() {
+  if (!(await signIn("learn"))) return home("Sign-in wasn't finished. Nothing was changed.");
+  await signInExtra("outline");
+  await pickSemester();
+}
+
+async function pickSemester(replace = false) {
+  show(el("h1", "", "Looking up your courses..."));
+  semesterScreen(await invoke<Semesters>("semesters", { replace }));
+}
+
+function semesterScreen(found: Semesters) {
+  const start = found.semesters.some((s) => s.term.code === saved.semester?.code)
+    ? saved.semester!
+    : found.suggested;
+  const ticked = new Map<string, boolean>();
+  const line = (c: Choice, outlines: boolean) => {
+    const box = el("input", "");
+    box.type = "checkbox";
+    box.checked = ticked.get(c.id) ?? c.checked;
+    box.onchange = () => ticked.set(c.id, box.checked);
+    const note = choiceNote(c, outlines);
+    const name = c.name === c.code || c.name.startsWith(`${c.code} -`) ? c.code : `${c.code} ${c.name}`;
+    return el("label", "", box, ` ${name}`, note ? el("span", "quiet", ` (${note})`) : null);
+  };
+
+  const pick = el("select", "");
+  for (const { term } of found.semesters) {
+    const option = el("option", "", term.name);
+    option.value = term.code;
+    option.selected = term.code === start.code;
+    pick.append(option);
+  }
+  const courses = el("fieldset", "");
+  const fill = () => {
+    const semester = found.semesters.find((s) => s.term.code === pick.value)!;
+    courses.replaceChildren(
+      el("legend", "", `Your ${semester.term.name} courses`),
+      ...(semester.courses.length
+        ? semester.courses.map((c) => line(c, found.outline_problem === null))
+        : [text("LEARN and the outline site show no courses for this semester yet.", "quiet")]),
+    );
+  };
+  pick.onchange = fill;
+  fill();
+
+  show(
+    el("h1", "", "Which semester?"),
+    el("label", "", "Semester ", pick),
+    found.outline_problem
+      ? text(generalNote({ part: "Outline", problem: found.outline_problem }), "alert")
+      : null,
+    courses,
+    found.other.length > 0 && el("fieldset", "", el("legend", "", "Other LEARN pages"), ...found.other.map((c) => line(c, false))),
+    button("Get my deadlines", () =>
+      run(async () => {
+        const term = pick.value;
+        const shown = [...found.semesters.find((s) => s.term.code === term)!.courses, ...found.other];
+        const choices = Object.fromEntries(
+          shown.filter((c) => ticked.has(c.id)).map((c) => [c.id, ticked.get(c.id)]),
+        );
+        last = null;
+        saved = await invoke<Saved>("choose_semester", { term, courses: choices });
+        await check();
+      }),
+    ),
+    saved.semester && button("Cancel", () => home()),
+  );
+}
+
+async function check() {
   const progress = el("ul", "");
   show(el("h1", "", "Checking your courses..."), progress);
   const stop = await listen<CourseReport>("course-checked", ({ payload: c }) => {
-    progress.append(el("li", "", courseNote(c) ?? `${c.course}: ${count(c.found, "item")}`));
+    progress.append(el("li", "", courseSummary(c)));
   });
   try {
-    last = await invoke<Checked>("check", { replace });
+    last = await invoke<Checked>("check");
     saved = last.saved;
     listScreen();
   } finally {
@@ -168,6 +239,7 @@ async function run(action: () => Promise<void>) {
     const f = error as Failure;
     if (f.reason === "DifferentStudent") differentStudent(f.detail);
     else if (f.reason === "Problem") home(failure(f.detail, "LEARN"));
+    else if (f.reason === "NoSemester") home("Choose your semester first.");
     else if (f.reason === "Busy") home("A check is already running. Try again in a moment.");
     else home(`Something went wrong in the app: ${f.detail ?? String(error)}`);
   } finally {
@@ -179,7 +251,7 @@ function differentStudent(name: string) {
   show(
     el("h1", "", "This is a different LEARN account"),
     text(`You're signed in as ${name}, but the saved deadlines belong to someone else. Replace them?`),
-    button("Replace saved deadlines", () => run(() => check(true))),
+    button("Replace saved deadlines", () => run(() => pickSemester(true))),
     button("Keep them", () =>
       run(async () => {
         await invoke("disconnect");
@@ -241,48 +313,52 @@ function listScreen(message?: string) {
   }
 
   const all = last ? [...last.courses.flatMap((c) => c.problems), ...last.problems] : [];
-  const cutOff = all.find((t) => t.part !== "Crowdmark" && t.problem === "SignedOut");
-  const crowdmarkOut = all.some((t) => t.part === "Crowdmark" && t.problem === "SignedOut");
+  const signedOut = (part: Trouble["part"]) =>
+    all.some((t) => t.part === part && t.problem === "SignedOut");
+  const cutOff = (["Assignments", "Quizzes", "Calendar", "Content"] as const).some(signedOut);
   const messages = [
     message,
     cutOff && "LEARN signed you out before everything was checked. Sign in to finish.",
-    ...(last?.courses.filter((c) => c.problems.length).map(courseNote) ?? []),
+    ...(last?.courses.map(courseProblem) ?? []),
     ...(last?.problems.map(generalNote) ?? []),
   ].filter((m) => !!m) as string[];
-  const empty = last?.courses.filter((c) => !c.problems.length && !c.found).map(courseNote) ?? [];
+  const retry = (site: "outline" | "crowdmark") => () =>
+    run(async () => {
+      await signIn(site);
+      await check();
+    });
 
   show(
     el("h1", "", coming.length ? count(coming.length, "deadline") + " coming up" : "No deadlines coming up"),
+    saved.semester &&
+      el("p", "", `${saved.semester.name} `, button("Change semester or courses", () => run(changeSemester))),
     text(
       saved.last_checked ? `Last checked ${when(saved.last_checked, false)}` : "LEARN hasn't been checked yet.",
       "quiet",
     ),
     ...messages.map((m) => text(m, "alert")),
-    saved.last_checked
-      ? button("Check for changes", () => run(connect))
+    last?.newer
+      ? text(`Your ${last.newer.name} courses are listed now. Press “Change semester or courses” to switch.`)
+      : null,
+    saved.semester || saved.last_checked
+      ? button(saved.semester ? "Check for changes" : "Choose your semester", () => run(connect))
       : button("Connect to LEARN", () => connectScreen()),
-    outlineButton(),
-    crowdmarkOut &&
-      button("Sign in to Crowdmark", () =>
-        run(async () => {
-          await signIn("crowdmark");
-          await check();
-        }),
-      ),
+    signedOut("Outline") && button("Sign in to the outline site", retry("outline")),
+    signedOut("Crowdmark") && button("Sign in to Crowdmark", retry("crowdmark")),
     last !== null && last.courses.length === 0 &&
-      text("You have no current courses in LEARN. New ones appear when they open. You can pick older ones below."),
+      text("No courses are ticked for this semester. Press “Change semester or courses” to pick some."),
     ...[...days].flatMap(([name, items]) => [
       el("h2", "", name),
       el("ul", "list", ...items.map(row)),
     ]),
     undated.length > 0 && el("h2", "", "No due date given"),
     undated.length > 0 && el("ul", "list", ...undated.map(row)),
-    ...empty.map((m) => text(m!, "quiet")),
-    text(
-      "Some courses post dates only in the course outline. To add one, save the page from " +
-        "outline.uwaterloo.ca as a web page, then press “Add a course outline”.",
-      "quiet",
-    ),
+    last !== null && last.courses.length > 0 &&
+      el(
+        "details", "",
+        el("summary", "", "What was checked"),
+        el("ul", "", ...last.courses.map((c) => el("li", "", courseSummary(c)))),
+      ),
     past.length > 0 &&
       el(
         "details", "",
@@ -304,22 +380,6 @@ function listScreen(message?: string) {
 }
 
 function settings() {
-  const choice = (c: CourseChoice) => {
-    const later = typeof c.when === "object" ? c.when.OpensLater : undefined;
-    if (later !== undefined) {
-      return el("p", "quiet", `${c.name}: ${later ? `opens ${day(later)}` : "not open yet"}`);
-    }
-    const box = el("input", "");
-    box.type = "checkbox";
-    box.checked = c.checked;
-    box.onchange = () => {
-      c.checked = box.checked;
-      invoke("choose_course", { id: c.id, checked: box.checked });
-    };
-    return el("label", "", box, ` ${c.name}`);
-  };
-  const older = last?.choices.filter((c) => c.when === "Older") ?? [];
-  const current = last?.choices.filter((c) => c.when !== "Older") ?? [];
   const crowdmark = el("input", "");
   crowdmark.type = "checkbox";
   crowdmark.checked = saved.crowdmark ?? false;
@@ -329,12 +389,10 @@ function settings() {
   };
   return el(
     "details", "",
-    el("summary", "", "Courses and settings"),
+    el("summary", "", "Settings"),
     text("Changes apply the next time you check.", "quiet"),
     el("label", "", crowdmark, " Also check Crowdmark"),
-    ...current.map(choice),
-    older.length > 0 && el("details", "", el("summary", "", "Older or other courses"), ...older.map(choice)),
-    button("Disconnect LEARN and Crowdmark", () =>
+    button("Sign out of LEARN, outlines and Crowdmark", () =>
       run(async () => {
         await invoke("disconnect");
         last = null;
@@ -357,11 +415,11 @@ async function start() {
     return;
   }
   home();
-  if (!saved.last_checked) return;
+  if (!saved.last_checked || !saved.semester) return;
   // Look for changes quietly, without opening a window.
   await run(async () => {
     try {
-      last = await invoke<Checked>("check", { replace: false });
+      last = await invoke<Checked>("check");
       saved = last.saved;
       listScreen();
     } catch (error) {

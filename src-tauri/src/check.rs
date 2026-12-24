@@ -1,16 +1,20 @@
-//! One whole check: every chosen course, every part, and Crowdmark.
+//! One whole check of a semester: every chosen course, every part, and
+//! Crowdmark.
 
-use std::{collections::HashMap, future::Future, sync::OnceLock};
+use std::{future::Future, sync::OnceLock};
 
 use chrono::{DateTime, Utc};
 use futures_util::{stream, FutureExt, StreamExt};
 use serde::Serialize;
 use tauri::Url;
 
-use crate::crowdmark::crowdmark_deadlines;
-use crate::learn::{Course, Learn, When};
 use crate::access::Access;
+use crate::courses::{combine, suggested, Choices, Course, OnLearn};
+use crate::crowdmark::crowdmark_deadlines;
+use crate::learn::{Course as Unit, Learn};
+use crate::outline_site;
 use crate::session::{whoami, Problem};
+use crate::term::Term;
 use crate::types::Deadline;
 
 /// Courses asked about at the same time, to go easy on LEARN.
@@ -22,6 +26,7 @@ pub enum Part {
     Quizzes,
     Calendar,
     Content,
+    Outline,
     Crowdmark,
 }
 
@@ -31,152 +36,212 @@ pub struct Trouble {
     pub problem: Problem,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct CourseReport {
-    pub id: u64,
-    pub course: String,
-    /// Assignments and quizzes. Zero means none are visible, unless there are
-    /// problems too.
-    pub found: usize,
-    pub problems: Vec<Trouble>,
+#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+pub enum OutlineState {
+    /// Read, with this many deadlines.
+    Read(usize),
+    /// It has no table of dates and marks.
+    NoTable,
+    /// Not on the outline site.
+    Missing,
+    /// It could not be checked. The reason is among the problems.
+    Unknown,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
-pub struct CourseChoice {
-    pub id: u64,
-    pub name: String,
-    pub when: When,
-    pub checked: bool,
+pub struct CourseReport {
+    pub course: String,
+    pub on_learn: OnLearn,
+    /// Assignments and quizzes in LEARN. Zero means none are visible, unless
+    /// there are problems too.
+    pub found: usize,
+    pub outline: OutlineState,
+    pub problems: Vec<Trouble>,
+}
+
+/// The sites to read. The last two are extra.
+pub struct Sites<'a> {
+    pub learn: &'a Learn,
+    pub outline: (&'a Access, &'a Url),
+    pub crowdmark: Option<(&'a Access, &'a Url)>,
 }
 
 #[derive(Debug, PartialEq)]
 pub struct Check {
+    /// From LEARN and Crowdmark.
     pub deadlines: Vec<Deadline>,
+    pub outlines: Vec<Deadline>,
     pub courses: Vec<CourseReport>,
-    /// Every course, including those that were not checked.
-    pub choices: Vec<CourseChoice>,
     /// Codes of courses the student has unticked, to hide what is saved or
     /// what Crowdmark has for them.
     pub hidden: Vec<String>,
     /// Problems that are not about one course.
     pub problems: Vec<Trouble>,
+    /// A later semester the student could switch to.
+    pub newer: Option<Term>,
 }
 
-/// Reads everything for the chosen courses. `on_course` hears about each
-/// course as it finishes.
+/// Every course of every semester, and why the outline site is not included,
+/// if it isn't. Fails only if LEARN's list cannot be read.
+pub async fn list_courses(
+    learn: &Learn,
+    (outline, base): (&Access, &Url),
+    now: DateTime<Utc>,
+) -> Result<(Vec<Course>, Option<Problem>), Problem> {
+    let (units, outlines) = tokio::join!(learn.list_courses(now), outline_site::list(outline, base));
+    let units = match units {
+        Err(Problem::Refused) => return Err(why_refused(learn).await.unwrap_or(Problem::Blocked)),
+        other => other?,
+    };
+    Ok(match outlines {
+        Ok(found) => (combine(units, found), None),
+        Err(problem) => (combine(units, vec![]), Some(problem)),
+    })
+}
+
+/// Reads everything for the chosen courses of one semester. `on_course` hears
+/// about each course as it finishes.
 ///
 /// Fails only if the course list itself cannot be read. Everything after that
 /// is reported by name, and what did work is kept.
 pub async fn check(
-    learn: &Learn,
-    crowdmark: Option<(&Access, &Url)>,
-    choices: &HashMap<u64, bool>,
+    sites: &Sites<'_>,
+    term: Term,
+    choices: &Choices,
     now: DateTime<Utc>,
     on_course: impl Fn(&CourseReport) + Sync,
 ) -> Result<Check, Problem> {
-    let (learn_side, crowdmark_side) = tokio::join!(
-        check_learn(learn, choices, now, on_course),
+    let (chosen, crowdmark) = tokio::join!(
+        check_courses(sites, term, choices, now, on_course),
         async {
-            match crowdmark {
-                Some((client, base)) => Some(crowdmark_deadlines(client, base).await),
+            match sites.crowdmark {
+                Some((access, base)) => Some(crowdmark_deadlines(access, base).await),
                 None => None,
             }
         }
     );
-    let mut check = learn_side?;
-    match crowdmark_side {
-        Some(Ok(found)) => check.deadlines.extend(found),
+    let mut check = chosen?;
+    match crowdmark {
+        Some(Ok(found)) => check.deadlines.extend(
+            found
+                .into_iter()
+                // Crowdmark lists every course ever taken.
+                .filter(|(named, d)| match named {
+                    Some(named) => *named == term,
+                    None => d.due_at.is_none_or(|at| Term::at(at) == term),
+                })
+                .map(|(_, d)| d)
+                .filter(|d| !check.hidden.contains(&d.course)),
+        ),
         Some(Err(problem)) => check.problems.push(Trouble { part: Part::Crowdmark, problem }),
         None => {}
     }
     Ok(check)
 }
 
-async fn check_learn(
-    learn: &Learn,
-    choices: &HashMap<u64, bool>,
+async fn check_courses(
+    sites: &Sites<'_>,
+    term: Term,
+    choices: &Choices,
     now: DateTime<Utc>,
     on_course: impl Fn(&CourseReport) + Sync,
 ) -> Result<Check, Problem> {
-    let courses = match learn.list_courses(now).await {
-        Err(Problem::Refused) => return Err(why_refused(learn).await.unwrap_or(Problem::Blocked)),
-        other => other?,
-    };
-    let picked = |c: &Course| match c.when {
-        When::Current => choices.get(&c.org_unit_id).copied().unwrap_or(true),
-        When::Older => choices.get(&c.org_unit_id).copied().unwrap_or(false),
-        When::OpensLater(_) => false,
-    };
-    let list = courses
-        .iter()
-        .map(|c| CourseChoice {
-            id: c.org_unit_id,
-            name: c.name.clone(),
-            when: c.when.clone(),
-            checked: picked(c),
-        })
-        .collect();
-    let (courses, skipped): (Vec<Course>, Vec<Course>) = courses.into_iter().partition(picked);
+    let learn = sites.learn;
+    let (all, outline_problem) = list_courses(learn, sites.outline, now).await?;
+    let newer = Some(suggested(&all, now)).filter(|t| *t > term);
+    let (courses, skipped): (Vec<Course>, Vec<Course>) = all
+        .into_iter()
+        .filter(|c| c.term.is_none_or(|t| t == term))
+        .partition(|c| c.picked(choices));
     let hidden = skipped
         .into_iter()
-        .filter(|c| choices.get(&c.org_unit_id) == Some(&false))
+        .filter(|c| choices.get(&c.id()) == Some(&false))
         .map(|c| c.code)
         .filter(|code| !courses.iter().any(|c| c.code == *code))
         .collect();
 
-    // Set once asking for more is pointless.
+    // Set once asking LEARN for more is pointless.
     let stopped = OnceLock::new();
 
     // Listed before they are run: the compiler cannot follow the borrows when
     // the stream creates them.
     let requests: Vec<_> = courses
         .iter()
-        .map(|course| check_course(learn, course, &stopped, &on_course).boxed())
+        .map(|c| check_course(sites, c, outline_problem.is_some(), &stopped, &on_course).boxed())
         .collect();
-    let mut done: Vec<_> = stream::iter(requests).buffer_unordered(AT_ONCE).collect().await;
-    done.sort_by_key(|(r, _)| courses.iter().position(|c| c.org_unit_id == r.id));
+    let done: Vec<_> = stream::iter(requests).buffered(AT_ONCE).collect().await;
 
-    let (mut reports, mut deadlines, mut problems) = (vec![], vec![], vec![]);
-    for (report, found) in done {
+    let (mut reports, mut deadlines, mut outlines) = (vec![], vec![], vec![]);
+    for (report, found, from_outline) in done {
         reports.push(report);
         deadlines.extend(found);
+        outlines.extend(from_outline);
     }
-    let calendar = ask(learn, &stopped, learn.calendar(&courses, now)).await;
-    let content = ask(learn, &stopped, learn.content(&courses)).await;
+    let units: Vec<Unit> = courses.iter().flat_map(Course::open_units).cloned().collect();
+    let calendar = ask(learn, &stopped, learn.calendar(&units, now)).await;
+    let content = ask(learn, &stopped, learn.content(&units)).await;
+    let mut problems = vec![];
     for (part, result) in [(Part::Calendar, calendar), (Part::Content, content)] {
         match result {
             Ok(found) => deadlines.extend(found),
             Err(problem) => problems.push(Trouble { part, problem }),
         }
     }
-    Ok(Check { deadlines, courses: reports, choices: list, hidden, problems })
+    problems.extend(outline_problem.map(|problem| Trouble { part: Part::Outline, problem }));
+    Ok(Check { deadlines, outlines, courses: reports, hidden, problems, newer })
 }
 
 async fn check_course(
-    learn: &Learn,
+    sites: &Sites<'_>,
     course: &Course,
+    no_outline_site: bool,
     stopped: &OnceLock<Problem>,
     on_course: &(impl Fn(&CourseReport) + Sync),
-) -> (CourseReport, Vec<Deadline>) {
-    let (assignments, quizzes) = tokio::join!(
-        ask(learn, stopped, learn.assignments(course)),
-        ask(learn, stopped, learn.quizzes(course))
-    );
+) -> (CourseReport, Vec<Deadline>, Vec<Deadline>) {
+    let learn = sites.learn;
     let (mut found, mut problems) = (vec![], vec![]);
-    for (part, result) in [(Part::Assignments, assignments), (Part::Quizzes, quizzes)] {
-        match result {
-            Ok(items) => found.extend(items),
-            Err(problem) => problems.push(Trouble { part, problem }),
+    for unit in course.open_units() {
+        let (assignments, quizzes) = tokio::join!(
+            ask(learn, stopped, learn.assignments(unit)),
+            ask(learn, stopped, learn.quizzes(unit))
+        );
+        for (part, result) in [(Part::Assignments, assignments), (Part::Quizzes, quizzes)] {
+            match result {
+                Ok(items) => found.extend(items),
+                Err(problem) => problems.push(Trouble { part, problem }),
+            }
+        }
+    }
+
+    let mut from_outline = vec![];
+    let mut outline = if no_outline_site { OutlineState::Unknown } else { OutlineState::Missing };
+    let (access, base) = sites.outline;
+    for listed in &course.outlines {
+        let Some(path) = &listed.path else { continue };
+        match outline_site::read(access, base, path, listed.term).await {
+            Ok(Some(items)) => {
+                from_outline.extend(items.into_iter().map(|d| Deadline { course: course.code.clone(), ..d }));
+                outline = OutlineState::Read(from_outline.len());
+            }
+            Ok(None) if outline == OutlineState::Missing => outline = OutlineState::NoTable,
+            Ok(None) => {}
+            Err(problem) => {
+                problems.push(Trouble { part: Part::Outline, problem });
+                if !matches!(outline, OutlineState::Read(_)) {
+                    outline = OutlineState::Unknown;
+                }
+            }
         }
     }
     let report = CourseReport {
-        id: course.org_unit_id,
         course: course.code.clone(),
+        on_learn: course.on_learn(),
         found: found.len(),
+        outline,
         problems,
     };
     on_course(&report);
-    (report, found)
+    (report, found, from_outline)
 }
 
 /// Makes one request, unless an earlier one showed that it cannot work.
@@ -244,9 +309,46 @@ mod tests {
         })
     }
 
-    async fn run(server: &TestServer, choices: &[(u64, bool)]) -> Result<Check, Problem> {
-        let choices = choices.iter().copied().collect();
-        check(&learn_at(server), None, &choices, now(), |_| ()).await
+    /// The outline site, with the invented CS 136 outline for Winter 2027. It
+    /// gives five items, because its fall dates don't belong to that semester.
+    fn outlines() -> TestServer {
+        TestServer::start(|path| match path {
+            "/viewer/api/search/?q=" => response("200 OK", "", r#"[
+                {"term":"1271","courses":"CS 136","title":"Invented","url":"/viewer/view/a1"},
+                {"term":"1259","courses":"MATH 135","title":"Old","url":"/viewer/view/b2"}
+            ]"#),
+            "/viewer/view/a1" => {
+                let page = include_str!("../../fixtures/outline.html");
+                response("200 OK", "", &page.replace("Fall 2026", "Winter 2027"))
+            }
+            other => panic!("{other} should not be opened"),
+        })
+    }
+
+    fn winter() -> Term {
+        Term::from_code("1271").unwrap()
+    }
+
+    async fn run_with(
+        server: &TestServer,
+        outlines: &TestServer,
+        crowdmark: Option<&TestServer>,
+        term: Term,
+        choices: &[(&str, bool)],
+    ) -> Result<Check, Problem> {
+        let (outline, outline_base) = client(outlines);
+        let crowdmark = crowdmark.map(client);
+        let sites = Sites {
+            learn: &learn_at(server),
+            outline: (&outline, &outline_base),
+            crowdmark: crowdmark.as_ref().map(|(a, b)| (a, b)),
+        };
+        let choices = choices.iter().map(|(id, on)| (id.to_string(), *on)).collect();
+        check(&sites, term, &choices, now(), |_| ()).await
+    }
+
+    async fn run(server: &TestServer, choices: &[(&str, bool)]) -> Result<Check, Problem> {
+        run_with(server, &outlines(), None, winter(), choices).await
     }
 
     fn now() -> DateTime<Utc> {
@@ -258,44 +360,116 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn current_courses_are_checked_and_reported_as_they_finish() {
-        let server = server(|_| None);
+    async fn only_the_chosen_semester_is_checked() {
+        let (server, outlines) = (server(|_| None), outlines());
+        let (outline, outline_base) = client(&outlines);
+        let sites =
+            Sites { learn: &learn_at(&server), outline: (&outline, &outline_base), crowdmark: None };
         let heard = Mutex::new(vec![]);
-        let c = check(&learn_at(&server), None, &HashMap::new(), now(), |r| {
+        let c = check(&sites, winter(), &Choices::new(), now(), |r| {
             heard.lock().unwrap().push(r.course.clone())
         })
         .await
         .unwrap();
-        let names: Vec<_> = c.courses.iter().map(|r| (r.course.as_str(), r.found)).collect();
-        assert_eq!(names, [("CS 136", 1), ("STAT 230", 1)]);
+        let shown: Vec<_> =
+            c.courses.iter().map(|r| (r.course.as_str(), r.found, r.outline)).collect();
+        assert_eq!(
+            shown,
+            [("CS 136", 1, OutlineState::Read(5)), ("STAT 230", 1, OutlineState::Missing)]
+        );
         assert_eq!(heard.lock().unwrap().len(), 2);
-        assert_eq!((c.deadlines.len(), c.choices.len()), (2, 3));
-        assert_eq!(c.problems, []);
+        assert_eq!((c.deadlines.len(), c.outlines.len()), (2, 5));
+        assert_eq!((c.problems, c.newer), (vec![], None));
     }
 
     #[tokio::test]
-    async fn the_student_can_change_which_courses_are_checked() {
-        let c = run(&server(|_| None), &[(11, false), (13, true)]).await.unwrap();
-        let ids: Vec<_> = c.courses.iter().map(|r| r.id).collect();
-        assert_eq!(ids, [12, 13]);
+    async fn an_older_semester_can_be_checked() {
+        let fall = Term::from_code("1259").unwrap();
+        let outlines = TestServer::start(|path| match path {
+            "/viewer/api/search/?q=" => response("200 OK", "", "[]"),
+            _ => panic!(),
+        });
+        let c = run_with(&server(|_| None), &outlines, None, fall, &[]).await.unwrap();
+        let names: Vec<_> = c.courses.iter().map(|r| r.course.as_str()).collect();
+        assert_eq!(names, ["MATH 135"]);
+        assert_eq!(c.newer, Some(winter()));
     }
 
     #[tokio::test]
-    async fn only_courses_the_student_unticked_are_hidden() {
-        let c = run(&server(|_| None), &[(11, false)]).await.unwrap();
-        assert_eq!(c.hidden, ["CS 136"], "MATH 135 is only old");
-
-        // A retake: the same code is still being checked.
-        let retake = server(|path| {
+    async fn a_course_that_is_not_open_yet_still_gives_its_outline() {
+        let early = server(|path| {
+            assert!(!path.contains("/dropbox/") && !path.contains("/quizzes/"), "{path}");
             path.contains("/myenrollments/").then(|| {
-                let two = [
-                    enrolment(11, "CS 136 - Fall 2026", OPEN),
-                    enrolment(12, "CS 136 - Winter 2027", OPEN),
-                ];
-                response("200 OK", "", &enrolments(&two))
+                let later = OPEN
+                    .replace("\"CanAccess\":true", "\"CanAccess\":false")
+                    .replace("\"StartDate\":null", "\"StartDate\":\"2027-03-01T05:00:00Z\"");
+                response("200 OK", "", &enrolments(&[enrolment(11, "CS 136 - Winter 2027", &later)]))
             })
         });
-        assert_eq!(run(&retake, &[(11, false)]).await.unwrap().hidden, [""; 0]);
+        let c = run(&early, &[]).await.unwrap();
+        let opens = "2027-03-01T05:00:00Z".parse().unwrap();
+        assert_eq!(c.courses[0].on_learn, OnLearn::OpensLater(Some(opens)));
+        assert_eq!((c.courses[0].outline, c.outlines.len()), (OutlineState::Read(5), 5));
+        assert_eq!((c.courses[0].problems.len(), c.problems.len()), (0, 0));
+    }
+
+    #[tokio::test]
+    async fn the_outline_site_failing_does_not_lose_learn() {
+        let down = TestServer::start(|_| response("401 Unauthorized", "", ""));
+        let c = run_with(&server(|_| None), &down, None, winter(), &[]).await.unwrap();
+        assert_eq!(c.deadlines.len(), 2);
+        assert!(c.courses.iter().all(|r| r.outline == OutlineState::Unknown));
+        assert_eq!(c.problems, [trouble(Part::Outline, Problem::SignedOut)]);
+    }
+
+    #[tokio::test]
+    async fn one_unreadable_outline_is_reported_by_name() {
+        let outlines = TestServer::start(|path| match path {
+            "/viewer/api/search/?q=" => response("200 OK", "", r#"[
+                {"term":"1271","courses":"CS 136","title":"Invented","url":"/viewer/view/a1"}]"#),
+            _ => response("403 Forbidden", "", ""),
+        });
+        let c = run_with(&server(|_| None), &outlines, None, winter(), &[]).await.unwrap();
+        assert_eq!(c.courses[0].problems, [trouble(Part::Outline, Problem::Refused)]);
+        assert_eq!((c.courses[0].outline, c.courses[0].found), (OutlineState::Unknown, 1));
+    }
+
+    #[tokio::test]
+    async fn only_courses_the_student_unticked_are_left_out() {
+        let c = run(&server(|_| None), &[("1271 CS 136", false)]).await.unwrap();
+        let names: Vec<_> = c.courses.iter().map(|r| r.course.as_str()).collect();
+        assert_eq!(names, ["STAT 230"]);
+        assert_eq!((c.hidden, c.outlines.len()), (vec!["CS 136".to_owned()], 0));
+    }
+
+    #[tokio::test]
+    async fn crowdmark_gives_only_the_chosen_semester() {
+        let crowdmark = TestServer::start(|path| {
+            let body = if path.starts_with("/api/v2/student/courses") {
+                r#"{"data":[{"id":"a","attributes":{"name":"CS 136 - Winter 2027"}},
+                    {"id":"b","attributes":{"name":"MATH 135 - Fall 2025"}},
+                    {"id":"c","attributes":{"name":"STAT 230"}}]}"#
+                    .to_owned()
+            } else {
+                let work = |id: &str| format!(
+                    r#"{{"id":"{id}","type":"assignments","attributes":{{"due":null,"submitted-at":null,"marks-sent-at":null}},
+                        "relationships":{{"exam-master":{{"data":{{"id":"m{id}","type":"exam-masters"}}}}}}}}"#);
+                let master = |id: &str, course: &str, due: &str| format!(
+                    r#"{{"id":"m{id}","type":"exam-masters","attributes":{{"title":"T{id}","due":"{due}"}},
+                        "relationships":{{"course":{{"data":{{"id":"{course}"}}}}}}}}"#);
+                let (now, old) = ("2027-02-04T04:59:00Z", "2025-10-04T04:59:00Z");
+                format!(r#"{{"data":[{}],"included":[{}],"links":{{"next":null}}}}"#,
+                    ["1", "2", "3", "4"].map(work).join(","),
+                    [master("1", "a", now), master("2", "b", old), master("3", "c", now), master("4", "c", old)].join(","))
+            };
+            response("200 OK", "", &body)
+        });
+        let c = run_with(&server(|_| None), &outlines(), Some(&crowdmark), winter(), &[])
+            .await
+            .unwrap();
+        let titles: Vec<_> =
+            c.deadlines.iter().map(|d| d.title.as_str()).filter(|t| t.starts_with('T')).collect();
+        assert_eq!(titles, ["T1", "T3"]);
     }
 
     #[tokio::test]
@@ -342,12 +516,8 @@ mod tests {
 
     #[tokio::test]
     async fn crowdmark_failing_does_not_lose_learn() {
-        let learn = server(|_| None);
         let other = TestServer::start(|_| response("401 Unauthorized", "", ""));
-        let (crowdmark, base) = client(&other);
-        let c = check(&learn_at(&learn), Some((&crowdmark, &base)), &HashMap::new(), now(), |_| ())
-            .await
-            .unwrap();
+        let c = run_with(&server(|_| None), &outlines(), Some(&other), winter(), &[]).await.unwrap();
         assert_eq!(c.deadlines.len(), 2);
         assert_eq!(c.problems, [trouble(Part::Crowdmark, Problem::SignedOut)]);
     }

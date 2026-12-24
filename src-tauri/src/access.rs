@@ -100,14 +100,18 @@ fn start_script(id: u64, url: &Url, accept: &str) -> String {
     let text = |s: &str| serde_json::Value::from(s).to_string();
     let origin = text(&url.origin().ascii_serialization());
     let (url, accept) = (text(url.as_str()), text(accept));
+    // A redirect is hidden from the page, so it is followed in a second try.
+    // That fails if it leaves the site, as when a session has ended.
     format!(
         r#"if (location.origin === {origin}) {{
             const all = (window.__autoplanner ??= {{}});
-            fetch({url}, {{
-                method: "GET", credentials: "same-origin", redirect: "manual",
+            const ask = (redirect) => fetch({url}, {{
+                method: "GET", credentials: "same-origin", redirect,
                 headers: {{ Accept: {accept} }},
-            }}).then(async (r) => {{
-                all[{id}] = r.type === "opaqueredirect" ? {{ redirect: true }} : {{
+            }});
+            ask("manual").then(async (r) => {{
+                if (r.type === "opaqueredirect") r = await ask("follow").catch(() => null);
+                all[{id}] = r === null ? {{ redirect: true }} : {{
                     status: r.status, url: r.url,
                     retry: r.headers.get("Retry-After"), body: await r.text(),
                 }};

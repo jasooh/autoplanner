@@ -6,24 +6,27 @@ use std::time::{Duration, Instant};
 use anyhow::Context;
 use tauri::{webview::NewWindowResponse, AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
-use crate::crowdmark::{crowdmark_deadlines, CROWDMARK, SIGN_IN};
 use crate::access::Access;
+use crate::crowdmark::{crowdmark_deadlines, CROWDMARK, SIGN_IN};
+use crate::outline_site::{self, OUTLINE};
 use crate::session::{log, session_client, whoami, Problem, LEARN};
 
 #[derive(Debug, Clone, Copy)]
 pub enum Site {
     Learn,
+    Outline,
     Crowdmark,
 }
 
 impl Site {
-    const ALL: [Site; 2] = [Site::Learn, Site::Crowdmark];
+    const ALL: [Site; 3] = [Site::Learn, Site::Outline, Site::Crowdmark];
 
-    /// Neither window is in a capability file, so their pages cannot call into
+    /// None of these windows is in a capability file, so their pages cannot call into
     /// the app.
     fn window(self) -> &'static str {
         match self {
             Site::Learn => "login",
+            Site::Outline => "login-outline",
             Site::Crowdmark => "login-crowdmark",
         }
     }
@@ -31,6 +34,7 @@ impl Site {
     pub fn base(self) -> Url {
         match self {
             Site::Learn => LEARN,
+            Site::Outline => OUTLINE,
             Site::Crowdmark => CROWDMARK,
         }
         .parse()
@@ -40,6 +44,7 @@ impl Site {
     fn start(self) -> Url {
         match self {
             Site::Learn => self.base(),
+            Site::Outline => self.base().join("/viewer/").expect("a valid address"),
             Site::Crowdmark => SIGN_IN.parse().expect("a valid address"),
         }
     }
@@ -49,6 +54,7 @@ impl Site {
         url.origin() == self.base().origin()
             && url.path().starts_with(match self {
                 Site::Learn => "/d2l/home",
+                Site::Outline => "/viewer",
                 Site::Crowdmark => "/student",
             })
     }
@@ -57,6 +63,7 @@ impl Site {
         let base = self.base();
         match self {
             Site::Learn => whoami(access, &base).await.map(drop),
+            Site::Outline => outline_site::list(access, &base).await.map(drop),
             Site::Crowdmark => crowdmark_deadlines(access, &base).await.map(drop),
         }
     }
@@ -229,6 +236,8 @@ mod tests {
             (Site::Learn, "https://learn.uwaterloo.ca/d2l/login?sessionExpired=1", false),
             (Site::Learn, "https://adfs.uwaterloo.ca/d2l/home", false),
             (Site::Learn, "http://learn.uwaterloo.ca/d2l/home", false),
+            (Site::Outline, "https://outline.uwaterloo.ca/viewer/", true),
+            (Site::Outline, "https://outline.uwaterloo.ca/oidc/login/?next=/viewer/", false),
             (Site::Crowdmark, "https://app.crowdmark.com/student/courses", true),
             (Site::Crowdmark, "https://app.crowdmark.com/sign-in/waterloo", false),
             (Site::Crowdmark, "https://learn.uwaterloo.ca/student", false),

@@ -9,9 +9,9 @@
     "allow-sign-in",
     "allow-show-sign-in",
     "allow-cancel-sign-in",
+    "allow-semesters",
+    "allow-choose-semester",
     "allow-check",
-    "allow-add-outline",
-    "allow-choose-course",
     "allow-include-crowdmark",
     "allow-disconnect"
   ]

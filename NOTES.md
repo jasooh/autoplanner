@@ -2,19 +2,21 @@
 
 ## Status
 
-Work is on the branch `claude/deadline-poc`. The app now signs in to LEARN and Crowdmark, collects deadlines, saves them and shows them. The design is in [docs/learn-flow.md](docs/learn-flow.md). It also reads course outlines (Task 3) from a saved page. Not started: downloading outlines by itself, and the chosen look. The screens are plain until a UI direction is picked.
+Work is on the branch `claude/deadline-poc`. The app signs in to LEARN, outline.uwaterloo.ca and Crowdmark, asks which semester and courses to check, then collects, saves and shows the deadlines. The design is in [docs/learn-flow.md](docs/learn-flow.md). Not started: the chosen look. The screens are plain until a UI direction is picked.
 
 **Passed**
 
-- 84 Rust tests (`cd src-tauri && cargo test`) and the TypeScript build. All data is made up and all servers are local.
+- 108 Rust tests (`cd src-tauri && cargo test`) and the TypeScript build. All data is made up and all servers are local.
 - One-off runs of the real app on Linux against fake local LEARN and Crowdmark pages: first sign-in, a link that opens a new window, Crowdmark, one course part failing, two different dates, closing the sign-in window early, relaunching with an ended session, and relaunching offline. The fake login page was refused when it tried to call the app. These runs are not part of the test suite.
-- One real outline (SE 212, Fall 2026) read correctly, compared by eye with its table: 9 dates, and 2 items without one. It was also added through the app.
+- One real outline (SE 212, Fall 2026) read correctly, compared by eye with its table: 9 dates, and 2 items without one.
+- LEARN sign-in and fetching on the owner's Mac, as reported by the owner, before semesters and outline sign-in were added.
+- The semester screen, switching semesters, and outlines fetched both ways, in the real app on Linux against fake sites.
 
 **Untested**
 
-- Anything on a Mac, including Mac cookie handling.
-- The real LEARN and Crowdmark: login, Duo, what they answer, and how long a session lasts.
-- The screens for a different student, skipping Crowdmark, and course ticks were not clicked through. The Rust code behind the first and last has tests.
+- The outline site's sign-in and its real answers, and the semester screen on a Mac.
+- Crowdmark on the real site, and how long a session lasts.
+- The screens for a different student, skipping Crowdmark or outlines, and signing in again to only one site were not clicked through.
 - A real calendar feed. `feed.rs` works on made-up data, but the app does not use it yet, and its link has no Keychain storage.
 - A release build.
 
@@ -42,7 +44,7 @@ No Waterloo or Crowdmark site was contacted.
    cd autoplanner && npm install
    ```
 
-3. Check that the tests pass on a Mac. Expect 84 passed and 1 ignored.
+3. Check that the tests pass on a Mac. Expect 108 passed and 1 ignored.
 
    ```bash
    (cd src-tauri && cargo test)
@@ -55,11 +57,9 @@ No Waterloo or Crowdmark site was contacted.
    ```
 
 5. Press **Connect to LEARN**, sign in and approve Duo. **Pass:** the window closes by itself when your LEARN home page loads.
-6. On the Crowdmark page, press **Sign in with LEARN**. **Pass:** that window closes by itself too.
-7. Compare the list with LEARN and Crowdmark for two courses. Look for missing items, wrong times, duplicates and odd course names.
+6. The outline site opens next. **Pass:** it signs in with little or no typing and closes by itself. On the Crowdmark page, press **Sign in with LEARN**. **Pass:** that window closes by itself too.
+7. Pick the semester. **Pass:** the one at the top of outline.uwaterloo.ca is already picked, with your courses under it. Press **Get my deadlines**, then compare the list with LEARN and Crowdmark for two courses. Look for missing items, wrong times, duplicates and odd course names.
 8. Quit with Cmd+Q and run step 4 again. The saved list should appear at once. Note whether it checks by itself or asks you to sign in.
-
-9. Open an outline on outline.uwaterloo.ca, save it as a web page, and press **Add a course outline**. Assignments that are also in LEARN should appear once.
 
 If something fails, write down the exact sentence on screen:
 
@@ -69,6 +69,8 @@ If something fails, write down the exact sentence on screen:
 | "LEARN won't share your deadlines with this app" | Both ways of asking failed. Copy the `[check]` lines from the terminal: they show which request was refused. They hold addresses, status codes and cookie names, never cookie values or page contents |
 | "sent something this app couldn't read" | LEARN or Crowdmark answers in a different shape than expected |
 | "Crowdmark wasn't checked" | Skipped, signed out, or its private data format changed |
+| "Course outlines weren't checked" | The same, for the outline site |
+| A course is under "Other LEARN pages" instead of its semester | LEARN names no semester for it. See `Term::find` in `src-tauri/src/term.rs` |
 
 ---
 
@@ -125,11 +127,22 @@ Differences from the design are listed in section 11 of docs/learn-flow.md.
 ## Task 3: course outlines
 
 - **Written in Rust with `scraper`, not Python with Scrapling.** The plan allows this. It avoids bundling Python into the Mac app.
-- **The student adds a saved page.** I don't know how outline.uwaterloo.ca lists a student's outlines, so the app can't fetch them yet. A saved copy of that list page would settle it.
+- **Outlines are fetched after signing in, and nothing is uploaded.** The list comes from `/viewer/api/search/?q=`, the request behind "My Enrolled Courses" on the site. It is undocumented. Several student tools use it, such as [waterloo-learn-mcp](https://github.com/petersenmatthew/waterloo-learn-mcp) and [WatDesk](https://github.com/Jelly-RayTian/WatDesk). Cost if it changes: outlines stop, LEARN keeps working.
+- **An outline from another semester is refused**, even if the site's list says it belongs.
 - **The year comes from the term** ("Fall 2026"), and only for months in that term. If the weekday doesn't match the date, the date is not used.
 - **A date is used only if the whole line is understood.** "Week of Oct 5" or "Nov 16-27" keeps the outline's words and no date.
 - **A clear day with an unclear time**, such as "Oct 6 at 7:00", becomes a day without a time, and the outline's words are shown.
 - **One row can give several deadlines.** "A01" in the row "Assignments #1-5" becomes "Assignment 1". The row's weight is shown as shared.
 - **"Throughout term" rows, such as participation, are left out.** They are not deadlines.
 - **Rows with joined cells give no date**, because the columns can't be trusted.
-- **Other layouts are untested.** Only one real outline has been read. To try another, save it as `fixtures/private/outline-real.html` and run `cargo test real_outline -- --ignored --nocapture` in `src-tauri`.
+- **Few layouts have been tried.** One real outline was compared with its table, and three more from another project gave sensible rows, but none had dates. To try another, save it as `fixtures/private/outline-real.html` and run `cargo test real_outline -- --ignored --nocapture` in `src-tauri`.
+
+## Semesters
+
+- **The app asks once and remembers.** "Change semester or courses" asks again. If a later semester appears, the list says so but does not switch by itself.
+- **The semester at the top of the outline site is picked first**, since that is the one the student is in or about to start. Without that site it is the newest one in LEARN.
+- **A LEARN course's semester comes from its name** ("CS 136 - Winter 2027") or the number in its code (1271). Pages with neither are listed under "Other LEARN pages".
+- **Each semester is saved separately**, so a retaken course doesn't mix with the first try, and switching back loses nothing.
+- **Deadlines saved before this change** can't be sorted by semester. They stay in the file but are no longer shown once a semester is chosen.
+- **Crowdmark work with no semester in its name** is kept only if it is due within the chosen semester or has no date.
+- **Courses that are not open in LEARN yet are not asked about.** Their outline is still read, and the opening date is shown.

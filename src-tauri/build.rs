@@ -6,9 +6,9 @@ fn main() {
         "sign_in",
         "show_sign_in",
         "cancel_sign_in",
+        "semesters",
+        "choose_semester",
         "check",
-        "add_outline",
-        "choose_course",
         "include_crowdmark",
         "disconnect",
     ]);

@@ -6,6 +6,7 @@ use tauri::Url;
 
 use crate::access::Access;
 use crate::session::{get_json, join, Problem};
+use crate::term::Term;
 use crate::types::{course_code, Deadline, Source};
 
 pub const CROWDMARK: &str = "https://app.crowdmark.com";
@@ -72,8 +73,12 @@ struct Course {
     name: String,
 }
 
-/// Every dated or unfinished assessment, for all courses.
-pub async fn crowdmark_deadlines(client: &Access, base: &Url) -> Result<Vec<Deadline>, Problem> {
+/// Every dated or unfinished assessment, for all courses, with the course's
+/// semester if Crowdmark names one.
+pub async fn crowdmark_deadlines(
+    client: &Access,
+    base: &Url,
+) -> Result<Vec<(Option<Term>, Deadline)>, Problem> {
     let (assignments, masters) = pages::<Assignment, Master>(
         client,
         base,
@@ -98,8 +103,9 @@ pub async fn crowdmark_deadlines(client: &Access, base: &Url) -> Result<Vec<Dead
         let course = linked(&master.relationships.course)
             .and_then(|id| courses.iter().find(|c| c.id == id))
             .map_or("Unknown course", |c| c.attributes.name.trim());
+        let term = Term::find(course);
         let title = master.attributes.title.as_deref().unwrap_or("Untitled").trim();
-        found.push(Deadline {
+        found.push((term, Deadline {
             source: Source::Crowdmark,
             source_id: a.id,
             course: course_code(course).unwrap_or_else(|| course.to_owned()),
@@ -109,7 +115,7 @@ pub async fn crowdmark_deadlines(client: &Access, base: &Url) -> Result<Vec<Dead
             closes_at: None,
             weight: None,
             date_text: None,
-        });
+        }));
     }
     Ok(found)
 }
@@ -202,6 +208,8 @@ mod tests {
         let server = server(move |_| response("200 OK", "", &body));
         let (client, base) = client(&server);
         let found = crowdmark_deadlines(&client, &base).await.unwrap();
+        assert!(found.iter().all(|(term, _)| *term == Term::from_code("1271")));
+        let found: Vec<_> = found.into_iter().map(|(_, d)| d).collect();
         assert_eq!(found.len(), 2);
         assert_eq!(found[0].source, Source::Crowdmark);
         assert_eq!(found[0].source_id, "1");
@@ -222,7 +230,7 @@ mod tests {
         let server = server(move |_| response("200 OK", "", &body));
         let (client, base) = client(&server);
         let found = crowdmark_deadlines(&client, &base).await.unwrap();
-        let titles: Vec<_> = found.iter().map(|d| (d.title.as_str(), d.due_at)).collect();
+        let titles: Vec<_> = found.iter().map(|(_, d)| (d.title.as_str(), d.due_at)).collect();
         assert_eq!(titles, [("Essay", None)]);
     }
 

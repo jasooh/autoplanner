@@ -187,16 +187,7 @@ pub async fn get_json<T: DeserializeOwned>(
     url: Url,
     accept: &str,
 ) -> Result<T, Problem> {
-    let (status, url, body) = fetch(client, url, accept).await?;
-    if status.is_redirection()
-        || status == StatusCode::UNAUTHORIZED
-        || url.path().starts_with("/d2l/login")
-    {
-        return Err(Problem::SignedOut);
-    }
-    if !status.is_success() {
-        return Err(Problem::Refused);
-    }
+    let body = get(client, url, accept).await?;
     serde_json::from_str(&body).map_err(|e| {
         log(|| format!("  not the expected JSON: {}", describe(&e)));
         // Real data that mentions the login page still parses, so it never
@@ -207,6 +198,23 @@ pub async fn get_json<T: DeserializeOwned>(
             Problem::Unreadable
         }
     })
+}
+
+pub async fn get_page(client: &Access, url: Url) -> Result<String, Problem> {
+    get(client, url, "text/html").await
+}
+
+/// The body of a page that is not a sign-in page or a refusal.
+async fn get(client: &Access, url: Url, accept: &str) -> Result<String, Problem> {
+    let (status, url, body) = fetch(client, url, accept).await?;
+    let sign_in = ["/d2l/login", "/oidc/"].iter().any(|p| url.path().starts_with(p));
+    if status.is_redirection() || status == StatusCode::UNAUTHORIZED || sign_in {
+        return Err(Problem::SignedOut);
+    }
+    if !status.is_success() {
+        return Err(Problem::Refused);
+    }
+    Ok(body)
 }
 
 /// Sends a GET, trying again if the failure may be brief. Returns the final
@@ -292,7 +300,7 @@ mod tests {
         client
     }
 
-    async fn get(server: &TestServer) -> Result<Vec<u8>, Problem> {
+    async fn get_from(server: &TestServer) -> Result<Vec<u8>, Problem> {
         let (client, base) = client(server);
         get_json(&client, base.join("/data").unwrap(), JSON).await
     }
@@ -406,7 +414,7 @@ mod tests {
         ] {
             let text = reply.clone();
             let server = TestServer::start(move |_| reply.clone());
-            assert_eq!(get(&server).await, Err(expected), "{text}");
+            assert_eq!(get_from(&server).await, Err(expected), "{text}");
         }
         let nobody = "http://127.0.0.1:1".parse::<Url>().unwrap();
         let client = Access::Direct(client_with_cookies(&nobody, &[]).unwrap());
@@ -421,7 +429,7 @@ mod tests {
                 0 => response(first, "Retry-After: 0\r\n", ""),
                 _ => response("200 OK", "", "[1]"),
             });
-            assert_eq!(get(&server).await, Ok(vec![1]), "{first}");
+            assert_eq!(get_from(&server).await, Ok(vec![1]), "{first}");
         }
     }
 }
