@@ -3,6 +3,7 @@ pub mod crowdmark;
 pub mod feed;
 pub mod learn;
 pub mod merge;
+pub mod outline;
 pub mod session;
 pub mod sign_in;
 pub mod store;
@@ -21,6 +22,7 @@ use tokio::sync::{Mutex, MutexGuard};
 use check::{CourseChoice, CourseReport, Trouble};
 use learn::Learn;
 use merge::{Change, Merged};
+use outline::OutlineProblem;
 use session::{Problem, User};
 use sign_in::Site;
 
@@ -29,6 +31,7 @@ use sign_in::Site;
 #[serde(tag = "reason", content = "detail")]
 pub enum Failure {
     Problem(Problem),
+    Outline(OutlineProblem),
     /// Something else is still running.
     Busy,
     /// The saved deadlines belong to someone else. Holds the new name.
@@ -65,7 +68,7 @@ impl Running {
     }
 }
 
-#[derive(Serialize)]
+#[derive(Debug, PartialEq, Serialize)]
 struct Saved {
     deadlines: Vec<Merged>,
     last_checked: Option<String>,
@@ -208,6 +211,37 @@ async fn check(app: AppHandle, running: State<'_, Running>, replace: bool) -> Re
     })
 }
 
+#[derive(Debug, PartialEq, Serialize)]
+struct AddedOutline {
+    course: String,
+    term: String,
+    /// Deadlines in it, dated or not. Can be zero.
+    found: usize,
+    saved: Saved,
+}
+
+/// Adds a page saved from outline.uwaterloo.ca. The page is only read here,
+/// and never shown.
+fn save_outline(db: &Connection, html: &str) -> Result<AddedOutline, Failure> {
+    let outline = outline::parse_outline(html).map_err(Failure::Outline)?;
+    let before = store::load(db)?;
+    // A cross-listed course goes by the code that LEARN uses.
+    let known = |code: &&String| before.iter().any(|m| m.deadline.course == **code);
+    let course = outline.courses.iter().find(known).unwrap_or(&outline.courses[0]).clone();
+    let mut items = outline.items;
+    for item in &mut items {
+        item.course = course.clone();
+    }
+    let found = items.len();
+    store::save(db, &merge::merge(vec![], items))?;
+    Ok(AddedOutline { course, term: outline.term, found, saved: read_saved(db)? })
+}
+
+#[tauri::command]
+fn add_outline(app: AppHandle, html: String) -> Result<AddedOutline, Failure> {
+    save_outline(&database(&app)?, &html)
+}
+
 #[tauri::command]
 fn choose_course(app: AppHandle, id: u64, checked: bool) -> Result<(), Failure> {
     let db = database(&app)?;
@@ -247,6 +281,7 @@ pub fn run() {
             show_sign_in,
             cancel_sign_in,
             check,
+            add_outline,
             choose_course,
             include_crowdmark,
             disconnect
@@ -259,6 +294,7 @@ pub fn run() {
 mod tests {
     use super::*;
     use crate::merge::testing::*;
+    use crate::types::Deadline;
 
     #[test]
     fn another_students_deadlines_are_not_mixed_in() {
@@ -274,6 +310,23 @@ mod tests {
         claim(&db, &user("2"), true).unwrap();
         assert_eq!(store::load(&db).unwrap(), []);
         claim(&db, &user("2"), false).unwrap();
+    }
+
+    #[test]
+    fn an_outline_joins_what_learn_already_gave() {
+        let db = store::open(std::path::Path::new(":memory:")).unwrap();
+        // The same assignment, under the course's other code.
+        let a1 = Deadline { course: "SE 212".into(), ..learn("1", "A1", "2026-09-23T01:00:00Z") };
+        store::save(&db, &merge::merge(vec![a1], vec![])).unwrap();
+        let page = include_str!("../../fixtures/outline.html").replace(
+            r#"<span class="outline-courses">CS 136</span>"#,
+            r#"<span class="outline-courses">CS 136, SE 212</span>"#,
+        );
+        let added = save_outline(&db, &page).unwrap();
+        assert_eq!((added.course.as_str(), added.found), ("SE 212", 8));
+        assert_eq!(added.saved.deadlines.len(), 8, "A1 is not listed twice");
+        // The same outline again, as after a new revision.
+        assert_eq!(save_outline(&db, &page).unwrap().saved.deadlines.len(), 8);
     }
 
     #[test]

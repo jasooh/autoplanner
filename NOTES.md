@@ -2,12 +2,13 @@
 
 ## Status
 
-Work is on the branch `claude/deadline-poc`. The app now signs in to LEARN and Crowdmark, collects deadlines, saves them and shows them. The design is in [docs/learn-flow.md](docs/learn-flow.md). Not started: reading course outlines (Task 3) and the chosen look. The screens are plain until a UI direction is picked.
+Work is on the branch `claude/deadline-poc`. The app now signs in to LEARN and Crowdmark, collects deadlines, saves them and shows them. The design is in [docs/learn-flow.md](docs/learn-flow.md). It also reads course outlines (Task 3) from a saved page. Not started: downloading outlines by itself, and the chosen look. The screens are plain until a UI direction is picked.
 
 **Passed**
 
-- 71 Rust tests (`cd src-tauri && cargo test`) and the TypeScript build. All data is made up and all servers are local.
+- 84 Rust tests (`cd src-tauri && cargo test`) and the TypeScript build. All data is made up and all servers are local.
 - One-off runs of the real app on Linux against fake local LEARN and Crowdmark pages: first sign-in, a link that opens a new window, Crowdmark, one course part failing, two different dates, closing the sign-in window early, relaunching with an ended session, and relaunching offline. The fake login page was refused when it tried to call the app. These runs are not part of the test suite.
+- One real outline (SE 212, Fall 2026) read correctly, compared by eye with its table: 9 dates, and 2 items without one. It was also added through the app.
 
 **Untested**
 
@@ -41,7 +42,7 @@ No Waterloo or Crowdmark site was contacted.
    cd autoplanner && npm install
    ```
 
-3. Check that the tests pass on a Mac. Expect 71 passed.
+3. Check that the tests pass on a Mac. Expect 84 passed and 1 ignored.
 
    ```bash
    (cd src-tauri && cargo test)
@@ -57,6 +58,8 @@ No Waterloo or Crowdmark site was contacted.
 6. On the Crowdmark page, press **Sign in with LEARN**. **Pass:** that window closes by itself too.
 7. Compare the list with LEARN and Crowdmark for two courses. Look for missing items, wrong times, duplicates and odd course names.
 8. Quit with Cmd+Q and run step 4 again. The saved list should appear at once. Note whether it checks by itself or asks you to sign in.
+
+9. Open an outline on outline.uwaterloo.ca, save it as a web page, and press **Add a course outline**. Assignments that are also in LEARN should appear once.
 
 If something fails, write down the exact sentence on screen:
 
@@ -80,7 +83,7 @@ Below are the decisions made while building, each with its reason and, where it 
 
 ## Task 4: combine and save
 
-- **Punctuation becomes a space when matching titles.** Plainly deleting it would make "Quiz 1.0" equal "Quiz 10". Cost: "A-3" and "A3" stay as two items.
+- **Punctuation becomes a space when matching titles.** Plainly deleting it would make "Quiz 1.0" equal "Quiz 10". Short names are written out, so "A3", "A-03" and "Asn#3" all match "Assignment 3".
 - **A title repeated within one source is never combined.** With two "Reflection" dropboxes there is no telling which one the outline means, so all of them stay separate.
 - **A day agrees with any time on that day in Toronto.** Outlines give days and LEARN gives times. Without this, nearly every item would be a conflict. The timed date is kept.
 - **Only one second date is kept**, as the plan says. If three sources give three dates, the third is dropped, but the item is still marked as a conflict.
@@ -116,3 +119,15 @@ Differences from the design are listed in section 11 of docs/learn-flow.md.
 - **Seconds are ignored when comparing dates**, because one site may say 11:59:00 and another 11:59:59.
 - **If the calendar shows both a due date and a closing date for a quiz**, they are one item.
 - **Deadlines that disappear from LEARN are still kept**, as in Task 4.
+
+## Task 3: course outlines
+
+- **Written in Rust with `scraper`, not Python with Scrapling.** The plan allows this. It avoids bundling Python into the Mac app.
+- **The student adds a saved page.** I don't know how outline.uwaterloo.ca lists a student's outlines, so the app can't fetch them yet. A saved copy of that list page would settle it.
+- **The year comes from the term** ("Fall 2026"), and only for months in that term. If the weekday doesn't match the date, the date is not used.
+- **A date is used only if the whole line is understood.** "Week of Oct 5" or "Nov 16-27" keeps the outline's words and no date.
+- **A clear day with an unclear time**, such as "Oct 6 at 7:00", becomes a day without a time, and the outline's words are shown.
+- **One row can give several deadlines.** "A01" in the row "Assignments #1-5" becomes "Assignment 1". The row's weight is shown as shared.
+- **"Throughout term" rows, such as participation, are left out.** They are not deadlines.
+- **Rows with joined cells give no date**, because the columns can't be trusted.
+- **Other layouts are untested.** Only one real outline has been read. To try another, save it as `fixtures/private/outline-real.html` and run `cargo test real_outline -- --ignored --nocapture` in `src-tauri`.

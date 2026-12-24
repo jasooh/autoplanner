@@ -21,11 +21,19 @@ pub fn open(path: &Path) -> Result<Connection> {
             all_day    INTEGER NOT NULL,
             closes_at  TEXT,             -- UTC
             weight     TEXT,
+            date_text  TEXT,             -- the outline's words about the date
             sources    TEXT NOT NULL,    -- JSON
             other_date TEXT              -- JSON, set when sources disagree
         );
         CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
     )?;
+    // Added after the first version.
+    let has_date_text = db
+        .prepare("SELECT 1 FROM pragma_table_info('deadlines') WHERE name = 'date_text'")?
+        .exists([])?;
+    if !has_date_text {
+        db.execute("ALTER TABLE deadlines ADD COLUMN date_text TEXT", [])?;
+    }
     Ok(db)
 }
 
@@ -43,8 +51,8 @@ pub fn save(db: &Connection, approved: &[Merged]) -> Result<()> {
         let d = &m.deadline;
         tx.execute(
             "INSERT INTO deadlines
-                (id, source, source_id, course, title, due_at, all_day, closes_at, weight, sources, other_date)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                (id, source, source_id, course, title, due_at, all_day, closes_at, weight, date_text, sources, other_date)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
             params![
                 id,
                 json(&d.source)?,
@@ -55,6 +63,7 @@ pub fn save(db: &Connection, approved: &[Merged]) -> Result<()> {
                 d.all_day,
                 d.closes_at,
                 d.weight,
+                d.date_text,
                 json(&m.sources)?,
                 m.other_date.as_ref().map(json).transpose()?,
             ],
@@ -99,6 +108,7 @@ fn rows(db: &Connection) -> Result<Vec<(i64, Merged)>> {
                         all_day: r.get("all_day")?,
                         closes_at: r.get("closes_at")?,
                         weight: r.get("weight")?,
+                        date_text: r.get("date_text")?,
                     },
                     sources: from_json(&r.get::<_, String>("sources")?)?,
                     other_date: other.as_deref().map(from_json).transpose()?,
@@ -177,6 +187,7 @@ mod tests {
         save(&db, &merge(l(), vec![])).unwrap();
         let saved = load(&db).unwrap();
         assert_eq!(saved[0].deadline.weight.as_deref(), Some("20%"));
+        assert_eq!(saved[0].deadline.date_text.as_deref(), Some("Week 6"));
         assert_eq!(saved[0].sources.len(), 2);
     }
 
@@ -209,5 +220,16 @@ mod tests {
         clear(&db).unwrap();
         assert_eq!(load(&db).unwrap(), []);
         assert_eq!(setting(&db, "user").unwrap().as_deref(), Some("2"));
+    }
+
+    #[test]
+    fn a_file_from_an_earlier_version_still_opens() {
+        let file = std::env::temp_dir().join(format!("autoplanner-{}.db", std::process::id()));
+        let _ = std::fs::remove_file(&file);
+        open(&file).unwrap().execute("ALTER TABLE deadlines DROP COLUMN date_text", []).unwrap();
+        let db = open(&file).unwrap();
+        save(&db, &merge(vec![], vec![outline("o1", "Essay", None)])).unwrap();
+        assert_eq!(load(&db).unwrap()[0].deadline.date_text.as_deref(), Some("Week 6"));
+        std::fs::remove_file(&file).unwrap();
     }
 }

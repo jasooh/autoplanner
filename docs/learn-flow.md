@@ -210,4 +210,5 @@ Limits: 3 courses at a time, a 30-second timeout, up to 2 retries for network er
 - **Sign-in is noticed by looking at the window's address** every 0.7 seconds, not on page load. This also covers pages that change without loading.
 - **Calendar entries made by hand** are kept only if the title mentions an exam, midterm, final, test, quiz, assignment, "due" or "deadline". Otherwise every lecture would be listed. Cost: an exam with an unusual title is missed.
 - **Unticking a course hides its deadlines**, including Crowdmark's. They stay saved and return when it is ticked again.
+- **Course outlines** can be added from a saved page. See "Task 3" in NOTES.md.
 - **Not built:** the calendar link offer and an "Add dates" button. Undated items have their own section.

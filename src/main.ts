@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
-  count, courseNote, day, failure, generalNote, isPast, notes, time, when,
+  count, courseNote, day, failure, generalNote, isPast, notes, outlineFailure, time, when,
   type CourseChoice, type CourseReport, type Failure, type Merged, type Trouble,
 } from "./words";
 
@@ -20,6 +20,8 @@ type Checked = {
   problems: Trouble[];
   saved: Saved;
 };
+
+type AddedOutline = { course: string; term: string; found: number; saved: Saved };
 
 const app = document.querySelector<HTMLElement>("#app")!;
 const DUO_HINT_AFTER = 3 * 60 * 1000;
@@ -72,7 +74,32 @@ function connectScreen(message?: string) {
       "This app never sees your password. It only reads your courses. It can't submit or change anything.",
       "quiet",
     ),
+    outlineButton(),
   );
+}
+
+/** Reads outline pages the student has saved. */
+function outlineButton() {
+  const files = el("input", "");
+  files.type = "file";
+  files.accept = ".html,.htm";
+  files.multiple = true;
+  files.hidden = true;
+  files.onchange = () =>
+    run(async () => {
+      const results: string[] = [];
+      for (const file of files.files ?? []) {
+        try {
+          const added = await invoke<AddedOutline>("add_outline", { html: await file.text() });
+          saved = added.saved;
+          results.push(`${added.course} (${added.term}): ${count(added.found, "item")} read from the outline.`);
+        } catch (error) {
+          results.push(outlineFailure(file.name, error as Failure));
+        }
+      }
+      if (results.length) home(results.join(" "));
+    });
+  return el("span", "", files, button("Add a course outline", () => files.click()));
 }
 
 function waitingScreen(crowdmark: boolean) {
@@ -164,7 +191,7 @@ function differentStudent(name: string) {
 
 /** Saved deadlines are always shown, whatever went wrong. */
 function home(message?: string) {
-  if (saved.last_checked) listScreen(message);
+  if (saved.last_checked || saved.deadlines.length) listScreen(message);
   else connectScreen(message);
 }
 
@@ -226,9 +253,15 @@ function listScreen(message?: string) {
 
   show(
     el("h1", "", coming.length ? count(coming.length, "deadline") + " coming up" : "No deadlines coming up"),
-    text(`Last checked ${when(saved.last_checked!, false)}`, "quiet"),
+    text(
+      saved.last_checked ? `Last checked ${when(saved.last_checked, false)}` : "LEARN hasn't been checked yet.",
+      "quiet",
+    ),
     ...messages.map((m) => text(m, "alert")),
-    button("Check for changes", () => run(connect)),
+    saved.last_checked
+      ? button("Check for changes", () => run(connect))
+      : button("Connect to LEARN", () => connectScreen()),
+    outlineButton(),
     crowdmarkOut &&
       button("Sign in to Crowdmark", () =>
         run(async () => {
@@ -246,8 +279,8 @@ function listScreen(message?: string) {
     undated.length > 0 && el("ul", "list", ...undated.map(row)),
     ...empty.map((m) => text(m!, "quiet")),
     text(
-      "Some courses post dates only in the course outline" +
-        (saved.crowdmark ? "" : " or on Crowdmark") + ". Check those too.",
+      "Some courses post dates only in the course outline. To add one, save the page from " +
+        "outline.uwaterloo.ca as a web page, then press “Add a course outline”.",
       "quiet",
     ),
     past.length > 0 &&

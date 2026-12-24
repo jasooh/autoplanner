@@ -108,6 +108,7 @@ pub async fn crowdmark_deadlines(client: &Client, base: &Url) -> Result<Vec<Dead
             all_day: false,
             closes_at: None,
             weight: None,
+            date_text: None,
         });
     }
     Ok(found)

@@ -1,7 +1,10 @@
 //! Combine sources into one list, and work out what changed since last time.
 
+use std::sync::LazyLock;
+
 use chrono::{DateTime, Utc};
 use chrono_tz::America::Toronto;
+use regex::Regex;
 use serde::{Deserialize, Serialize};
 
 use crate::types::{Deadline, Source};
@@ -192,6 +195,7 @@ fn carry_over(saved: &Merged, fresh: Merged, all_fresh: &[Merged]) -> Merged {
     let mut deadline = fresh.deadline;
     deadline.weight = deadline.weight.or_else(|| saved.deadline.weight.clone());
     deadline.closes_at = deadline.closes_at.or(saved.deadline.closes_at);
+    deadline.date_text = deadline.date_text.or_else(|| saved.deadline.date_text.clone());
     build(deadline, sources, dates)
 }
 
@@ -209,8 +213,9 @@ fn combine(items: Vec<Deadline>) -> Merged {
     let dates = items.iter().filter_map(source_date).collect();
     let weight = items.iter().find_map(|d| d.weight.clone());
     let closes_at = items.iter().find_map(|d| d.closes_at);
+    let date_text = items.iter().find_map(|d| d.date_text.clone());
     let first = items.into_iter().next().expect("combine needs an item");
-    build(Deadline { weight, closes_at, ..first }, sources, dates)
+    build(Deadline { weight, closes_at, date_text, ..first }, sources, dates)
 }
 
 fn build(
@@ -267,11 +272,27 @@ fn key(d: &Deadline) -> Key {
 }
 
 /// Punctuation becomes a space, not nothing, so "Quiz 1.0" is not "Quiz 10".
+/// Common short names are written out, so "A03" is "Assignment 3".
 fn normal_title(title: &str) -> String {
+    static WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\d+|[^\W\d_]+").unwrap());
     let lower = title.to_lowercase();
-    let spaced: String =
-        lower.chars().map(|c| if c.is_alphanumeric() { c } else { ' ' }).collect();
-    let words: Vec<_> = spaced.split_whitespace().collect();
+    let found: Vec<&str> = WORD.find_iter(&lower).map(|m| m.as_str()).collect();
+    let is_number = |w: &str| w.starts_with(|c: char| c.is_ascii_digit());
+
+    let mut words: Vec<&str> = vec![];
+    for (i, &word) in found.iter().enumerate() {
+        let numbered = found.get(i + 1).is_some_and(|next| is_number(next));
+        words.push(match word {
+            "a" | "asn" | "assn" | "asgn" if numbered => "assignment",
+            "q" if numbered => "quiz",
+            "exam" if matches!(words.last(), Some(&("midterm" | "final"))) => continue,
+            w if is_number(w) => match w.trim_start_matches('0') {
+                "" => "0",
+                n => n,
+            },
+            w => w,
+        });
+    }
     if words.is_empty() {
         lower
     } else {
@@ -305,6 +326,7 @@ pub(crate) mod testing {
             all_day: false,
             closes_at: None,
             weight: None,
+            date_text: None,
         }
     }
 
@@ -314,6 +336,7 @@ pub(crate) mod testing {
             all_day: day.is_some(),
             due_at: day.and_then(at),
             weight: Some("20%".into()),
+            date_text: Some("Week 6".into()),
             ..learn(id, title, FEB3_LATE)
         }
     }
@@ -333,6 +356,7 @@ mod tests {
         assert_eq!(m.len(), 1);
         assert_eq!(m[0].deadline.title, "Assignment 3");
         assert_eq!(m[0].deadline.weight.as_deref(), Some("20%"));
+        assert_eq!(m[0].deadline.date_text.as_deref(), Some("Week 6"));
         assert_eq!(m[0].deadline.due_at, at(FEB3_LATE));
         assert_eq!(m[0].other_date, None);
         assert_eq!(
@@ -378,13 +402,30 @@ mod tests {
 
     #[test]
     fn similar_titles_stay_separate() {
-        for (a, b) in [("Quiz 1", "Quiz 10"), ("Quiz 1.0", "Quiz 10"), ("Quiz", "Quiz 1")] {
+        for (a, b) in [("Quiz 1", "Quiz 10"), ("Quiz 1.0", "Quiz 10"), ("Quiz", "Quiz 1"), ("A1", "Q1")] {
             let m = merge(
                 vec![learn("1", a, FEB3_LATE)],
                 vec![outline("o1", b, Some(FEB3_DAY))],
             );
             assert_eq!(m.len(), 2, "{a} / {b}");
         }
+    }
+
+    #[test]
+    fn short_and_long_names_match() {
+        for (a, b) in [
+            ("A3", "Assignment 3"),
+            ("A-03", "Asn#3"),
+            ("Q2", "Quiz 2"),
+            ("Midterm 1", "Midterm Exam 1"),
+            ("Final", "Final Exam"),
+        ] {
+            let m = merge(vec![learn("1", a, FEB3_LATE)], vec![outline("o1", b, None)]);
+            assert_eq!(m.len(), 1, "{a} / {b}");
+        }
+        // Only a number makes "A" short for an assignment.
+        let m = merge(vec![learn("1", "Part A", FEB3_LATE)], vec![outline("o1", "Part Assignment", None)]);
+        assert_eq!(m.len(), 2);
     }
 
     #[test]

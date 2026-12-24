@@ -90,6 +90,7 @@ fn deadline(event: &Event) -> Option<Deadline> {
         all_day: all_day && due_at.is_some(),
         closes_at,
         weight: None,
+        date_text: None,
     })
 }
 
@@ -133,6 +134,7 @@ mod tests {
                 all_day: false,
                 closes_at: None,
                 weight: None,
+                date_text: None,
             }
         );
         assert_eq!(one("SUMMARY:A3\nDTSTART:20270204T045900Z").due_at, at(FEB3_LATE));

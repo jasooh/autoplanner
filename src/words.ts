@@ -6,6 +6,7 @@ export type Trouble = { part: Part; problem: Problem };
 
 export type Failure =
   | { reason: "Problem"; detail: Problem }
+  | { reason: "Outline"; detail: "NotAnOutline" | "NoTable" }
   | { reason: "Busy" }
   | { reason: "DifferentStudent"; detail: string }
   | { reason: "Internal"; detail: string };
@@ -18,6 +19,8 @@ export type Merged = {
     due_at: string | null;
     all_day: boolean;
     closes_at: string | null;
+    weight: string | null;
+    date_text: string | null;
   };
   other_date: { source: string; due_at: string; all_day: boolean } | null;
 };
@@ -57,7 +60,7 @@ const sourceName = (source: string) => SOURCES[source] ?? "LEARN";
 
 /** Extra lines under a deadline. */
 export function notes(m: Merged): string[] {
-  const { due_at, all_day, closes_at, source } = m.deadline;
+  const { due_at, all_day, closes_at, source, weight, date_text } = m.deadline;
   const lines = [];
   if (due_at && m.other_date) {
     const other = m.other_date;
@@ -69,7 +72,17 @@ export function notes(m: Merged): string[] {
     );
   }
   if (closes_at && !due_at) lines.push(sentence(`No due date. Closes ${when(closes_at, false)}`));
+  if (date_text) lines.push(`The outline says “${date_text}”`);
+  if (weight) lines.push(`Worth ${weight}`);
   return lines;
+}
+
+/** Why one outline file was not added. */
+export function outlineFailure(file: string, f: Failure): string {
+  if (f.reason !== "Outline") return `${file} couldn't be added.`;
+  return f.detail === "NoTable"
+    ? `${file} has no table of dates and marks, so nothing was added.`
+    : `${file} isn't a page saved from outline.uwaterloo.ca. PDFs can't be read.`;
 }
 
 /** Why nothing could be checked. */

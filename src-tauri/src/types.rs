@@ -33,13 +33,20 @@ pub struct Deadline {
     pub closes_at: Option<DateTime<Utc>>,
     /// The outline's own wording, for example "20%".
     pub weight: Option<String>,
+    /// What the outline says about the date, when `due_at` leaves some of it out.
+    pub date_text: Option<String>,
 }
 
 /// Finds the first "CS 136" or "CS136L" and writes it with one space.
 pub fn course_code(text: &str) -> Option<String> {
+    course_codes(text).into_iter().next()
+}
+
+/// Every course code in the text, in order.
+pub fn course_codes(text: &str) -> Vec<String> {
     static CODE: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"\b([A-Z]{2,8}) ?(\d{3}[A-Z]?)\b").unwrap());
-    CODE.captures(text).map(|c| format!("{} {}", &c[1], &c[2]))
+    CODE.captures_iter(text).map(|c| format!("{} {}", &c[1], &c[2])).collect()
 }
 
 /// What a calendar entry's time means.

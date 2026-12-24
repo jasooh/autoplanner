@@ -7,6 +7,7 @@ fn main() {
         "show_sign_in",
         "cancel_sign_in",
         "check",
+        "add_outline",
         "choose_course",
         "include_crowdmark",
         "disconnect",
