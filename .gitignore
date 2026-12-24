@@ -1,0 +1,24 @@
+# Saved course pages contain personal data. Never commit them.
+fixtures/private/
+
+node_modules/
+dist/
+src-tauri/target/
+src-tauri/gen/
+
+# Python (outline parser, later)
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+build/
+*.spec
+
+# Local databases
+*.sqlite
+*.sqlite3
+*.db
+
+.DS_Store
+.env
+*.log

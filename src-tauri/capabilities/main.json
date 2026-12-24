@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "main",
+  "description": "Only our own window gets permissions. The login window is deliberately not listed.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}
