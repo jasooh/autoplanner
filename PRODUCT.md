@@ -1,0 +1,55 @@
+# Product
+
+<!-- impeccable:product-schema 1 -->
+
+## Platform
+
+web
+
+## Users
+
+One University of Waterloo student. She isn't technical and has trouble keeping track of all her deadlines. She uses the app on her own Windows PC. The developer tests it on a Mac. Other students are not a target for now.
+
+## Product Purpose
+
+Autoplanner is a desktop app (Tauri) that collects her deadlines, test dates, rooms and seats in one place. She presses one button and signs in the way she always does. On an ordinary day, the first thing it should show her is what's due next. It succeeds if she doesn't have to check each site herself and nothing is silently missing.
+
+## Positioning
+
+It reads the places where Waterloo deadlines really are: LEARN, the course outline site, Crowdmark and Odyssey. That includes dates that instructors wrote only in an outline.
+
+## Operating Context
+
+- **First run:** an opening page with one button, one page per site that moves on by itself, then one question on whether the term and courses are right.
+- **Later:** the saved list opens at once and the app looks for changes behind it. When a sign-in has ended, she signs in again.
+- She signs in on Waterloo's own pages in a second window and may approve it on her phone with Duo.
+
+## Capabilities and Constraints
+
+- Read only. It never submits, posts or opens a quiz.
+- It never sees, stores or logs a password.
+- No AI in the app.
+- Dates are never guessed. Without a clear date, an item is shown under "Needs a date from you" with suggested dates and the outline's own words.
+- A course or site that couldn't be read is named, never skipped silently.
+- When sources disagree on a date, both are shown.
+- Times are Waterloo time.
+- The app loads nothing from the internet for its own pages, so fonts and images must be in the app.
+- The main window can be as small as 420 by 480.
+- Terms used: "deadline", "term" or "semester", "course outline", "room", "seat".
+
+## Evidence on Hand
+
+- No testimonials, usage numbers or reviews exist. Don't invent any.
+- The repository is public. Never put real course pages, seats or names in it, including in examples and tests.
+
+## Product Principles
+
+1. As few clicks as possible. One button should do the work.
+2. What's due next comes first.
+3. One instruction at a time, in plain words.
+4. Say what is missing or uncertain, and what to do about it.
+5. Her saved deadlines are always shown, whatever went wrong.
+
+## Open Decisions
+
+- The current plain look is on purpose while features are being built. The final look is not decided.
