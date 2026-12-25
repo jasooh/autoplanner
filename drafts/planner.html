@@ -44,9 +44,9 @@
     return h ? h % 12 * 60 + +m + (half === "p" ? 720 : 0) : 1440;
   };
   const sorted = () => byDay().filter((i) => !nowhere(i)).sort((a, b) => a.day.localeCompare(b.day) || minutes(a) - minutes(b));
-  // Two ways for a page to change, for comparing, at several times of day.
+  // The draft can pretend it is another time, or a Mac window.
   const query = new URLSearchParams(location.search);
-  const book = query.get("motion") !== "slide", mac = query.get("window") === "mac";
+  const mac = query.get("window") === "mac";
   const calm = query.get("time") === "none", clock = calm ? 575 : +(query.get("time") ?? 575);
   const nowhere = (i) => i.day === TODAY && (calm || minutes(i) <= clock);
   const courses = [...new Set(items.map((i) => i.course))].sort();
@@ -194,28 +194,22 @@
     if (still.matches) return;
     const at = stage.getBoundingClientRect();
     old.classList.add("leaving"); old.inert = true;
-    Object.assign(old.style, { left: `${was.left - at.left}px`, top: `${was.top - at.top}px`, width: `${was.width}px`, zIndex: back || !book ? 0 : 2 });
+    Object.assign(old.style, { left: `${was.left - at.left}px`, top: `${was.top - at.top}px`, width: `${was.width}px`, zIndex: back ? 0 : 2 });
     stage.classList.add("turning"); stage.append(old); page.classList.add("arriving");
     stage.style.minHeight = `${Math.max(at.height, was.bottom - at.top)}px`;
     // Both pages lie flat. The upper one is uncovered or covered from its
     // right edge, and a soft fold follows that edge like a turning leaf.
-    const [upper, under] = back || !book ? [page, old] : [old, page], runs = [];
-    if (book) {
-      const timing = { duration: 230, easing: "cubic-bezier(.45, .05, .35, 1)", direction: back ? "reverse" : "normal", fill: "both" };
-      const fold = document.createElement("div");
-      fold.className = "leaving fold";
-      Object.assign(fold.style, { left: old.style.left, top: old.style.top, height: `${Math.max(old.offsetHeight, page.offsetHeight)}px` });
-      stage.append(fold);
-      const end = was.width, wide = Math.min(90, end * .12);
-      runs.push(upper.animate({ clipPath: ["inset(0)", "inset(0 100% 0 0)"] }, timing),
-        under.animate({ clipPath: ["inset(0 0 0 100%)", "inset(0)"] }, timing),
-        fold.animate([{ transform: `translateX(${end}px) scaleX(0)` }, { transform: `translateX(${end / 2 - wide}px) scaleX(1)`, offset: .5 }, { transform: "translateX(0) scaleX(0)" }], timing));
-      fold.style.width = `${wide}px`;
-    } else {
-      const shadow = `${back ? 12 : -12}px 0 24px #1e1a261f`;
-      runs.push(old.animate({ opacity: [1, 0] }, { duration: 150, fill: "forwards" }), page.animate([{ transform: `translateX(${back ? -36 : 36}%)`, opacity: 0, boxShadow: shadow }, { opacity: 1, offset: .22 }, { transform: "none", opacity: 1, boxShadow: shadow }],
-        { duration: 190, easing: "cubic-bezier(.15, .8, .25, 1)" }));
-    }
+    const [upper, under] = back ? [page, old] : [old, page], runs = [];
+    const timing = { duration: 230, easing: "cubic-bezier(.45, .05, .35, 1)", direction: back ? "reverse" : "normal", fill: "both" };
+    const fold = document.createElement("div");
+    fold.className = "leaving fold";
+    Object.assign(fold.style, { left: old.style.left, top: old.style.top, height: `${Math.max(old.offsetHeight, page.offsetHeight)}px` });
+    stage.append(fold);
+    const end = was.width, wide = Math.min(90, end * .12);
+    runs.push(upper.animate({ clipPath: ["inset(0)", "inset(0 100% 0 0)"] }, timing),
+      under.animate({ clipPath: ["inset(0 0 0 100%)", "inset(0)"] }, timing),
+      fold.animate([{ transform: `translateX(${end}px) scaleX(0)` }, { transform: `translateX(${end / 2 - wide}px) scaleX(1)`, offset: .5 }, { transform: "translateX(0) scaleX(0)" }], timing));
+    fold.style.width = `${wide}px`;
     Promise.allSettled(runs.map((r) => r.finished)).then(() => {
       runs.forEach((r) => r.cancel());
       if (!old.isConnected) return;
@@ -225,7 +219,7 @@
   }
   const order = (name) => tabs.findIndex((t) => t.id === `tab-${name}`);
   const go = (name, change) => tab === name ? change() : turn(".page", change, order(name) < order(tab));
-  const details = () => move("main > .detail, .inside", { opacity: 0, transform: `translateX(${book ? -8 : 14}px)` }, 140);
+  const details = () => move("main > .detail, .inside", { opacity: 0, transform: `translateX(-8px)` }, 140);
   const underline = () => {
     const on = $("[role=tab][aria-selected=true]"), line = $(".tabs i");
     line.style.width = `${on.offsetWidth}px`; line.style.transform = `translateX(${on.offsetLeft}px)`;
@@ -375,7 +369,7 @@
     const to = new URLSearchParams(query); to.set(name, value);
     return `<a href="?${to}"${on ? ' aria-current="true"' : ""}>${text}</a>`;
   };
-  $(".drafts").insertAdjacentHTML("beforeend", `<span>Motion:</span>${link("motion", "book", "1. Page turn", book)}${link("motion", "slide", "2. Slide over", !book)}<span>Pretend it's:</span>${
+  $(".drafts").insertAdjacentHTML("beforeend", `<span>Pretend it's:</span>${
     [["575", "9:35 a.m."], ["970", "4:10 p.m."], ["1200", "8:00 p.m."], ["none", "a day with nothing due"]].map(([t, n]) => link("time", t, n, (query.get("time") ?? "575") === t)).join("")}
     <span>Window:</span>${link("window", "windows", "Windows", !mac)}${link("window", "mac", "Mac", mac)}`);
 

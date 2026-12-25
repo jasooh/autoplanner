@@ -55,6 +55,7 @@ It reads the places where Waterloo deadlines really are: LEARN, the course outli
 - The next class sits beside the tabs, as one short line.
 - The app's top line is also the window's title bar, with minimize, maximize and close in it.
 - What's due today is a dark block at the top of the list, with the time left.
+- Tabs, weeks and months change with a flat page turn: a soft lilac fold sweeps across and the text stays still.
 - Motion is under a quarter of a second, never tilts or moves text for show, and only shows what changed. It is off when the computer asks for less motion.
 - The calendar shows her weekly classes, with times and rooms from Outline's Class Schedule table.
 
