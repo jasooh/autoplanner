@@ -2,7 +2,7 @@
 
 ## Status
 
-Work is on the branch `claude/deadline-poc`. The app signs in to LEARN, outline.uwaterloo.ca, Crowdmark and Odyssey (exam times and seats), asks which semester and courses to check, then collects, saves and shows the deadlines. The design is in [docs/learn-flow.md](docs/learn-flow.md). The look is plain on purpose while features are still being built. A styled version, "Course lines" (board B of the Figma file), is in commit `cbedd01`.
+Work is on the branch `claude/deadline-poc`. The app signs in to LEARN, outline.uwaterloo.ca, Crowdmark and Odyssey (exam times and seats), asks which semester and courses to check, then collects, saves and shows the deadlines. The design is in [docs/learn-flow.md](docs/learn-flow.md). The look is "List and details" in pastel purple, chosen from the three drafts in `drafts/`: a list by week, and everything about one deadline beside it (or under it in a narrow window). It is light only for now.
 
 **Passed**
 

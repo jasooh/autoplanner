@@ -1,35 +1,121 @@
-/* Plain on purpose: the look has not been chosen yet. */
-:root {
-  color-scheme: light dark;
-  font: 15px/1.5 system-ui, sans-serif;
-  --quiet: light-dark(#595959, #a6a6a6);
-  --line: light-dark(#d9d9d9, #404040);
-  --alert: light-dark(#8a3b00, #ffb27a);
+/* Pastel purple on white. The page of deadlines works like a mail app: a list,
+   and everything about one item beside it. */
+@font-face {
+  font-family: Figtree;
+  src: url("./font/figtree-latin-wght-normal.woff2") format("woff2");
+  font-weight: 300 900;
 }
+:root {
+  --purple: #cdbdf5;
+  --purple-strong: #b9a4ee;
+  --purple-soft: #f1ecfd;
+  --deep: #56409b;
+  --ink: #251c3d;
+  --quiet: #635a7a;
+  --line: #e3ddef;
+  --border: #c9bfe0;
+  --alert: #8a3d12;
+  --alert-soft: #fdf0e7;
+  color-scheme: light;
+  font: 16px/1.5 Figtree, "Segoe UI", system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  background: #fff;
+  accent-color: var(--deep);
+}
+* { box-sizing: border-box; }
 body { margin: 0; }
-main { max-width: 640px; margin: 0 auto; padding: 32px 24px 64px; }
-h1 { font-size: 24px; line-height: 1.25; margin: 0 0 16px; }
-h2 { font-size: 15px; margin: 28px 0 4px; }
+main { max-width: 640px; margin: 0 auto; padding: 48px 24px 64px; }
+h1 { font-size: 28px; line-height: 1.2; letter-spacing: -.015em; margin: 0 0 16px; text-wrap: balance; }
+h2 { font-size: 17px; line-height: 1.25; margin: 28px 0 8px; }
 p { margin: 0 0 12px; }
 ul, ol { margin: 0 0 16px; padding-left: 22px; }
-button { font: inherit; padding: 6px 14px; margin: 0 8px 8px 0; }
+::selection { background: var(--purple); }
+:focus-visible { outline: 3px solid var(--deep); outline-offset: 2px; }
+
+button {
+  font: inherit; font-weight: 600; color: var(--ink); cursor: pointer;
+  padding: 8px 14px; margin: 0 8px 8px 0;
+  background: #fff; border: 1px solid var(--border); border-radius: 8px;
+  transition: background-color .15s, border-color .15s;
+}
+button:hover { background: var(--purple-soft); border-color: var(--purple-strong); }
+button:active { background: var(--purple); }
+button.main { background: var(--purple); border-color: var(--purple); }
+button.main:hover { background: var(--purple-strong); border-color: var(--purple-strong); }
+button.link { border: 0; margin: 0; padding: 4px 0; background: none; color: var(--deep); text-decoration: underline; text-underline-offset: 3px; }
+button.link:hover { color: var(--ink); }
+button:disabled { cursor: default; color: var(--quiet); }
+
 label { display: block; margin: 0 0 6px; }
-select { font: inherit; }
-fieldset { border: 1px solid var(--line); margin: 0 0 16px; padding: 8px 16px; }
-summary { cursor: pointer; }
-details { margin-top: 28px; }
+select, input:not([type="checkbox"]) { font: inherit; color: inherit; background: #fff; padding: 7px 10px; border: 1px solid #8d82a8; border-radius: 8px; }
+fieldset { border: 1px solid var(--line); border-radius: 12px; margin: 0 0 16px; padding: 8px 16px 12px; }
+legend { font-weight: 600; padding: 0 6px; }
+details { margin-top: 20px; }
+summary { cursor: pointer; font-weight: 600; }
+summary + * { margin-top: 10px; }
 .quiet { color: var(--quiet); }
 .alert { color: var(--alert); }
+.warn { color: var(--alert); background: var(--alert-soft); border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; }
+.warn p { margin: 0 0 6px; }
+.warn > :last-child { margin-bottom: 0; }
+.warn button { margin-top: 4px; }
+.good { background: var(--purple-soft); border-radius: 8px; padding: 10px 14px; }
 .steps { margin-top: 28px; }
 .steps .now { font-weight: 600; }
-.list { list-style: none; padding: 0; }
-.list li { display: grid; grid-template-columns: 92px 1fr auto; gap: 0 16px; padding: 8px 0; border-bottom: 1px solid var(--line); }
-.list .note { grid-column: 2 / -1; }
-.dates, .date-form { grid-column: 2 / -1; margin-top: 6px; }
-.dates p { margin: 0 0 4px; }
-.date-form { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 16px; }
+
+/* The page of deadlines */
+.board { max-width: none; padding: 0; }
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 14px 24px; background: var(--purple); }
+.bar h1 { font-size: 20px; letter-spacing: 0; margin: 0; }
+.bar .link { color: var(--ink); }
+.bar .status { margin-left: auto; font-size: 15px; }
+.bar .main { margin: 0; background: #fff; border-color: #fff; }
+.bar .main:hover { background: var(--purple-soft); }
+.bar .main:disabled { background: var(--purple-soft); border-color: var(--purple-soft); }
+.panes { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); max-width: 1180px; margin: 0 auto; }
+.single { grid-template-columns: minmax(0, 720px); justify-content: center; }
+.all { padding: 20px 24px 48px; }
+.todo { margin: 0; }
+.items { list-style: none; margin: 0; padding: 0; display: grid; gap: 2px; }
+.item { width: 100%; margin: 0; display: grid; grid-template-columns: 84px minmax(0, 1fr) auto; gap: 14px; text-align: left; font-weight: 400; border: 0; padding: 10px 12px; }
+.item small { display: block; font-size: 14px; color: var(--quiet); }
+.item strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.item[aria-pressed="true"] { background: var(--purple); }
+.item[aria-pressed="true"] small { color: var(--ink); }
+
+.panes > .detail { position: sticky; top: 0; align-self: start; min-height: calc(100vh - 72px); max-height: 100vh; overflow-y: auto; padding: 48px 40px; border-left: 1px solid var(--line); }
+.detail { overflow-wrap: anywhere; }
+.detail h2 { font-size: 30px; letter-spacing: -.015em; margin: 0; text-wrap: balance; }
+.where { font-size: 18px; color: var(--quiet); margin: 4px 0 28px; }
+dl { display: grid; grid-template-columns: 120px minmax(0, 1fr); gap: 14px 16px; margin: 0 0 24px; }
+dl:empty { display: none; }
+dt { color: var(--quiet); }
+dd { margin: 0; font-weight: 600; }
+.dates { margin-top: 12px; }
+.dates p { margin-bottom: 8px; }
+.date-form { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 16px; margin-top: 12px; }
 .date-form .wide { grid-column: 1 / -1; }
-.date-form input { font: inherit; display: block; width: 100%; box-sizing: border-box; }
-#toast { position: sticky; bottom: 0; padding: 12px 24px 4px; background: Canvas; border-top: 1px solid var(--line); }
+.date-form input { display: block; width: 100%; margin-top: 2px; }
+
+/* Past and hidden items */
+.list { list-style: none; padding: 0; }
+.list li { display: grid; grid-template-columns: 84px minmax(0, 1fr) auto; align-items: baseline; gap: 0 14px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
+.list .dates, .list .date-form { grid-column: 2 / -1; margin-top: 6px; }
+.list button { margin-bottom: 0; }
+
+#toast { position: sticky; bottom: 0; padding: 12px 24px 4px; background: var(--ink); color: #fff; }
 #toast span { margin-right: 16px; }
+#toast :focus-visible { outline-color: var(--purple); }
 #toast[hidden] { display: none; }
+
+@media (max-width: 760px) {
+  .bar, .all { padding-left: 16px; padding-right: 16px; }
+  .panes { grid-template-columns: minmax(0, 1fr); }
+  .item { grid-template-columns: 76px minmax(0, 1fr) auto; gap: 10px; }
+  .items .detail { padding: 14px 12px 16px; }
+  .items .detail h2, .items .where { display: none; }
+  dl { grid-template-columns: 104px minmax(0, 1fr); gap: 6px 12px; margin-bottom: 14px; }
+}
+@media (max-width: 560px) { .bar .status { margin-left: 0; width: 100%; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

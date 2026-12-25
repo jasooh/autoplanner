@@ -42,6 +42,11 @@ It reads the places where Waterloo deadlines really are: LEARN, the course outli
 - No testimonials, usage numbers or reviews exist. Don't invent any.
 - The repository is public. Never put real course pages, seats or names in it, including in examples and tests.
 
+## Brand Commitments
+
+- Pastel purple is the accent. It is her favourite colour.
+- The deadlines page is a list with the details of one item beside it, chosen because it isn't crowded and is easy to see and use.
+
 ## Product Principles
 
 1. As few clicks as possible. One button should do the work.
@@ -52,4 +57,4 @@ It reads the places where Waterloo deadlines really are: LEARN, the course outli
 
 ## Open Decisions
 
-- The current plain look is on purpose while features are being built. The final look is not decided.
+- Whether to add a dark version. The app is light only for now.

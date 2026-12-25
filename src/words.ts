@@ -127,43 +127,64 @@ export function isPast(m: Merged, now: Date): boolean {
 const SOURCES: Record<string, string> = { Crowdmark: "Crowdmark", Outline: "The outline", Odyssey: "The exam schedule" };
 const sourceName = (source: string) => SOURCES[source] ?? "LEARN";
 
-/** Extra lines under a deadline. */
-export function notes(m: Merged): string[] {
-  const { due_at, all_day, closes_at, source, weight, date_text } = m.deadline;
-  const lines = [];
+/** The number of the day in Waterloo. Two days in a row differ by 1. */
+const dayNumber = (at: Date) =>
+  Date.parse(boxes(at.toISOString(), true).day) / 864e5;
+/** Weeks start on Monday. Day 0 was a Thursday. */
+const weekNumber = (n: number) => Math.floor((n + 3) / 7);
+
+/** "Today", "Tomorrow" or the weekday. */
+export function near(at: string, now: Date, style: "short" | "long" = "short"): string {
+  const name = ["Today", "Tomorrow"][dayNumber(new Date(at)) - dayNumber(now)];
+  return name ?? format({ weekday: style }).format(new Date(at));
+}
+export const shortDate = (at: string) => format({ month: "short", day: "numeric" }).format(new Date(at));
+
+/** The heading a date goes under. */
+export function span(at: string, now: Date): string {
+  const [due, today] = [dayNumber(new Date(at)), dayNumber(now)];
+  if (due - today < 2) return "Today and tomorrow";
+  return ["This week", "Next week"][weekNumber(due) - weekNumber(today)] ?? "Later";
+}
+
+type DueDate = { due_at: string; all_day: boolean };
+/** The date to list a deadline under. If two sources disagree and the first
+ * date has passed, that is the other one. */
+export function upcoming(m: Merged, now: Date): DueDate {
+  const own = { due_at: m.deadline.due_at!, all_day: m.deadline.all_day };
+  return m.other_date && isPast({ ...m, other_date: null }, now) ? m.other_date : own;
+}
+
+/** The time in the list. Only the start, for something written in person. */
+export const clock = ({ due_at, all_day }: DueDate) => (all_day ? "Any time" : time(due_at));
+
+/** Everything known about a deadline, as names and lines. */
+export function facts(m: Merged, own: boolean, now: Date): [string, string[]][] {
+  const { due_at, all_day, closes_at, source, weight, date_text, sitting } = m.deadline;
+  const from = own ? "You" : sourceName(source);
+  const all: [string, string[]][] = [];
   if (due_at && m.other_date) {
-    const other = m.other_date;
-    const [a, b] = [when(due_at, all_day), when(other.due_at, other.all_day)];
-    lines.push(
-      sourceName(source) === sourceName(other.source)
-        ? `${sourceName(source)} shows two dates: ${sentence(`${a} and ${b}`)} Check with your instructor.`
-        : `${sourceName(source)} says ${sentence(a)} ${sourceName(other.source)} says ${sentence(b)}`,
-    );
+    const { source: other, due_at: at, all_day: any } = m.other_date;
+    all.push([`${from} says`, [when(due_at, all_day)]], [`${sourceName(other)} says`, [when(at, any)]]);
+  } else if (due_at) {
+    const ends = !all_day && sitting?.ends_at;
+    const hours = ends ? `${time(due_at)} to ${time(ends)}` : clock({ due_at, all_day });
+    all.push(["When", [`${near(due_at, now, "long")}, ${shortDate(due_at)}`, hours]]);
   }
-  if (closes_at && !due_at) lines.push(sentence(`No due date. Closes ${when(closes_at, false)}`));
-  if (date_text) lines.push(`The outline says “${date_text}”`);
-  if (weight) lines.push(`Worth ${weight}`);
-  return lines;
-}
-
-/** "6:00 p.m. to 7:10 p.m.", for something written in person. */
-export function hours({ due_at, all_day, sitting }: Merged["deadline"]): string {
-  if (!due_at) return "";
-  if (all_day) return "Any time";
-  return sitting?.ends_at ? `${time(due_at)} to ${time(sitting.ends_at)}` : time(due_at);
-}
-
-/** The room and seat, and how to find it. */
-export function seat({ sitting }: Merged["deadline"]): string[] {
-  if (!sitting) return [];
-  const { room, seat, sequence, directions } = sitting;
-  const facts = [room && `Room ${room}`, seat && `Seat ${seat}`, sequence && `Sequence ${sequence}`].filter((s) => !!s);
-  const waiting = !seat && !directions.length;
-  return [
-    ...(facts.length ? [facts.join(", ")] : []),
-    ...directions.map((d, i) => `${i + 1}. ${d}`),
-    ...(waiting ? [`${room ? "Your seat isn't" : "Your room and seat aren't"} posted yet. Seats usually appear 3 business days before.`] : []),
-  ];
+  if (closes_at && !due_at) all.push(["Closes", [when(closes_at, false)]]);
+  if (sitting) {
+    const { room, seat, sequence, directions } = sitting;
+    if (room || !directions.length) all.push(["Room", [room ?? "Not posted yet"]]);
+    if (seat || !directions.length) {
+      all.push(["Seat", [seat ?? "Not posted yet. Seats usually appear 3 business days before."]]);
+    }
+    if (sequence) all.push(["Sequence", [sequence]]);
+    if (directions.length) all.push(["Finding it", directions.map((d, i) => `${i + 1}. ${d}`)]);
+  }
+  if (weight) all.push(["Worth", [weight]]);
+  if (date_text) all.push(["In the outline", [`“${date_text}”`]]);
+  if (due_at && !m.other_date) all.push(["Date from", [from]]);
+  return all;
 }
 
 /** Why nothing could be checked. */

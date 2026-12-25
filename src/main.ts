@@ -1,8 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
-  boxes, choiceNote, count, courseProblem, courseSummary, day, failure, generalNote, hours, isPast, notes, outlineChoice, seat,
-  suggestion, when,
+  boxes, choiceNote, clock, count, courseProblem, courseSummary, day, facts, failure, generalNote, isPast, near, outlineChoice,
+  shortDate, span, suggestion, upcoming, when,
   type About, type Choice, type CourseReport, type Failure, type Hidden, type Merged, type Semesters, type Shown,
   type Suggestion, type Term, type Trouble, type Unclear,
 } from "./words";
@@ -62,8 +62,21 @@ function button(words: string, action: () => unknown) {
   b.onclick = action;
   return b;
 }
+/** The one button on a page that moves things along. */
+function mainButton(words: string, action: () => unknown) {
+  const b = button(words, action);
+  b.className = "main";
+  return b;
+}
+function linkButton(words: string, action: () => unknown) {
+  const b = button(words, action);
+  b.className = "link";
+  return b;
+}
 const show = (...children: Child[]) => {
   toast.hidden = true;
+  app.className = "";
+  app.ariaLive = "polite";
   app.replaceChildren(...children.filter((c) => c !== null && c !== false));
 };
 
@@ -74,7 +87,7 @@ function welcomeScreen(message?: string) {
     el("h1", "", saved.semester ? `No deadlines saved for ${saved.semester.name} yet` : "No terms recorded yet"),
     message ? text(message, "alert") : null,
     text("Press the button to collect all your deadlines, test dates, rooms and seats in one place."),
-    button("Get my deadlines", () =>
+    mainButton("Get my deadlines", () =>
       run(async () => {
         if (saved.crowdmark === null) {
           await invoke("include_crowdmark", { include: true });
@@ -144,7 +157,7 @@ function waitingScreen(site: Site) {
   stepScreen(
     site,
     text(`${todo} This page moves on by itself.`),
-    button("Show the sign-in window", () => invoke("show_sign_in").catch(() => {})),
+    mainButton("Show the sign-in window", () => invoke("show_sign_in").catch(() => {})),
     button(skip, () => invoke("cancel_sign_in")),
     hint,
   );
@@ -224,13 +237,14 @@ function confirmScreen(found: Semesters) {
     text(`Are these your ${term.name} courses?`),
     ...listProblems(found),
     el("ul", "", ...ticked.map((c) => el("li", "", courseName(c)))),
-    button("Yes, get my deadlines", () => run(() => chooseSemester(term.code, {}, true))),
+    mainButton("Yes, get my deadlines", () => run(() => chooseSemester(term.code, {}, true))),
     button("No, change them", () => semesterScreen(found, true)),
   );
 }
 
 async function chooseSemester(term: string, courses: Record<string, boolean>, signedIn: boolean) {
   last = null;
+  chosen = null;
   saved = await invoke<Saved>("choose_semester", { term, courses });
   await openSemester(signedIn);
 }
@@ -305,7 +319,7 @@ function semesterScreen(found: Semesters, signedIn: boolean) {
     ...listProblems(found),
     courses,
     found.other.length > 0 && el("fieldset", "", el("legend", "", "Other courses and pages"), ...found.other.map(line)),
-    button("Get my deadlines", () =>
+    mainButton("Get my deadlines", () =>
       run(async () => {
         const term = pick.value;
         const shown = [...found.semesters.find((s) => s.term.code === term)!.courses, ...found.other];
@@ -408,14 +422,24 @@ type Editing = {
   time: string;
 };
 let editing: Editing | null = null;
+/** The key of the item whose details are open, or null for what's due next. */
+let chosen: string | null = null;
+/** Where it was in the list, to open its neighbour if it goes away. */
+let chosenAt = 0;
 const keyOf = (course: string, about: About, id: number | null = null) => JSON.stringify([course, about, id]);
+const shownKey = (m: Shown) => keyOf(m.deadline.course, m.about, m.own);
 
 /** Changes the student's own dates, then says what happened, with a way back. */
 async function change(command: string, args: object, said: string, undo?: () => unknown) {
   try {
+    const before = new Set(saved.deadlines.map((d) => d.own));
     saved = await invoke<Saved>(command, args as Record<string, unknown>);
     editing = null;
+    // A date that was just added is shown where it is now.
+    const added = saved.deadlines.find((d) => d.own !== null && !before.has(d.own));
+    if (added) chosen = shownKey(added);
     redraw();
+    focusChosen();
     say(said, undo);
   } catch (error) {
     const f = error as Failure;
@@ -429,6 +453,7 @@ async function change(command: string, args: object, said: string, undo?: () => 
 
 /** Draws the list again without moving the page. */
 function redraw() {
+  if (!app.classList.contains("board")) return listScreen();
   const open = new Set([...app.querySelectorAll("details[open] > summary")].map((s) => s.textContent));
   const at = window.scrollY;
   listScreen();
@@ -477,7 +502,7 @@ function dateForm(e: Editing) {
   const date = box("day", "date");
   // Where the date box is only a text box.
   date.placeholder = "2026-10-05";
-  const save = el("button", "", "Save");
+  const save = el("button", "main", "Save");
   const form = el(
     "form", "date-form",
     "Line" in e.about && el("label", "wide", "Name ", box("title", "text")),
@@ -542,30 +567,104 @@ function replacedDate({ replaced, deadline }: Shown) {
   );
 }
 
-function row(m: Shown) {
+/** One line of the list, and what opens beside it. */
+type Entry = {
+  key: string;
+  group: string;
+  day: [string, string];
+  title: string;
+  about: string;
+  time: string;
+  detail: () => Child[];
+};
+
+function entry(m: Shown, now: Date): Entry {
   const d = m.deadline;
-  const extra = [changeNote(m), ...notes(m)].filter((n) => n !== null);
-  return el(
-    "li", "",
-    el("span", "quiet", d.course),
-    el("span", "", d.title),
-    el("span", "", hours(d)),
-    ...seat(d).map((line) => el("span", "note", line)),
-    ...extra.map((n) => el("span", "note quiet", n)),
-    m.replaced && replacedDate(m),
-    m.own !== null && ownDate(m),
-    !d.due_at && datePicker(d.course, m.about, d.title, m.suggested, "Hide"),
-  );
+  const due = d.due_at ? upcoming(m, now) : null;
+  const changed = changeNote(m);
+  return {
+    key: shownKey(m),
+    group: due ? span(due.due_at, now) : "Needs a date from you",
+    day: due ? [near(due.due_at, now), shortDate(due.due_at)] : ["No date", ""],
+    title: d.title,
+    about: [d.course, d.sitting && "test", d.due_at && m.other_date && "two dates", changed?.toLowerCase()]
+      .filter((s) => !!s).join(", "),
+    time: due ? clock(due) : "",
+    detail: () => [
+      el("h2", "", d.title),
+      el("p", "where", d.course),
+      el(
+        "dl", "",
+        ...facts(m, m.own !== null, now).flatMap(([name, lines]) => [
+          el("dt", "", name),
+          el("dd", "", ...lines.map((line) => el("div", "", line))),
+        ]),
+      ),
+      d.due_at && m.other_date && text("These dates don't match. Check with your instructor.", "alert"),
+      changed && text(`${changed}.`),
+      m.replaced && replacedDate(m),
+      m.own !== null && ownDate(m),
+      !d.due_at && text("No exact date was given."),
+      !d.due_at && datePicker(d.course, m.about, d.title, m.suggested, "Hide"),
+    ],
+  };
 }
 
-function unclearRow(u: Unclear) {
+function unclearEntry(u: Unclear): Entry {
   const about = { Line: u.line };
-  return el(
-    "li", "",
-    el("span", "quiet", u.course),
-    el("span", "", `“${u.line}”`),
-    datePicker(u.course, about, u.title ?? "", u.suggested, "Not a deadline"),
-  );
+  return {
+    key: keyOf(u.course, about),
+    group: "Also in your outlines",
+    day: ["Not sure", ""],
+    title: u.title ?? `“${u.line}”`,
+    about: u.course,
+    time: "",
+    detail: () => [
+      el("h2", "", u.title ?? "Is this a deadline?"),
+      el("p", "where", u.course),
+      text(`The outline says “${u.line}”`),
+      text("The app couldn't tell exactly what is due or when."),
+      datePicker(u.course, about, u.title ?? "", u.suggested, "Not a deadline"),
+    ],
+  };
+}
+
+const narrow = matchMedia("(max-width: 760px)");
+narrow.onchange = () => app.classList.contains("board") && redraw();
+
+const chosenRow = () => app.querySelector<HTMLElement>('.item[aria-pressed="true"]');
+const focusChosen = () => chosenRow()?.focus({ preventScroll: true });
+
+/** Opens an item, and keeps its line where it was on the screen. */
+function choose(key: string, line?: HTMLElement) {
+  const before = line?.getBoundingClientRect().top;
+  chosen = key;
+  redraw();
+  focusChosen();
+  const after = chosenRow()?.getBoundingClientRect().top;
+  if (before !== undefined && after !== undefined) window.scrollBy(0, after - before);
+}
+
+/** The list by week. In a narrow window the details open inside it. */
+function groups(entries: Entry[], open: Entry | undefined) {
+  const names = [...new Set(entries.map((e) => e.group))];
+  return names.flatMap((name) => [
+    el("h2", "", name),
+    el(
+      "ul", "items",
+      ...entries.filter((e) => e.group === name).map((e) => {
+        const line = el(
+          "button", "item",
+          el("span", "day", e.day[0], el("small", "", e.day[1])),
+          el("span", "what", el("strong", "", e.title), el("small", "", e.about)),
+          el("span", "time", e.time),
+        );
+        line.ariaPressed = String(e === open);
+        line.onclick = () => choose(e.key, line);
+        return el("li", "", line, e === open && narrow.matches && el("div", "detail", ...e.detail()));
+      }),
+    ),
+  ]);
 }
 
 function listScreen(message?: string) {
@@ -573,18 +672,19 @@ function listScreen(message?: string) {
   const dated = saved.deadlines
     .filter((m) => m.deadline.due_at)
     .sort((a, b) => a.deadline.due_at!.localeCompare(b.deadline.due_at!));
-  const coming = dated.filter((m) => !isPast(m, now));
+  const coming = dated
+    .filter((m) => !isPast(m, now))
+    .sort((a, b) => upcoming(a, now).due_at.localeCompare(upcoming(b, now).due_at));
   const past = dated.filter((m) => isPast(m, now)).reverse();
   // Something that closed long ago without a due date needs no attention.
   const undated = saved.deadlines.filter(
     ({ deadline: d }) => !d.due_at && !(d.closes_at && new Date(d.closes_at) < now),
   );
 
-  const days = new Map<string, Shown[]>();
-  for (const m of coming) {
-    const key = day(m.deadline.due_at!);
-    days.set(key, [...(days.get(key) ?? []), m]);
-  }
+  const entries = [...coming, ...undated].map((m) => entry(m, now)).concat(saved.unclear.map(unclearEntry));
+  const at = chosen === null ? 0 : entries.findIndex((e) => e.key === chosen);
+  const open: Entry | undefined = entries[at < 0 ? Math.min(chosenAt, entries.length - 1) : at];
+  chosenAt = Math.max(0, entries.indexOf(open));
 
   const all = last ? [...last.courses.flatMap((c) => c.problems), ...last.problems] : [];
   const signedOut = (part: Trouble["part"]) =>
@@ -601,7 +701,6 @@ function listScreen(message?: string) {
       `Not read yet: ${saved.unread.join(", ")}. Press “Check for changes”.`,
   ].filter((m) => !!m) as string[];
   const todo = undated.length + saved.unclear.length;
-  const needed = el("h2", "", "Needs a date from you");
   const retry = (site: Site) => () =>
     run(async () => {
       steps = [site];
@@ -611,50 +710,50 @@ function listScreen(message?: string) {
 
   const placed = coming.filter((m) => m.deadline.sitting?.room || m.deadline.sitting?.directions.length).length;
 
-  show(
-    last?.first
-      ? text(
-        `All done. ${placed ? `Rooms are posted for ${count(placed, "test")}. ` : ""}Open the app any time to see what's new.`,
-      )
-      : null,
-    el("h1", "", coming.length ? count(coming.length, "deadline") + " coming up" : "No deadlines coming up"),
-    saved.semester &&
-      el("p", "", `${saved.semester.name} `, button("Change semester or courses", () => run(changeSemester))),
-    text(
-      checking
-        ? "Checking for changes..."
-        : saved.last_checked ? `Last checked ${when(saved.last_checked, false)}` : "LEARN hasn't been checked yet.",
-      "quiet",
-    ),
-    ...messages.map((m) => text(m, "alert")),
-    last?.newer
-      ? text(`Your ${last.newer.name} courses are listed now. Press “Change semester or courses” to switch.`)
-      : null,
-    saved.semester || saved.last_checked
-      ? button(saved.semester ? "Check for changes" : "Choose your semester", () => run(connect))
-      : button("Get my deadlines", () => welcomeScreen()),
+  const signIns = [
     all.some((t) => t.part === "Outline" && ["SignedOut", "Refused"].includes(t.problem)) && button("Sign in to the outline site", retry("outline")),
     signedOut("Crowdmark") && button("Sign in to Crowdmark", retry("crowdmark")),
     signedOut("Odyssey") && button("Sign in to Odyssey", retry("odyssey")),
+  ].filter((b) => b !== false);
+  const start = saved.semester
+    ? mainButton("Check for changes", () => run(connect))
+    : saved.last_checked
+      ? mainButton("Choose your semester", () => run(connect))
+      : mainButton("Get my deadlines", () => welcomeScreen());
+  start.disabled = checking;
+  const status = el(
+    "span", "status",
+    checking
+      ? "Checking for changes..."
+      : saved.last_checked ? `Last checked ${when(saved.last_checked, false)}` : "LEARN hasn't been checked yet",
+  );
+  status.role = "status";
+
+  const list = el(
+    "section", "all",
+    last?.first
+      ? text(
+        `All done. ${placed ? `Rooms are posted for ${count(placed, "test")}. ` : ""}Open the app any time to see what's new.`,
+        "good",
+      )
+      : null,
+    (messages.length > 0 || signIns.length > 0) && el("div", "warn", ...messages.map((m) => text(m)), ...signIns),
+    last?.newer
+      ? text(`Your ${last.newer.name} courses are listed now. Press “Change semester or courses” to switch.`, "good")
+      : null,
     last !== null && last.courses.length === 0 &&
       text("No courses are ticked for this semester. Press “Change semester or courses” to pick some."),
     todo > 0 &&
       el(
-        "p", "",
+        "p", "todo",
         `${count(todo, "thing needs", "things need")} a date from you. `,
-        button("Add dates", () => needed.scrollIntoView({ behavior: "smooth" })),
+        linkButton("Add dates", () => {
+          choose(entries[coming.length].key);
+          chosenRow()?.scrollIntoView({ block: "center" });
+        }),
       ),
-    ...[...days].flatMap(([name, items]) => [
-      el("h2", "", name),
-      el("ul", "list", ...items.map(row)),
-    ]),
-    todo > 0 && needed,
-    undated.length > 0 && text("No exact date was given for these. Suggested dates come from the outline."),
-    undated.length > 0 && el("ul", "list", ...undated.map(row)),
-    saved.unclear.length > 0 && el("h2", "", "Also in your outlines"),
-    saved.unclear.length > 0 &&
-      text("These lines may be deadlines, but the app couldn't tell exactly what is due or when."),
-    saved.unclear.length > 0 && el("ul", "list", ...saved.unclear.map(unclearRow)),
+    coming.length === 0 && el("h2", "", "No deadlines coming up"),
+    ...groups(entries, open),
     last !== null && last.courses.length > 0 &&
       el(
         "details", "",
@@ -697,6 +796,20 @@ function listScreen(message?: string) {
     settings(),
     import.meta.env.DEV && debug(),
   );
+  const pane = open && !narrow.matches && el("section", "detail", ...open.detail());
+  if (pane) pane.ariaLive = "polite";
+  show(
+    el(
+      "header", "bar",
+      el("h1", "", saved.semester?.name ?? "Your deadlines"),
+      saved.semester && linkButton("Change semester or courses", () => run(changeSemester)),
+      status,
+      start,
+    ),
+    el("div", pane ? "panes" : "panes single", list, pane || null),
+  );
+  app.className = "board";
+  app.ariaLive = "off";
 }
 
 /** Only while developing. */

@@ -2,7 +2,7 @@
    own file for the layout. */
 @font-face {
   font-family: Figtree;
-  src: url("font/figtree-latin-wght-normal.woff2") format("woff2");
+  src: url("../src/font/figtree-latin-wght-normal.woff2") format("woff2");
   font-weight: 300 900;
 }
 :root {
