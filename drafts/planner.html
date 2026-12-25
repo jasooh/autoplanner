@@ -35,9 +35,8 @@
   <calendar-date locale="en-CA" first-day-of-week="1"><calendar-month></calendar-month></calendar-date></div>
 <div class="picker timer" popover aria-label="Pick a time"></div>
 <div class="picker checking" popover role="dialog" aria-label="Checking for changes"></div>
-<div class="picker adder" popover="manual" role="dialog" aria-label="Add an entry"></div>
+<div class="picker help" popover="manual" role="dialog" aria-label="How adding works"></div>
 <div class="toast" role="status" hidden></div>
-<div class="tries" role="group"></div>
 <script type="module">
   import "cally";
   import { busy, date, days, items, lessons, lessonsOn, plus, sorted as byDay, TERM, TODAY, weekday } from "./demo.js";
@@ -83,7 +82,8 @@
         ${picker(i, "Another date")}</div>`;
   // Each fact in the details can be changed on its own. `editing` is the one
   // that is open now.
-  let editing, adding, binOpen = false, adds = +(query.get("add") ?? 2);
+  const line = { fixed: {}, asked: [] };
+  let editing, adding, binOpen = false;
   const timed = (i) => i.time !== "Any time";
   const pen = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 13.5l.7-3L11 2.7l2.3 2.3-7.8 7.8z"/></svg>';
   const clean = (text = "") => text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt()};`);
@@ -152,7 +152,7 @@
   const free = (day) => day >= soonest && day <= TERM.last;
   const monthName = (name) => new Date(name + "-01T12:00").toLocaleDateString("en-CA", { month: "long", year: "numeric" });
   const block = (i) => `class="ev ${i.test ? "test" : ""}${colour(i)}`, inBlock = (i) => `<b>${i.course}</b><span>${clean(i.title)}</span>`;
-  const plusHere = (day) => free(day) && adds < 3 ? `<button class="plus" data-add="${day}" tabindex="-1" aria-label="Add to ${weekday(day)}, ${date(day)}">+</button>` : "";
+  const plusHere = (day) => free(day) ? `<button class="plus" data-add="${day}" tabindex="-1" aria-label="Add to ${weekday(day)}, ${date(day)}">+</button>` : "";
   const calendarMonth = (all) => `${head(monthName(month), month <= TERM.first.slice(0, 7), month >= TERM.last.slice(0, 7))}
     ${monthOf(month, (day) => ["", all.filter((i) => i.day === day).map((i) => `<button data-id="${i.id}" ${block(i)}" aria-pressed="${i.id === chosen}"
       aria-label="${clean(i.title)}, ${i.course}${i.test ? ", test" : ""}, ${weekday(i.day)} ${date(i.day)}">${inBlock(i)}</button>`).join(""), plusHere(day)])}`;
@@ -340,10 +340,12 @@
 
   function filter() {
     const box = $(".filter");
-    box.hidden = tab === "attention";
+    const typing = tab === "list" && line.open;
+    box.hidden = tab === "attention" || typing;
     box.innerHTML = `<button data-class="" aria-pressed="${!only}">All classes</button>${
-      courses.map((c, n) => `<button data-class="${c}" class="c${n}" aria-pressed="${c === only}">${c}</button>`).join("")}${adds < 3 ? '<button class="add" data-add="">+ Add</button>' : ""}`;
-    $(".line").hidden = tab === "attention" || adds < 3;
+      courses.map((c, n) => `<button data-class="${c}" class="c${n}" aria-pressed="${c === only}">${c}</button>`).join("")}<button class="add" data-add="">+ Add</button>`;
+    $(".line").hidden = !typing;
+    if (!typing) hush();
   }
 
   function draw() {
@@ -361,17 +363,15 @@
     const badge = $("#tab-attention b");
     if (badge.textContent && +badge.textContent !== count) move("#tab-attention b", { transform: "scale(1.35)" }, 260);
     badge.textContent = count;
-    $("main > .detail").innerHTML = adding && adds === 1 ? addForm() : !now ? "" : now.kind ? fullLesson(now) : full(now);
+    $("main > .detail").innerHTML = adding && tab === "calendar" ? addForm() : !now ? "" : now.kind ? fullLesson(now) : full(now);
     for (const t of tabs) {
       const on = t.id === `tab-${tab}`;
       t.setAttribute("aria-selected", on); t.tabIndex = on ? 0 : -1;
       $(`#${t.getAttribute("aria-controls")}`).hidden = !on;
     }
-    $("main > .detail").hidden = tab === "attention" || (tab === "list" && narrow.matches && !(adding && adds === 1));
+    $("main > .detail").hidden = tab === "attention" || (tab === "list" && narrow.matches);
     $("main > .detail").classList.toggle("first", !!adding); ghost();
     $("main").className = tab;
-    $(".tries").hidden = tab === "attention"; $(".tries").ariaLabel = "Draft version";
-    $(".tries").innerHTML = `Adding ${[1, 2, 3].map((k) => `<button data-try="${k}" aria-pressed="${k === adds}">${k}</button>`).join("")}`;
     underline();
   }
   const grid = "#calendar > :is(.week, table)";
@@ -421,10 +421,6 @@
       turn(".sheet table:not(.leaving)", () => { sheet = `${y}-${String(m + step).padStart(2, "0")}`; draw(); }, step < 0);
       const same = $(`[data-sheet="${step}"]`); (same.disabled ? $(`[data-sheet="${-step}"]`) : same).focus({ preventScroll: true });
     }
-  };
-  $(".tries").onclick = ({ target }) => {
-    if (!target.dataset.try) return;
-    stop(); adds = +target.dataset.try; draw(); $(`[data-try="${adds}"]`).focus({ preventScroll: true });
   };
   const title = (day) => {
     $(".picker h2").textContent = new Date(day + "T12:00").toLocaleDateString("en-CA", { month: "long", year: "numeric" });
@@ -611,8 +607,7 @@
     move(`#${tab} [data-id="${id}"]`, tab === "list" ? { backgroundColor: "#cdbdf5" } : { transform: "scale(.92)" }, tab === "list" ? 700 : 190);
   }
 
-  // Adding: 1 in the details, 2 in a pop-up beside what she clicked, 3 typed
-  // as one line. `adding` holds what she has filled in so far.
+  // Adding from the calendar: a form where the details are. `adding` holds what she has filled in so far.
   const addForm = () => {
     const a = adding, common = a.course && !a.test && usual(a.course);
     return `<form class="edit new">
@@ -626,34 +621,22 @@
       <p class="wrong wide" role="alert"></p>
       <div class="acts wide"><button class="check">Add</button><button type="button" class="plain" data-stop>Cancel</button></div></form>`;
   };
-  const adder = () => adds === 1 ? $("main > .detail") : $(".adder");
+  const adder = () => $("main > .detail");
   let from;
   function start(link, seed = {}) {
     stop(); editing = undefined;
-    adding = { title: "", course: only, ...seed }; from = link.dataset.add; const spot = (link.closest?.("[data-day]") ?? link).getBoundingClientRect();
+    adding = { title: "", course: only, ...seed }; from = link.dataset.add;
     draw();
-    if (adds === 2) { $(".adder").innerHTML = addForm(); adding.spot = spot; alongside(); }
-    else { details(); if (narrow.matches) adder().scrollIntoView({ block: "nearest" }); }
+    details(); if (narrow.matches) adder().scrollIntoView({ block: "nearest" });
     adder().querySelector("[name=title]").focus({ preventScroll: true });
-  }
-  // On the calendar the pop-up stands next to the day, so the day stays in view.
-  function alongside() {
-    const box = $(".adder"), at = adding.spot, edge = $(".top").offsetHeight + 8;
-    beside(box, at);
-    if (tab !== "calendar" || narrow.matches || !from) return;
-    const right = at.right + 10, w = box.offsetWidth;
-    box.style.left = `${right + w + 8 <= innerWidth ? right : Math.max(8, at.left - w - 10)}px`;
-    box.style.top = `${Math.max(edge, Math.min(at.top, innerHeight - box.offsetHeight - 8))}px`;
   }
   function stop() {
     if (!adding) return;
     adding = undefined;
-    if ($(".adder").matches(":popover-open")) $(".adder").hidePopover();
     draw();
   }
   function refill(focus) {
     adder().innerHTML = addForm(); ghost();
-    if (adds === 2) alongside();
     adder().querySelector(focus)?.focus({ preventScroll: true });
   }
   // On the calendar, the new entry shows on its day while she fills it in.
@@ -672,7 +655,6 @@
     items.push({ id, day: a.day, time: spoken(a.from, a.to), course: a.course, title: a.title.trim(), from: "you", added: true,
       ...(a.test ? { test: true, room: a.room?.trim() || undefined, seat: a.seat?.trim() || undefined } : {}) });
     adding = undefined;
-    if ($(".adder").matches(":popover-open")) $(".adder").hidePopover();
     if (only && only !== a.course) only = "";
     chosen = id; reveal(a); land(id);
   }
@@ -703,23 +685,20 @@
       if (day) return choose(day, adding.day, (d) => { adding.day = d; refill("[data-pick]"); });
       return;
     }
-    if (link) return adds < 3 && start(link, { day: link.dataset.add || undefined });
+    if (link) return tab === "list" ? openLine() : start(link, { day: link.dataset.add || undefined });
     // The empty part of a day adds to that day. An hour starts a test there.
     const cell = target.closest("#calendar .free[data-day]");
     if (cell && !target.closest("[data-id], .ghost")) {
       const day = cell.dataset.day;
-      if (adds === 3) return typeOn(day);
       const m = cell.dataset.open && Math.floor((e.clientY - cell.getBoundingClientRect().top) / parseFloat(getComputedStyle(cell).getPropertyValue("--hour"))) * 60 + cell.dataset.open * 60;
-      return start({ dataset: { add: day }, getBoundingClientRect: () => { const r = cell.getBoundingClientRect(); return m ? { left: r.left, right: r.right, top: e.clientY - 40, bottom: e.clientY } : r; } }, { day, ...(m ? { test: true, from: field(m), to: field(m + 60) } : {}) });
+      return start({ dataset: { add: day } }, { day, ...(m ? { test: true, from: field(m), to: field(m + 60) } : {}) });
     }
-    if (adding && adds === 2 && !target.closest(".adder, .picker")) stop();
   });
-  addEventListener("keydown", (e) => { if (e.key === "Escape" && adding && !$(".picker:not(.adder):popover-open")) { stop(); $(`[data-add="${from}"]`)?.focus({ preventScroll: true }); } });
+  addEventListener("keydown", (e) => { if (e.key === "Escape" && adding && !$(".picker:popover-open")) { stop(); $(`[data-add="${from}"]`)?.focus({ preventScroll: true }); } });
 
-  // 3: "stat 230 quiz 4 fri 5pm". Plain matching: what it understood shows
-  // beside the line, and each part can be corrected with a click.
+  // Adding from the list: "stat 230 quiz 4 fri 5pm". Plain matching: what it
+  // understood shows in the field as she types, and each part can be corrected with a click.
   const names = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"], months = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
-  const line = { fixed: {} };
   function understand(text) {
     const got = {}, year = TODAY.slice(0, 4);
     const take = (re, use) => { const m = re.exec(text); if (m && use(m) !== false) text = text.replace(m[0], " "); };
@@ -739,15 +718,89 @@
     return got;
   }
   const typed = () => ({ course: only, ...understand($(".line input").value), ...line.fixed });
-  function parts() {
-    const a = typed(), late = a.day && !free(a.day);
-    $(".line .parts").innerHTML = `<button type="button" data-part="course" class="${a.course ? `on${colour(a)}` : ""}">${a.course || "Class"}</button>
-      <button type="button" data-part="day" class="${a.day ? late ? "off" : "on" : ""}">${a.day ? `${weekday(a.day, "short")}, ${date(a.day)}` : "Date"}</button>
-      <button type="button" data-part="from" class="${a.from ? "on" : ""}">${a.from ? spoken(a.from) : "Time"}</button>`;
+  // Only what it understood, or what she still has to give.
+  const tags = (a, asked = []) => [
+    ["course", a.course, a.course, "Class"],
+    ["day", a.day, a.day && `${weekday(a.day, "short")}, ${date(a.day)}`, "Date"],
+    ["from", a.from, a.from && spoken(a.from), "Time"],
+  ].filter(([part, has]) => has || asked.includes(part)).map(([part, has, text, none]) =>
+    `<button type="button" data-part="${part}" class="${!has ? "" : part === "day" && !free(a.day) ? "off" : `on${part === "course" ? colour(a) : ""}`}">${text || none}</button>`).join("");
+  const parts = () => { $(".line .parts").innerHTML = $(".line input").value.trim() ? tags(typed(), line.asked) : ""; };
+  const boxed = (inside) => `<div class="field">${inside}</div>`;
+  $(".line").innerHTML = `${boxed(`<input aria-label="Add an entry" placeholder="STAT 230 quiz 4 Fri 5pm" autocomplete="off"><div class="parts"></div><button type="button" class="how" aria-label="How adding works">?</button>`)}<button class="check">Add</button><button type="button" class="plain">Cancel</button>`;
+  function openLine() {
+    line.open = true; draw(); $(".line input").focus({ preventScroll: true });
+    if (!line.seen) { line.seen = true; example(); }
   }
-  $(".line").innerHTML = `<input aria-label="Add an entry" placeholder="STAT 230 quiz 4 Fri 5pm" autocomplete="off"><div class="parts"></div><button class="check">Add</button>`;
-  const typeOn = (day) => { line.fixed.day = day; parts(); $(".line").scrollIntoView({ block: "nearest" }); $(".line input").focus({ preventScroll: true }); };
-  $(".line input").oninput = parts;
+  function shutLine() {
+    line.open = false; line.fixed = {}; line.asked = []; $(".line input").value = ""; parts();
+    if (tab === "list") { draw(); $(".filter .add").focus({ preventScroll: true }); }
+  }
+  $(".line input").oninput = () => { hush(); parts(); };
+  $(".line .plain").onclick = shutLine;
+
+  // The example behind the question mark: a short clip of the real thing,
+  // drawn by the page so it always matches it. It plays by itself the first time.
+  const how = $(".how"), help = $(".help");
+  let playing = 0, leaving;
+  const clips = ["stat 230 quiz 4 fri 5pm", "essay plan engl 119 oct 30"];
+  function hush() {
+    clearTimeout(leaving); playing++;
+    if (help.matches(":popover-open")) help.hidePopover();
+  }
+  function example() {
+    clearTimeout(leaving);
+    if (help.matches(":popover-open")) return;
+    help.innerHTML = `<button class="clip" aria-label="Play the example again. Typing ${clips[0]} adds Quiz 4 for STAT 230 on Friday at 5 p.m."><span class="scene" aria-hidden="true"></span><i></i></button>`;
+    help.firstElementChild.onclick = play;
+    beside(help, $(".line .field").getBoundingClientRect()); play();
+  }
+  async function play() {
+    const mine = ++playing, on = () => mine === playing, nap = (ms) => new Promise((r) => setTimeout(r, ms));
+    const stage = help.querySelector(".scene"), bar = help.querySelector("i");
+    const scene = (text, done) => {
+      const a = understand(text);
+      stage.innerHTML = `<span class="field"><span class="words">${text}</span></span><span class="parts">${tags(a).replaceAll("button", "span")}</span><span class="check">Add</span>
+        <span class="landed">${done ? landed(a) : ""}</span><svg class="hand" viewBox="0 0 16 20" width="16" height="20"><path d="M1 1v15l4-3.6 2.7 6 2.6-1.1-2.7-6H13z" fill="#1e1a26" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg>`;
+    };
+    const landed = (a) => `<span>${weekday(a.day, "short")}, ${date(a.day)}</span><span class="course${colour(a)}">${a.course}</span><b>${a.title}</b><span>${a.from ? spoken(a.from) : ""}</span>`;
+    bar.getAnimations().forEach((x) => x.cancel());
+    if (still.matches) return scene(clips[0], true);
+    const total = clips.reduce((sum, t) => sum + t.length * 85 + 2650, 0);
+    bar.animate({ transform: ["scaleX(0)", "scaleX(1)"] }, { duration: total, fill: "forwards" });
+    for (const text of clips) {
+      scene("", false); await nap(450);
+      for (let k = 1; k <= text.length; k++) {
+        if (!on()) return;
+        stage.querySelector(".words").textContent = text.slice(0, k);
+        // A half-typed word isn't read yet, so tags don't flicker.
+        if (k === text.length || text[k] === " ") stage.querySelector(".parts").innerHTML = tags(understand(text.slice(0, k))).replaceAll("button", "span");
+        await nap(85);
+      }
+      await nap(300); if (!on()) return;
+      const hand = stage.querySelector(".hand"), add = stage.querySelector(".check");
+      hand.style.transform = `translate(${add.offsetLeft + add.offsetWidth / 2}px, ${add.offsetTop + add.offsetHeight / 2}px)`; await nap(600); if (!on()) return;
+      add.classList.add("down"); await nap(150); if (!on()) return;
+      add.classList.remove("down"); stage.querySelector(".landed").innerHTML = landed(understand(text));
+      stage.querySelector(".landed").animate({ backgroundColor: ["#cdbdf5", "#fff"], opacity: [0, 1, 1] }, { duration: 700 });
+      await nap(1150); if (!on()) return;
+    }
+  }
+  how.onpointerenter = (e) => { if (e.pointerType === "mouse") example(); };
+  how.onfocus = () => { if (how.matches(":focus-visible")) example(); };
+  how.onclick = example; how.onblur = hush;
+  const drift = (e) => { if (e.pointerType === "mouse") leaving = setTimeout(hush, 250); };
+  how.onpointerleave = help.onpointerleave = drift;
+  help.onpointerenter = () => clearTimeout(leaving);
+  document.addEventListener("pointerdown", ({ target }) => {
+    if (!target.closest(".help, .how, .line input")) hush();
+    // Clicking elsewhere puts an empty line away.
+    if (line.open && tab === "list" && !$(".line input").value.trim() && !target.closest(".line, .picker, a, .top, .tabs")) setTimeout(() => { if (line.open) { line.open = false; draw(); } }, 200);
+  });
+  addEventListener("keydown", (e) => {
+    if (e.key !== "Escape" || !line.open || tab !== "list" || $(".picker:not(.help):popover-open")) return;
+    if (help.matches(":popover-open")) hush(); else if (document.activeElement.closest(".line")) shutLine();
+  });
   const pickClass = (link) => {
     const box = $(".timer");
     box.innerHTML = `<div class="quick">${courses.map((c, n) => `<button class="c${n}" data-c="${c}">${c}</button>`).join("")}</div>`;
@@ -755,7 +808,9 @@
     beside(box, link.getBoundingClientRect()); box.querySelector("button").focus();
   };
   const fix = (part) => {
-    const link = $(`[data-part=${part}]`), a = typed(), back = () => { parts(); $(".line input").focus(); };
+    if (!line.asked.includes(part)) line.asked.push(part);
+    parts();
+    const link = $(`.line [data-part=${part}]`), a = typed(), back = () => { parts(); $(".line input").focus(); };
     if (part === "course") return pickClass(link);
     if (part === "day") return choose(link, a.day && free(a.day) ? a.day : undefined, (day) => { line.fixed.day = day; back(); });
     clockFor(link, { course: a.course, time: a.from ? spoken(a.from) : "Any time" }, (time) => { line.fixed.from = field(minutes({ time })) ; back(); });
@@ -767,7 +822,7 @@
     if (!a.title) return $(".line input").focus();
     if (!a.course) return fix("course");
     if (!a.day || !free(a.day)) return fix("day");
-    line.fixed = {}; $(".line input").value = ""; finish(a); parts();
+    shutLine(); finish(a);
   };
   parts();
 
