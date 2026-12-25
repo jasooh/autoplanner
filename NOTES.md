@@ -2,32 +2,49 @@
 
 ## Status
 
-Work is on the branch `claude/deadline-poc`. The app signs in to LEARN, outline.uwaterloo.ca, Crowdmark and Odyssey (exam times and seats), asks which semester and courses to check, then collects, saves and shows the deadlines. The design is in [docs/learn-flow.md](docs/learn-flow.md). The look is "List and details" in pastel purple, chosen from the three drafts in `drafts/`: a list by week, and everything about one deadline beside it (or under it in a narrow window). It is light only for now.
+Work is on the branch `claude/deadline-poc`. The app signs in to LEARN, outline.uwaterloo.ca, Crowdmark and Odyssey, asks once whether the semester and classes are right, then collects, saves and shows the deadlines. It has the Planner design from `drafts/`, described in [DESIGN.md](DESIGN.md) and [PRODUCT.md](PRODUCT.md). How sign-in works is in [docs/learn-flow.md](docs/learn-flow.md).
 
 **Passed**
 
-- 161 Rust tests (`cd src-tauri && cargo test`) and the TypeScript build. All data is made up and all servers are local.
-- One-off runs of the real app on Linux against fake local LEARN and Crowdmark pages: first sign-in, a link that opens a new window, Crowdmark, one course part failing, two different dates, closing the sign-in window early, relaunching with an ended session, and relaunching offline. The fake login page was refused when it tried to call the app. These runs are not part of the test suite.
-- One real outline (SE 212, Fall 2026) read correctly, compared by eye with its table: 9 dates, and 2 items without one.
-- Eleven real outlines with different layouts, read with the current code and compared by eye. One of them (GENE 119) has no dates.
-- LEARN sign-in and fetching on the owner's Mac, as reported by the owner, before semesters and outline sign-in were added.
-- The semester screen, switching semesters, and outlines fetched both ways, in the real app on Linux against fake sites.
-
-- The owner's saved Odyssey page: all nine rows read correctly, compared by eye. It is not in the repository.
-- Odyssey in the real app on Linux against a fake site: signing in, joining an undated "Final" from the outline, leaving out another semester, and a seat that is posted later.
-- Every screen in Chromium with made-up data, in light and dark, and 420 pixels wide.
+- 218 Rust tests, 3 more that need private files.
+- 80 frontend tests. Most open the built pages in Chromium, with the app's real security rules, and click through them against the real Rust code and a real SQLite file. Only the sites and the sign-in windows are made up.
+- A random test: 1,160 made-up semesters of 25 steps each, with sites changing dates or failing while extensions are asked for, approved, refused and undone. After every step it checks that her date is never lost, that every new date is announced, and that Undo restores everything. Two faults put into the code on purpose were both caught.
+- The whole app on Linux: it opens saved deadlines, takes an extension, and still has it after a restart. With no saved data, it shows the first page.
+- The Windows installer builds on Linux. It has not been installed or run.
+- Earlier, on the owner's Mac, as reported by the owner: signing in, and fetching from LEARN, Outline and Odyssey.
 
 **Untested**
 
-- Odyssey's real sign-in, and what its page looks like with no assessments.
-- The course list from both sites, and the saved course list, with a real account.
-- The outline site's sign-in and its real answers, and the semester screen on a Mac.
-- Crowdmark on the real site, and how long a session lasts.
-- The screens for a different student, skipping Crowdmark or outlines, and signing in again to only one site were not clicked through.
-- A real calendar feed. `feed.rs` works on made-up data, but the app does not use it yet, and its link has no Keychain storage.
-- A release build.
+- The new design on a Mac or on Windows, including the window buttons in the top line.
+- The new design with a real account.
+- Weekly classes read from a real outline's Class Schedule. The reader was tested on made-up tables only.
+- Winter 2027 pages from the real sites.
 
 No Waterloo or Crowdmark site was contacted.
+
+## Run the tests
+
+```bash
+npm test
+```
+
+```bash
+(cd src-tauri && cargo test)
+```
+
+The first builds the pages and runs the frontend tests. It needs Playwright's Chromium once: `npx playwright install chromium`. The second runs the Rust tests. To run more random semesters, set `AUTOPLANNER_RUNS=300`. When one fails, it prints a seed; `AUTOPLANNER_SEED=926` repeats only that one.
+
+## How dates and extensions work
+
+The rules are in `src-tauri/src/own.rs` and, for what is shown, `src/plan.ts`.
+
+- **Her date stays until she says otherwise.** If a site publishes another date later, both are shown, it is in Needs attention, and on the earlier of the two days the top of the window says it may be due.
+- **Two sites, two dates: the earlier one counts** until she picks one.
+- **Nothing is past until every date it might have is past.**
+- **An extension she only asked for changes no date.** The old deadline still counts until she marks it approved.
+- **A change is refused if the item changed since she saw it**, for example when a check finishes while she is choosing. The page refreshes and says so.
+- **Setting a date equal to the only published one means "follow the site"**, so later moves are followed.
+- **Work that a site stops listing stays.** It could be a failed page. Cost: cancelled work has to be deleted by hand.
 
 ## Test it on Windows
 
@@ -37,7 +54,7 @@ The installer can be built on Linux:
 npx tauri build --target x86_64-pc-windows-gnu --bundles nsis
 ```
 
-This needs `nsis`, `gcc-mingw-w64-x86-64` and the Rust target `x86_64-pc-windows-gnu`. The installer is not signed, so Windows SmartScreen warns about it. Steps 5 to 7 below are the same on Windows. Nothing has been run on Windows yet.
+This needs `nsis`, `gcc-mingw-w64-x86-64` and the Rust target `x86_64-pc-windows-gnu`. The installer is not signed, so Windows SmartScreen warns about it. Steps 5 to 10 below are the same on Windows. Nothing has been run on Windows yet.
 
 ## Test it on your Mac
 
@@ -61,7 +78,7 @@ This needs `nsis`, `gcc-mingw-w64-x86-64` and the Rust target `x86_64-pc-windows
    cd autoplanner && npm install
    ```
 
-3. Check that the tests pass on a Mac. Expect 165 passed and 2 ignored.
+3. Check that the tests pass on a Mac. Expect 218 passed and 3 ignored.
 
    ```bash
    (cd src-tauri && cargo test)
@@ -77,6 +94,8 @@ This needs `nsis`, `gcc-mingw-w64-x86-64` and the Rust target `x86_64-pc-windows
 6. The outline site opens next. **Pass:** it signs in with little or no typing and closes by itself. On the Crowdmark page, press **Sign in with LEARN**. **Pass:** that window closes by itself too. Odyssey is last. **Pass:** it closes by itself, and your exams show a room and seat.
 7. The last page asks if these are your courses. **Pass:** it names the term at the top of outline.uwaterloo.ca and your courses. Press **Yes, get my deadlines**, then compare the list with LEARN and Crowdmark for two courses. Look for missing items, wrong times, duplicates and odd course names.
 8. Quit with Cmd+Q and run step 4 again. The saved list should appear at once. Note whether it checks by itself or asks you to sign in.
+9. Open any deadline, press **Extension**, choose **+2 days** and **It's approved**. Quit, open the app again and press **Check for changes**. **Pass:** the new date is still there, with the old one beside it.
+10. Open **Calendar**, week view. **Pass:** your classes show at the right times and rooms. If it asks for your section, pick it.
 
 If something fails, write down the exact sentence on screen:
 
@@ -168,7 +187,7 @@ Differences from the design are listed in section 11 of docs/learn-flow.md.
 - **These dates are kept apart from the collected ones** (`own.rs`, setting `own <term>`), so a check can't change or remove them. If an official date is published later, that one is shown, with a note of what the student had.
 - **Unclear lines are saved**, so they are still there after a restart. A line with several dates stays until each is used or the line is hidden.
 - **Hiding applies only while there is no date.** If one is published, the item comes back.
-- **An item can take one date.** If one item stands for several deadlines, only one can be added for now.
+- **An item takes one date.** If one item stands for several deadlines, add the others with **+ Add**.
 
 ## Semesters
 

@@ -1,0 +1,66 @@
+---
+name: Autoplanner
+description: One student's deadlines, test dates, rooms and seats, in one window.
+colors:
+  lilac: "#cdbdf5"
+  ink: "#1e1a26"
+  plum: "#55359a"
+  quiet: "#5f5a6b"
+  line: "#e4e1ea"
+  paper: "#ffffff"
+typography:
+  title:
+    fontFamily: "Literata, Georgia, serif"
+    fontWeight: 600
+  body:
+    fontFamily: "Instrument Sans, sans-serif"
+    fontSize: "15px"
+    fontWeight: 400
+    lineHeight: 1.45
+rounded:
+  control: "5px"
+components:
+  button-primary:
+    backgroundColor: "{colors.ink}"
+    textColor: "{colors.paper}"
+    rounded: "{rounded.control}"
+  button-primary-hover:
+    backgroundColor: "{colors.plum}"
+---
+
+## Overview
+
+A planner page for a student who writes. It is quiet, easy to read and light only. PRODUCT.md holds the rules on wording and behaviour. The styles are in `src/style.css`.
+
+## Colors
+
+Lilac fills the band that says what's due today and which test is next. Lighter tints of it mark the open line and the day being pointed at. Plum is for links, focus and today's block. Ink is for text, the main button and the chosen view. Each class has one pale colour, used on its badge, its tab and its calendar entries. Colour is never the only sign: a class shows its name, and an uncertain date has a dashed edge and a "?".
+
+## Typography
+
+Names of work and page headings are in Literata, a book serif. Dates, times and controls are in Instrument Sans, with figures that line up. Both fonts are in the app. No capitals-only labels.
+
+## Layout
+
+The top line is also the title bar. Under it are the lilac band, the tabs with the next class beside them, and the page: class tabs on the left edge, the list or calendar, then the details. Below 760px the details open inside the list. The smallest window is 420 by 480.
+
+## Elevation & Depth
+
+Flat. Only things that float have a shadow: pop-ups, pickers, the tutorial card and the Undo message.
+
+## Shapes
+
+Small corners on controls. Lines separate rows; rows are not cards. Class tabs are square where they meet the window's edge.
+
+## Components
+
+- **Details:** one row per fact, label on the left, a pencil to change it in place. Extension and Delete are equal buttons.
+- **Month calendar:** one, shared by Calendar and Needs attention.
+- **Undo message:** after every change she makes.
+
+## Do's and Don'ts
+
+- Do keep things where they are while she edits.
+- Do keep motion under a quarter of a second, and off when the computer asks for less.
+- Don't add captions that explain the interface, column headers or help buttons.
+- Don't put `style=""` in HTML. The window blocks it; use `data-css`.
