@@ -322,7 +322,7 @@ function listScreen(message?: string) {
     ...(last?.courses.map(courseProblem) ?? []),
     ...(last?.problems.map(generalNote) ?? []),
   ].filter((m) => !!m) as string[];
-  const mentions = last?.courses.flatMap((c) => c.mentions.map((line) => [c.course, line])) ?? [];
+  const mentions = last?.courses.filter((c) => c.mentions.length > 0) ?? [];
   const retry = (site: "outline" | "crowdmark") => () =>
     run(async () => {
       await signIn(site);
@@ -356,9 +356,11 @@ function listScreen(message?: string) {
     undated.length > 0 && el("ul", "list", ...undated.map(row)),
     mentions.length > 0 && el("h2", "", "Also in your outlines"),
     mentions.length > 0 &&
-      text("These lines have dates, but the app couldn't tell exactly what is due. Check them yourself."),
-    mentions.length > 0 &&
-      el("ul", "", ...mentions.map(([course, line]) => el("li", "", `${course}: “${line}”`))),
+      text("These lines may be deadlines, but the app couldn't tell exactly what is due or when. Check them yourself."),
+    ...mentions.flatMap((c) => [
+      el("h3", "", c.course),
+      el("ul", "", ...c.mentions.map((line) => el("li", "", `“${line}”`))),
+    ]),
     last !== null && last.courses.length > 0 &&
       el(
         "details", "",

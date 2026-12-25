@@ -6,7 +6,7 @@ Work is on the branch `claude/deadline-poc`. The app signs in to LEARN, outline.
 
 **Passed**
 
-- 123 Rust tests (`cd src-tauri && cargo test`) and the TypeScript build. All data is made up and all servers are local.
+- 126 Rust tests (`cd src-tauri && cargo test`) and the TypeScript build. All data is made up and all servers are local.
 - One-off runs of the real app on Linux against fake local LEARN and Crowdmark pages: first sign-in, a link that opens a new window, Crowdmark, one course part failing, two different dates, closing the sign-in window early, relaunching with an ended session, and relaunching offline. The fake login page was refused when it tried to call the app. These runs are not part of the test suite.
 - One real outline (SE 212, Fall 2026) read correctly, compared by eye with its table: 9 dates, and 2 items without one.
 - Eleven real outlines with different layouts, read with the current code and compared by eye. One of them (GENE 119) has no dates.
@@ -22,6 +22,16 @@ Work is on the branch `claude/deadline-poc`. The app signs in to LEARN, outline.
 - A release build.
 
 No Waterloo or Crowdmark site was contacted.
+
+## Test it on Windows
+
+The installer can be built on Linux:
+
+```bash
+npx tauri build --target x86_64-pc-windows-gnu --bundles nsis
+```
+
+This needs `nsis`, `gcc-mingw-w64-x86-64` and the Rust target `x86_64-pc-windows-gnu`. The installer is not signed, so Windows SmartScreen warns about it. Steps 5 to 7 below are the same on Windows. Nothing has been run on Windows yet.
 
 ## Test it on your Mac
 
@@ -45,7 +55,7 @@ No Waterloo or Crowdmark site was contacted.
    cd autoplanner && npm install
    ```
 
-3. Check that the tests pass on a Mac. Expect 123 passed and 1 ignored.
+3. Check that the tests pass on a Mac. Expect 126 passed and 1 ignored.
 
    ```bash
    (cd src-tauri && cargo test)
@@ -139,7 +149,7 @@ Differences from the design are listed in section 11 of docs/learn-flow.md.
 - **Dates are looked for in the whole outline**, not only the marks table, because many instructors leave its date column empty. Also read: tables with a "due" or "deadline" column, lines such as "Assignment #1 due Sunday Sept 20", sentences such as "due by the end of September 24", and tests marked [TST] in the class schedule.
 - **Class plans are read row by row.** "Assignment 1 due" or "Midterm 1" in a row about one day gets that day. In a row about a week it gets no date, only the row's words. "Midterm review" and "Assignment 2 released" are not deadlines.
 - **A test from the class schedule is its own item**, "Test in the class schedule". The outline doesn't say which test it is. It is left out if a test is already listed on that day.
-- **Lines with a date that could not be placed are shown as they are** under "Also in your outlines". They come from the latest check and are not saved.
+- **No AI reads the outlines.** The owner ruled it out. Rules can't cover every way of writing, so the promise is different: anything that looks like a deadline and was not understood is shown as it is, under "Also in your outlines", grouped by course. That includes "week 8", "every Friday" and "9/25", which never become a date. Showing a line too many is better than hiding a deadline. These lines come from the latest check and are not saved.
 - **An item that was only in an outline is removed** once the outline is read again without it.
 - **Checked by eye on 11 real outlines.** One is the owner's, and the rest were published by other student projects. To try more, save them in `fixtures/private/` and run `cargo test real_outline -- --ignored --nocapture` in `src-tauri`.
 

@@ -95,12 +95,11 @@ pub fn parse_outline(html: &str) -> Result<Outline, OutlineProblem> {
     let mut mentions = vec![];
     let unread = prose.iter().filter(|l| reader.line(l).is_none()).cloned();
     for line in unread.chain(rows) {
-        let line = shorten(line, 200);
+        let line = shorten(line, 500);
         if reader.is_missed(&line, &items) && !mentions.contains(&line) {
             mentions.push(line);
         }
     }
-    mentions.truncate(10);
 
     if items.is_empty() && mentions.is_empty() && !tables.iter().any(|t| t.kind == Kind::Marks) {
         return Err(OutlineProblem::NoDates);
@@ -411,6 +410,22 @@ fn day_of(d: &Deadline) -> Option<NaiveDate> {
 fn is_test(title: &str) -> bool {
     let title = title.to_lowercase();
     ["test", "exam", "midterm", "mid-term"].iter().any(|w| title.contains(w))
+}
+
+/// Whether a lower-case line is about the item with this title.
+fn is_about(line: &str, title: &str) -> bool {
+    if is_test(line) && is_test(title) {
+        return true;
+    }
+    let title = title.to_lowercase();
+    let split = |text: &str| -> Vec<String> {
+        text.split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(str::to_owned).collect()
+    };
+    let (line, title) = (split(line), split(&title));
+    let (numbers, words): (Vec<_>, Vec<_>) =
+        title.iter().partition(|w| w.starts_with(|c: char| c.is_ascii_digit()));
+    let shared = |list: &[&String]| list.iter().any(|w| line.contains(w));
+    (words.is_empty() || shared(&words)) && (numbers.is_empty() || shared(&numbers))
 }
 
 fn shorten(line: String, most: usize) -> String {
@@ -766,16 +781,43 @@ impl Reader<'_> {
             .collect()
     }
 
-    /// Whether a line is about a deadline and names a day that no item has.
+    /// Whether a line seems to say when something is due, but no item says so.
+    /// Showing a line too many is better than hiding a deadline.
     fn is_missed(&self, line: &str, items: &[Deadline]) -> bool {
         static ABOUT: LazyLock<Regex> = LazyLock::new(|| {
-            Regex::new(r"(?i)\b(due|deadlines?|mid-?terms?|exams?|tests?|quiz(?:zes)?)\b").unwrap()
+            Regex::new(
+                r"\b(?:due|deadlines?|submi\w+|hand(?:ed)? in|mid-?terms?|exams?|tests?|quiz(?:zes)?|assignments?|homeworks?|labs?|projects?|essays?|reports?|papers?|presentations?|reflections?|deliverables?|milestones?|problem sets?)\b",
+            )
+            .unwrap()
         });
-        ABOUT.is_match(line)
-            && ANY_DATE.find_iter(&line.to_lowercase()).any(|date| {
-                let day = self.when(date.as_str()).map(|w| w.due_at.with_timezone(&Toronto).date_naive());
-                day.is_some() && !items.iter().any(|d| day_of(d) == day)
-            })
+        static DUE: LazyLock<Regex> =
+            LazyLock::new(|| Regex::new(r"\b(?:due|deadlines?|submit(?:ted)?|hand(?:ed)? in)\b").unwrap());
+        // Too vague, or too easy to misread, to become a date.
+        static LOOSE: LazyLock<Regex> = LazyLock::new(|| {
+            Regex::new(r"\bweeks? (?:of )?\d|\b(?:every|each|on) (?:mon|tues|wednes|thurs|fri|satur|sun)day|\b(?:mon|tues|wednes|thurs|fri|satur|sun)days\b").unwrap()
+        });
+        static SLASHED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(\d{1,2})/(\d{1,2})\b").unwrap());
+
+        let lower = line.to_lowercase();
+        if !ABOUT.is_match(&lower) {
+            return false;
+        }
+        let days: Vec<_> = ANY_DATE
+            .find_iter(&lower)
+            .filter_map(|date| self.when(date.as_str()))
+            .map(|w| w.due_at.with_timezone(&Toronto).date_naive())
+            .collect();
+        if !days.is_empty() {
+            return days.iter().any(|&day| !items.iter().any(|d| day_of(d) == Some(day) && is_about(&lower, &d.title)));
+        }
+        let slashed = SLASHED.captures_iter(&lower).any(|c| {
+            let number = |i: usize| c[i].parse::<u32>().unwrap_or(0);
+            let is_date = |month, day| self.months.contains(&month) && (1..=31).contains(&day);
+            is_date(number(1), number(2)) || is_date(number(2), number(1))
+        });
+        DUE.is_match(&lower)
+            && (slashed || LOOSE.is_match(&lower))
+            && !items.iter().any(|d| d.date_text.as_ref().is_some_and(|t| t.contains(line) || line.contains(t.as_str())))
     }
 
     /// Reads a line such as "Tue 6 Oct 6:00 PM - 7:15 PM". `None` if any part
@@ -1313,6 +1355,35 @@ mod tests {
                 "The midterm exam is on Thursday, October 27.",
                 "Week 7, October 15th, Half of midterm week"
             ]
+        );
+    }
+
+    fn mentions(body: &str) -> Vec<String> {
+        parse_outline(&page(body)).unwrap().mentions
+    }
+
+    #[test]
+    fn every_line_that_was_not_understood_is_passed_on() {
+        let lines: Vec<String> = (1..=14).map(|d| format!("The lab {d} write-up goes in on October {d}.")).collect();
+        let body: String = lines.iter().map(|l| format!("<p>{l}</p>")).collect();
+        assert_eq!(mentions(&body), lines);
+    }
+
+    #[test]
+    fn another_item_on_the_same_day_does_not_hide_a_line() {
+        let body = "<p>Quiz 1 Sept 18</p><p>Hand in the lab 1 report on Sept 18.</p>
+            <p>Remember that quiz 1 is on Sept 18.</p><p>We expect quiz 2 on Sept 18.</p>";
+        assert_eq!(mentions(body), ["Hand in the lab 1 report on Sept 18.", "We expect quiz 2 on Sept 18."]);
+    }
+
+    #[test]
+    fn dates_that_are_not_read_are_still_passed_on() {
+        let body = "<p>Essay due 9/25</p><p>Lab 2 is due in week 8.</p>
+            <p>Homework is due every Friday at 5pm.</p><p>Assignments are marked out of 9/10.</p>
+            <p>Your lab mark is 25/30.</p><p>We meet every Friday in week 8.</p>";
+        assert_eq!(
+            mentions(body),
+            ["Essay due 9/25", "Lab 2 is due in week 8.", "Homework is due every Friday at 5pm."]
         );
     }
 
