@@ -1,6 +1,8 @@
 // Invented deadlines, rooms and seats, and the few controls that the drafts
 // share. The drafts pretend that today is Monday, October 5, 2026.
 export const TODAY = "2026-10-05";
+/** Fall is September to December. Nothing can be dated outside the term. */
+export const TERM = { first: "2026-09-01", last: "2026-12-31" };
 export const items = [
   { id: 1, day: "2026-10-05", time: "11:59 p.m.", course: "ENGL 119", title: "Speech outline", from: "LEARN", worth: "5%" },
   { id: 2, day: "2026-10-06", time: "6:00 p.m. to 7:10 p.m.", course: "SE 101", title: "Midterm 1", test: true, room: "QX 204", seat: "C-12", from: "Odyssey", worth: "20%" },

@@ -49,6 +49,7 @@ It reads the places where Waterloo deadlines really are: LEARN, the course outli
 - No captions that explain the interface, such as "Tests are dark" or "Click the right date". Small text is only for facts about her work, or for what is missing.
 - Say "Outline", not "the outline".
 - Controls of the same kind share one size and one style everywhere. Pop-ups reuse the page's own parts, so nothing is lined up by hand.
+- Dates she picks, and the calendar's pages, stay inside the chosen term. (The app today accepts a year on either side; change that when the planner is built in.)
 - Each class has one colour, on its badge everywhere. Picking a class shows only that class.
 - In lists, the badge comes right after the date, before the title, and the columns have headers.
 - The next class sits beside the tabs, as one short line.

@@ -35,7 +35,7 @@
   <calendar-date locale="en-CA" first-day-of-week="1"><calendar-month></calendar-month></calendar-date></div>
 <script type="module">
   import "cally";
-  import { asks, busy, date, days, items, lessonsOn, plus, sorted as byDay, TODAY, weekday } from "./demo.js";
+  import { asks, busy, date, days, items, lessonsOn, plus, sorted as byDay, TERM, TODAY, weekday } from "./demo.js";
   import { $, frame, starts, when } from "./shared.js";
   items.push(...busy);
   // "5:00 p.m." as minutes. Work with no time goes last.
@@ -108,7 +108,7 @@
       d.setDate(d.getDate() + 1);
     } while (d.getMonth() === m - 1 || cells.length % 7);
     const weeks = Array.from({ length: cells.length / 7 }, (_, k) => `<tr>${cells.slice(k * 7, k * 7 + 7).join("")}</tr>`).join("");
-    return `${head(name, m === 9, m === 12)}
+    return `${head(name, month <= TERM.first.slice(0, 7), month >= TERM.last.slice(0, 7))}
       <table><thead><tr>${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((w) => `<th scope="col">${w}</th>`).join("")}</tr></thead><tbody>${weeks}</tbody></table>`;
   }
 
@@ -130,7 +130,7 @@
     const flat = events.flat(), open = Math.floor(Math.min(...flat.map((e) => e.from)) / 60), close = Math.ceil(Math.max(...flat.map((e) => e.to)) / 60);
     const px = (m) => Math.round(m * .85);
     const last = shown.at(-1), name = `${date(week)} to ${week.slice(5, 7) === last.slice(5, 7) ? +last.slice(8) : date(last)}`;
-    return `${head(name, week <= "2026-09-07", week >= "2026-12-14")}
+    return `${head(name, week <= monday(TERM.first), week >= monday(TERM.last))}
       <div class="week" style="--days: ${shown.length}">
         <span></span>${shown.map((day) => `<h3 class="${day === TODAY ? "today" : ""}">${weekday(day, "short")} <span class="n">${+day.slice(8)}</span></h3>`).join("")}
         <span class="hour">Due</span>${shown.map((day) => `<div class="due">${all.filter((i) => i.day === day && !i.test).map((i) =>
@@ -285,22 +285,25 @@
     move(`#list [data-id="${id}"]`, { backgroundColor: "#cdbdf5" }, 700); move("main > .detail .two, .checks .two, .inside .two", { opacity: 0 });
     $(`${where()} [data-undo-date="${id}"], ${where()} [data-other]`)?.focus();
   }
+  // Only days left in the term can be picked.
+  const soonest = TODAY > TERM.first ? TODAY : TERM.first;
   const title = (day) => {
     $(".picker h2").textContent = new Date(day + "T12:00").toLocaleDateString("en-CA", { month: "long", year: "numeric" });
-    $("[data-flip='-1']").disabled = day.slice(0, 7) <= TODAY.slice(0, 7);
+    $("[data-flip='-1']").disabled = day.slice(0, 7) <= soonest.slice(0, 7);
+    $("[data-flip='1']").disabled = day.slice(0, 7) >= TERM.last.slice(0, 7);
   };
   $("calendar-date").addEventListener("focusday", (e) => title(e.detail.toISOString().slice(0, 10)));
   $(".picker .month").onclick = ({ target }) => {
     const cal = $("calendar-date"), step = +target.dataset.flip;
     if (!step) return;
     const [y, m] = cal.focusedDate.split("-").map(Number), to = new Date(Date.UTC(y, m - 1 + step, 1)).toISOString().slice(0, 10);
-    cal.focusedDate = to < TODAY ? TODAY : to; title(cal.focusedDate);
-    if (target.disabled) $("[data-flip='1']").focus();
+    cal.focusedDate = to < soonest ? soonest : to; title(cal.focusedDate);
+    if (target.disabled) $(`[data-flip="${-step}"]`).focus();
   };
   // A small calendar next to the link that opened it.
   function choose(link, day, done) {
     const box = $(".picker"), cal = $("calendar-date"), at = link.getBoundingClientRect();
-    cal.min = cal.today = TODAY; cal.value = day ?? ""; cal.focusedDate = day ?? "2026-10-13"; title(cal.focusedDate);
+    cal.today = TODAY; cal.min = soonest; cal.max = TERM.last; cal.value = day ?? ""; cal.focusedDate = day ?? "2026-10-13"; title(cal.focusedDate);
     cal.onchange = () => { box.hidePopover(); done(cal.value); };
     box.showPopover();
     box.style.left = `${Math.max(8, Math.min(at.left, innerWidth - box.offsetWidth - 8))}px`;
