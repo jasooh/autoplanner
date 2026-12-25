@@ -15,6 +15,8 @@ use crate::types::{Deadline, Sitting, Source};
 #[serde(default)]
 struct Sites {
     courses: Vec<String>,
+    /// The full names of classes, by course.
+    names: BTreeMap<String, String>,
     items: Vec<Item>,
     /// Lines of the outlines, by course.
     lines: BTreeMap<String, Vec<String>>,
@@ -71,12 +73,19 @@ impl Bench {
     fn list(&self) -> CourseList {
         let listed = |code: &String| outline_site::Listed {
             codes: vec![code.clone()],
-            title: code.clone(),
+            title: self.sites.names.get(code).unwrap_or(code).clone(),
             term: Term::from_code("1271").unwrap(),
             path: None,
         };
+        let unit = |(n, code): (usize, &String)| crate::learn::Course {
+            org_unit_id: n as u64 + 1,
+            code: code.clone(),
+            name: format!("{code} - Winter 2027"),
+            term: Term::from_code("1271"),
+            when: crate::learn::When::Current,
+        };
         CourseList {
-            courses: courses::combine(vec![], self.sites.courses.iter().map(listed).collect()),
+            courses: courses::combine(self.sites.courses.iter().enumerate().map(unit).collect(), self.sites.courses.iter().map(listed).collect()),
             outline_problem: None,
             crowdmark_problem: None,
             listed_at: Utc::now(),

@@ -121,7 +121,7 @@ $(".term").onclick = () => {
   if (app.adding) stop();
   app.only = "";
   if (app.tab === "list") draw(); else open("list");
-  scrollTo({ top: 0 });
+  $("#scroll").scrollTo({ top: 0 });
 };
 $(".tabs").onclick = ({ target }) => {
   const t = (target as HTMLElement).closest("[role=tab]");
@@ -348,7 +348,7 @@ function select(id: string) {
     app.shut = app.chosen === id && !app.shut;
     app.chosen = id;
     draw();
-    scrollBy(0, at() - was);
+    $("#scroll").scrollBy(0, at() - was);
     slide(before, from - top());
   } else {
     app.chosen = id;

@@ -36,7 +36,7 @@ function show(name: string, body: Html, does: Record<string, () => unknown> = {}
   $(".term").textContent = "Autoplanner";
   if (first || shown === name) change(); else turn("#setup .step:not(.leaving)", change);
   shown = name;
-  if (first) scrollTo(0, 0);
+  if (first) $("#scroll").scrollTo(0, 0);
 }
 $("#setup").onclick = ({ target }) => {
   const name = (target as HTMLElement).closest<HTMLElement>("[data-does]")?.dataset.does;

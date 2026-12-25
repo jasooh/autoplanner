@@ -42,7 +42,7 @@ Names of work and page headings are in Literata, a book serif. Dates, times and 
 
 ## Layout
 
-The top line is also the title bar. Under it are the lilac band, the tabs with the next class beside them, and the page: class tabs on the left edge, the list or calendar, then the details. Below 760px the details open inside the list. The smallest window is 960 by 600, so the narrow layout only shows on a screen smaller than that.
+The top line is also the title bar. Under it are the lilac band, the tabs with the next class beside them, and the page: class tabs on the left edge, the list or calendar, then the details. The top line never scrolls, and the scrollbar starts under it. On a wide window the class tabs stay beside the page and get round corners on both sides. Buttons keep their size and their words on one line. Below 920px the details open inside the list. The smallest window is 960 by 600, so the narrow layout only shows on a screen smaller than that.
 
 ## Elevation & Depth
 

@@ -6,9 +6,12 @@ Work is on the branch `claude/deadline-poc`. The app signs in to LEARN, outline.
 
 **Passed**
 
-- 218 Rust tests, 3 more that need private files.
-- 80 frontend tests. Most open the built pages in Chromium, with the app's real security rules, and click through them against the real Rust code and a real SQLite file. Only the sites and the sign-in windows are made up.
+- 223 Rust tests, 3 more that need private files.
+- 112 frontend tests. Most open the built pages in Chromium, with the app's real security rules, and click through them against the real Rust code and a real SQLite file. Only the sites and the sign-in windows are made up.
 - A random test: 1,160 made-up semesters of 25 steps each, with sites changing dates or failing while extensions are asked for, approved, refused and undone. After every step it checks that her date is never lost, that every new date is announced, and that Undo restores everything. Two faults put into the code on purpose were both caught.
+- A whole made-up term with five first-year planning classes, from signing in to June: extensions, changed dates, sites that disagree or fail. The list, the calendar and Needs attention are compared with the database along the way.
+- A random user on the built pages (`test/monkey.test.ts`): clicks, typing, resizing, sites changing and days passing. After each step nothing may be cut off, covered or outside the window, and the pages must match the database.
+- Every page and pop-up at ten window sizes, with the scrollbar Windows shows, which takes room from the page.
 - The whole app on Linux: it opens saved deadlines, takes an extension, and still has it after a restart. With no saved data, it shows the first page.
 - The Windows installer builds on Linux. It has not been installed or run.
 - Earlier, on the owner's Mac, as reported by the owner: signing in, and fetching from LEARN, Outline and Odyssey.
@@ -32,7 +35,7 @@ npm test
 (cd src-tauri && cargo test)
 ```
 
-The first builds the pages and runs the frontend tests. It needs Playwright's Chromium once: `npx playwright install chromium`. The second runs the Rust tests. To run more random semesters, set `AUTOPLANNER_RUNS=300`. When one fails, it prints a seed; `AUTOPLANNER_SEED=926` repeats only that one.
+The first builds the pages and runs the frontend tests. It needs Playwright's Chromium once: `npx playwright install chromium`. The second runs the Rust tests. To run more random semesters, set `AUTOPLANNER_RUNS=300`. When one fails, it prints a seed; `AUTOPLANNER_SEED=926` repeats only that one. The random user takes `AUTOPLANNER_SEED`, `AUTOPLANNER_RUNS` and `AUTOPLANNER_STEPS` the same way.
 
 ## How dates and extensions work
 
@@ -79,7 +82,7 @@ This needs `nsis`, `gcc-mingw-w64-x86-64` and the Rust target `x86_64-pc-windows
    cd autoplanner && npm install
    ```
 
-3. Check that the tests pass on a Mac. Expect 218 passed and 3 ignored.
+3. Check that the tests pass on a Mac. Expect 223 passed and 3 ignored.
 
    ```bash
    (cd src-tauri && cargo test)
@@ -121,6 +124,8 @@ Below are the decisions made while building, each with its reason and, where it 
 - **Logo.** A page with a bookmark, drawn in `src-tauri/icons/logo.svg`. The other icons are made from it with `npx tauri icon`; the Mac one has a margin around it (824 of 1024).
 - **Installer.** Its words for Isabella are in `src-tauri/installer/isabella.nsh`, its pictures beside it at twice the size Windows asks for. The small "Made for Isabella" line is `copyright` in `tauri.conf.json`.
 - **Window size.** `tauri.windows.conf.json` and `tauri.macos.conf.json` replace the shared list of windows, so sizes have to be changed in all three. A test compares them.
+- **Only what is under the top line scrolls** (`#scroll`). When the whole page did, the scrollbar on Windows pushed the close button out of the corner and moved everything 15px between a long page and a short one.
+- **Pop-ups follow what they belong to** when the window changes size, and always stay inside it.
 
 ## Task 4: combine and save
 

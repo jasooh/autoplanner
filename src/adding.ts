@@ -111,7 +111,7 @@ function fix(part: Part) {
       const { c } = (target as HTMLElement).dataset;
       if (c) { line.fixed.course = c; pick.hidePopover(); back(); }
     };
-    beside(pick, link.getBoundingClientRect());
+    beside(pick, link);
     return pick.querySelector("button")?.focus();
   }
   if (part === "day") return choose(link, a.day, (day) => { line.fixed.day = day; back(); });
@@ -166,7 +166,7 @@ async function arrive(id: string, before: Map<string, number>) {
   held.forEach((a) => a.pause());
   if (hidden) {
     // Wait for the page to get there, so she sees it happen.
-    const there = new Promise((r) => { addEventListener("scrollend", r, { once: true }); setTimeout(r, 700); });
+    const there = new Promise((r) => { $("#scroll").addEventListener("scrollend", r, { once: true }); setTimeout(r, 700); });
     at.scrollIntoView({ block: "center", behavior: "smooth" });
     await there;
   }

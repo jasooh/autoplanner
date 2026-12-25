@@ -72,9 +72,31 @@ export function slide(before: Map<string, number>, scrolled = 0, skip?: string):
   });
 }
 
-/** Opens a pop-up next to what it is about. */
-export function beside(box: HTMLElement, at: DOMRect) {
-  if (!box.matches(":popover-open")) box.showPopover();
-  box.style.left = `${Math.max(8, Math.min(at.left, innerWidth - box.offsetWidth - 8))}px`;
-  box.style.top = `${at.bottom + 6 + box.offsetHeight > innerHeight ? Math.max(8, at.top - box.offsetHeight - 6) : at.bottom + 6}px`;
+export type Where = { getBoundingClientRect(): DOMRect };
+/** Where something is or, once the page has been drawn anew, last was. */
+export function pin(at: Where): Where {
+  let last = at.getBoundingClientRect();
+  return { getBoundingClientRect: () => (at instanceof Element && !at.isConnected ? last : (last = at.getBoundingClientRect())) };
 }
+const pinned = new Map<HTMLElement, Where>();
+const inside = (at: number, size: number, room: number) => Math.max(8, Math.min(at, room - size - 8));
+/** Opens a pop-up next to what it is about. */
+export function beside(box: HTMLElement, at: Where) {
+  if (!pinned.has(box)) grown.observe(box);
+  pinned.set(box, pin(at));
+  if (!box.matches(":popover-open")) box.showPopover();
+  place(box);
+}
+function place(box: HTMLElement) {
+  const at = pinned.get(box)!.getBoundingClientRect(), high = box.offsetHeight;
+  box.style.left = `${inside(at.left, box.offsetWidth, innerWidth)}px`;
+  box.style.top = `${inside(at.bottom + 6 + high > innerHeight ? at.top - high - 6 : at.bottom + 6, high, innerHeight)}px`;
+}
+// It stays next to it when the window changes, and in the window as it grows.
+addEventListener("resize", () => $$(".picker:popover-open").forEach(place));
+const grown = new ResizeObserver((all) => {
+  for (const { target } of all) {
+    const box = target as HTMLElement;
+    if (box.matches(":popover-open")) box.style.top = `${inside(parseFloat(box.style.top), box.offsetHeight, innerHeight)}px`;
+  }
+});

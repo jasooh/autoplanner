@@ -35,8 +35,8 @@ const no = html`<svg class="mark no" viewBox="0 0 16 16" role="img" aria-label="
 export const state = { running: false, different: (_name: string) => {}, noSemester: () => {}, first: () => {}, finished: () => {} };
 /** Before there is a planner, it opens in the middle of the page. */
 export function openBook() {
-  const at = $("#setup .slot")?.getBoundingClientRect();
-  beside(book, at ? new DOMRect(at.left, at.top - 6, at.width, 0) : button.getBoundingClientRect());
+  const slot = $("#setup .slot");
+  beside(book, slot ? { getBoundingClientRect: () => { const r = slot.getBoundingClientRect(); return new DOMRect(r.left, r.top - 6, r.width, 0); } } : button);
 }
 
 /** What the top line says between checks. */

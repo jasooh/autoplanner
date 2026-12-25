@@ -2,12 +2,11 @@
 import "cally";
 import { add, addMonths, compact, dated as dayName, minutes, monthName, oclock, later, type When } from "./days.ts";
 import { html, put, type Html } from "./html.ts";
-import { $, beside } from "./motion.ts";
+import { $, beside, pin, type Where } from "./motion.ts";
 import { usual, type Item } from "./plan.ts";
 import { app, colour, dated, free, soonest, span } from "./state.ts";
 
 type Cal = HTMLElement & { value: string; min: string; max: string; today: string; focusedDate?: string };
-type Where = { getBoundingClientRect(): DOMRect };
 type Clock = { time: string | null; until: string | null };
 
 const cal = () => $<Cal>("calendar-date");
@@ -28,7 +27,7 @@ $(".dates .month").onclick = ({ target }) => {
 
 /** A small calendar next to what opened it. */
 export function choose(link: Where, day: string | undefined, done: (day: string) => void, { empty = false, first = soonest() } = {}) {
-  const box = $(".dates"), c = cal(), at = link.getBoundingClientRect(), { last } = span();
+  const box = $(".dates"), c = cal(), { last } = span();
   c.today = app.now.day;
   c.min = first < last ? first : last;
   c.max = last;
@@ -37,7 +36,7 @@ export function choose(link: Where, day: string | undefined, done: (day: string)
   c.focusedDate = start;
   title(start);
   c.onchange = () => { box.hidePopover(); done(c.value); };
-  beside(box, at);
+  beside(box, link);
   c.focus();
 }
 
@@ -78,7 +77,7 @@ export function clockFor(link: Where, i: { course: string; test: boolean } & Clo
     const [from, to] = box.querySelectorAll("input");
     if (fine(from, to)) give(from.value, to.value);
   };
-  beside(box, link.getBoundingClientRect());
+  beside(box, link);
   box.querySelector<HTMLElement>("button, input")!.focus();
 }
 
@@ -91,7 +90,7 @@ export function pickOne(link: Where, all: { text: Html | string; is: () => void 
     const n = (target as HTMLElement).closest<HTMLElement>("[data-n]")?.dataset.n;
     if (n) { box.hidePopover(); all[+n].is(); }
   };
-  beside(box, link.getBoundingClientRect());
+  beside(box, link);
   box.querySelector("button")!.focus();
 }
 
@@ -102,8 +101,7 @@ export const others = (day: string, id: string) =>
 /** An extension: the new day, with what else is due then, and whether it is
  * approved. Only an approved one moves the entry. */
 export function extend(link: Where, i: Item, done: (day: string, approved: boolean) => void) {
-  const box = $(".extend"), due = i.when!.day, first = later(add(due, 1), soonest()), at = { getBoundingClientRect: () => rect };
-  const rect = link.getBoundingClientRect();
+  const box = $(".extend"), due = i.when!.day, first = later(add(due, 1), soonest()), at = pin(link);
   let picked: string | undefined, own = false;
   const load = (day: string) => {
     const n = others(day, i.id).length;
@@ -122,7 +120,7 @@ export function extend(link: Where, i: Item, done: (day: string, approved: boole
   };
   const open = () => {
     paint();
-    beside(box, rect);
+    beside(box, at);
     box.querySelector<HTMLElement>(own ? '[data-end="yes"]' : ".days button:not(:disabled)")!.focus();
   };
   box.onclick = ({ target }) => {

@@ -65,6 +65,8 @@ function deals(i: Item) {
 const extendable = (i: Item) => !!i.when && !i.clash.length && !i.ask && !i.open && i.when.day < span().last && soonest() <= span().last;
 function origin(i: Item) {
   const w = i.was;
+  // Both dates, and whose they are, are right below.
+  if (!w && i.open) return html``;
   if (!w) return html`${fact("From", i.added ? "You added it" : i.picked && !i.two.length ? html`You chose the date<br><button class="link" data-do="unanswer">Undo</button>` : i.from ?? "You added it")}`;
   const base = i.ext ?? i.when;
   const said = [

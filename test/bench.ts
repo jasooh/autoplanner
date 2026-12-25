@@ -15,7 +15,7 @@ export type Item = {
 };
 type Trouble = { part: string; problem: string };
 export type Sites = {
-  courses: string[]; items: Item[]; lines?: Record<string, string[]>; problems?: Trouble[]; failing?: Record<string, Trouble[]>; newer?: string;
+  courses: string[]; names?: Record<string, string>; items: Item[]; lines?: Record<string, string[]>; problems?: Trouble[]; failing?: Record<string, Trouble[]>; newer?: string;
   meetings?: Record<string, { section: string; kind: string; days: number[]; dates: [string, string][]; from: string; until: string; room: string | null }[]>;
 };
 
@@ -49,7 +49,8 @@ export async function startBench() {
   }).listen(0, "127.0.0.1");
   await new Promise((r) => server.once("listening", r));
   const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/`;
-  const browser = await chromium.launch();
+  // With real scrollbars, which take their width from the page on Windows.
+  const browser = await chromium.launch({ ignoreDefaultArgs: ["--hide-scrollbars"] });
 
   type Look = { now?: string; width?: number; height?: number; motion?: boolean; agent?: string; scale?: number; zone?: string };
   /** What went wrong on a page: errors, and anything the CSP blocked. */

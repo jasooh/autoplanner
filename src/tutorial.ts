@@ -121,7 +121,7 @@ async function tidy() {
   if (saved) take(saved);
   Object.assign(app, was);
   go("list", () => { app.tab = "list"; draw(); });
-  scrollTo({ top: 0 });
+  $("#scroll").scrollTo({ top: 0 });
 }
 export async function begin() {
   if (tour || document.body.classList.contains("setup")) return;
@@ -140,7 +140,7 @@ export async function begin() {
   card.hidden = false;
   put(card, html`<div class="book"><div class="leaf"></div></div><div class="way"><i></i></div>`);
   step(0);
-  requestAnimationFrame(watch);
+  watch();
 }
 async function finished() {
   await tidy();

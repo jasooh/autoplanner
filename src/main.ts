@@ -20,9 +20,15 @@ document.addEventListener("click", ({ target }) => {
 });
 
 /** Shows her around, the first time there is something to show. */
-const greet = () => setTimeout(() => {
-  if (inPlanner() && !app.saved.toured && app.saved.entries.length && !state.running && !occupied() && !line.open && !$(".picker:popover-open")) void begin();
-}, 500);
+let touched = 0;
+for (const kind of ["pointerdown", "keydown"]) addEventListener(kind, () => { touched++; }, true);
+const greet = () => {
+  const then = touched;
+  setTimeout(() => {
+    // Not while she is doing something. It waits for the next time.
+    if (then === touched && app.tab === "list" && inPlanner() && !app.saved.toured && app.saved.entries.length && !state.running && !occupied() && !line.open && !$(".picker:popover-open")) void begin();
+  }, 500);
+};
 $(".checking").addEventListener("toggle", (e) => { if ((e as ToggleEvent).newState === "closed") greet(); });
 state.finished = greet;
 

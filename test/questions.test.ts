@@ -274,3 +274,14 @@ test("another student's account never mixes with her planner", async () => {
   await has("#list", "Assignment 3");
   assert.equal((await b.call("saved")).entries.length, 9);
 });
+
+test("while two sites disagree, neither one is named as where the date is from", async () => {
+  await start({ courses: ["PLAN 103"], items: [
+    { source: "LearnDropbox", course: "PLAN 103", title: "Policy brief", when: on("02-12 23:59") },
+    { source: "Outline", course: "PLAN 103", title: "Policy brief", when: on("02-10") },
+  ] });
+  await row("Policy brief").click();
+  await has("main > .detail", "LEARN says");
+  await has("main > .detail", "Outline says");
+  await lacks("main > .detail", /\bFrom\b/);
+});

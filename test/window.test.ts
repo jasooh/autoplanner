@@ -130,7 +130,7 @@ test("the window can't be made smaller than its pages need", async () => {
   for (const other of others) for (const key of Object.keys(w)) assert.deepEqual(other[key], w[key], key);
   await start(semester(), { width: w.minWidth, height: w.minHeight });
   await click("#tab-calendar");
-  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  assert.ok(await page.evaluate(() => [document.documentElement, document.querySelector("#scroll")!].every((n) => n.scrollWidth <= n.clientWidth)));
 });
 
 test("closing the window on the first run says that nothing changed", async () => {
@@ -234,12 +234,12 @@ test("everything fits a narrow and a wide window", async () => {
     await start(semester(), { width, height: 700 });
     for (const tab of ["list", "calendar", "attention"]) {
       await click(`#tab-${tab}`);
-      const over = await page.evaluate(() => document.documentElement.scrollWidth - innerWidth);
+      const over = await page.evaluate(() => Math.max(...[document.documentElement, document.querySelector("#scroll")!].map((n) => n.scrollWidth - n.clientWidth)));
       assert.ok(over <= 0, `${tab} at ${width} is ${over}px too wide`);
     }
     await click("#tab-calendar");
     await click('[data-view="month"]');
-    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), `month at ${width}`);
+    assert.ok(await page.evaluate(() => [document.documentElement, document.querySelector("#scroll")!].every((n) => n.scrollWidth <= n.clientWidth)), `month at ${width}`);
     await page.context().close();
   }
 });
@@ -294,4 +294,19 @@ test("left open overnight, it moves on to the new day by itself", { timeout: 40_
   await page.clock.setFixedTime(new Date("2027-02-04T08:00:00-05:00"));
   await page.waitForFunction(() => document.querySelector(".now")!.textContent!.includes("Assignment 2 is due today"), undefined, { timeout: 20_000 });
   await has("#list", "2 past");
+});
+
+test("the tutorial never starts in the middle of something", async () => {
+  await b.seed(semester(), false);
+  await reopen();
+  await page.waitForSelector(".tour:not([hidden])");
+  // Back in her planner before it has started: it waits for another time.
+  await reopen();
+  await click("#tab-calendar");
+  await page.waitForTimeout(900);
+  assert.equal(await page.isVisible(".tour"), false);
+  await has("#calendar .month", "Feb 1 to 5");
+  await click("#tab-list");
+  await click("[data-tour]");
+  await has(".tour", "Hey Isabella!");
 });

@@ -6,19 +6,25 @@ import type { Entry, Saved } from "../src/plan.ts";
 import { on, settled, startBench, type Bench, type Item, type Sites } from "./bench.ts";
 
 export let b: Bench, page: Page;
-let wrong: string[] = [];
+let wrong: string[][] = [];
 before(async () => { b = await startBench(); }, { timeout: 300_000 });
 after(() => b?.stop());
 // Whatever a test is about, nothing may fail or be blocked on the way.
-afterEach(async () => { const w = wrong; wrong = []; await page?.context().close().catch(() => {}); assert.deepEqual(w, []); });
+afterEach(async () => { const w = wrong; wrong = []; await page?.context().close().catch(() => {}); assert.deepEqual(w.flat(), []); });
 
 type Look = Parameters<Bench["open"]>[0];
 export async function start(sites: Sites, look?: Look, toured = true) {
   await b.seed(sites, toured);
   return reopen(look);
 }
+/** What went wrong in every window of a test counts, also one closed since. */
+async function show(look?: Look) {
+  const opened = await b.open(look);
+  page = opened.page;
+  wrong.push(opened.wrong);
+}
 export async function reopen(look?: Look) {
-  ({ page, wrong } = await b.open(look));
+  await show(look);
   await settled(page);
   return page;
 }
@@ -50,8 +56,8 @@ export const extend = async (day: string, how: "yes" | "ask" = "yes") => {
 };
 
 /** Opens the app before it has been set up. */
-export async function first(sites: Sites) {
+export async function first(sites: Sites, look?: Look) {
   await b.call("bench_reset");
   await b.call("bench_sites", sites);
-  ({ page, wrong } = await b.open());
+  await show(look);
 }
