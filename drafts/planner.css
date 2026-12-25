@@ -1,0 +1,56 @@
+/* Everything in one window. Names of work are set in a book serif, facts in
+   a clear sans. Lilac marks what matters now; the rest is black on white. */
+@font-face { font-family: Literata; src: url("fonts/literata-latin-wght-normal.woff2"); font-weight: 200 900; }
+@font-face { font-family: Instrument Sans; src: url("fonts/instrument-sans-latin-wght-normal.woff2"); font-weight: 400 700; }
+:root {
+  --lilac: #cdbdf5; --ink: #1e1a26; --quiet: #5f5a6b; --plum: #55359a; --line: #e4e1ea; --focus: var(--plum);
+  --book: Literata, Georgia, serif;
+  font: 400 15px/1.45 "Instrument Sans", sans-serif; color: var(--ink); background: #fff;
+}
+.top, .now, main { padding-inline: max(28px, calc((100vw - 1120px) / 2)); }
+.top { padding-block: 10px; }
+.top .term { font-weight: 600; }
+.top .link { color: var(--quiet); }
+.top [role=status] { color: var(--quiet); }
+.check, .choices button:not(.link) { font-weight: 600; border: 0; border-radius: 5px; padding: 7px 14px; background: var(--ink); color: #fff; transition: background-color .15s; }
+.check:hover { background: var(--plum); }
+.check:disabled { background: var(--quiet); cursor: default; }
+.now { display: grid; grid-template-columns: 1fr 1fr; gap: 40px; padding-block: 18px 20px; background: var(--lilac); }
+h1 { font: 600 27px/1.2 var(--book); letter-spacing: -.02em; margin-bottom: 6px; }
+.now p { font-size: 16px; }
+main { display: grid; grid-template-columns: minmax(0, 1fr) 272px; gap: 44px; padding-block: 16px 14px; }
+h2 { font-size: 15px; font-weight: 600; }
+.all h2 { margin-top: 14px; padding-bottom: 5px; border-bottom: 1px solid var(--ink); }
+.all h2:first-child, aside h2 { margin-top: 0; }
+table { width: 100%; border-collapse: collapse; }
+td { padding: 6px 0; vertical-align: baseline; border-bottom: 1px solid var(--line); }
+tr:last-child td { border-bottom: 0; }
+.day { width: 96px; color: var(--quiet); white-space: nowrap; }
+.what strong { font: 600 17px/1.35 var(--book); margin-right: 6px; }
+.what, .now, aside { font-variant-numeric: lining-nums; }
+.what span { color: var(--quiet); }
+.what .place { display: block; white-space: nowrap; color: var(--plum); font-weight: 600; }
+.time { text-align: right; white-space: nowrap; padding-left: 12px; }
+.away { width: 84px; text-align: right; white-space: nowrap; font-weight: 600; }
+aside > * + * { margin-top: 24px; }
+.ask .quiet { color: var(--quiet); }
+.ask h2, aside h2 { padding-bottom: 5px; border-bottom: 1px solid var(--ink); margin-bottom: 8px; }
+.choices { gap: 8px; margin-top: 10px; }
+.choices button:not(.link) { background: #efe9fd; color: var(--ink); padding: 6px 11px; }
+.choices button:not(.link):hover { background: var(--lilac); }
+.checks li + li { margin-top: 10px; }
+.checks { color: var(--quiet); }
+.checks strong { display: block; font-weight: 600; color: var(--ink); }
+input { font: inherit; color: inherit; padding: 6px 9px; border-radius: 5px; border: 1px solid var(--quiet); }
+@media (max-width: 820px) {
+  .top, .now, main { padding-inline: 18px; }
+  main { grid-template-columns: minmax(0, 1fr); gap: 28px; }
+}
+@media (max-width: 600px) {
+  .now { grid-template-columns: 1fr; gap: 18px; padding-block: 18px 20px; }
+  h1 { font-size: 23px; }
+  tr { display: grid; grid-template-columns: 1fr auto; padding: 9px 0; border-bottom: 1px solid var(--line); }
+  tr:last-child { border-bottom: 0; }
+  td { padding: 0; border: 0; width: auto !important; }
+  .what { order: -2; } .away { order: -1; } .time { padding: 0; }
+}

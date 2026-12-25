@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Autoplanner draft: Planner</title>
+<link rel="stylesheet" href="shared.css">
+<link rel="stylesheet" href="planner.css">
+</head>
+<body>
+<header class="top"></header>
+<section class="now"></section>
+<main>
+  <section class="all"></section>
+  <aside><div class="ask"></div><section><h2>Check these</h2><ul class="checks"></ul></section></aside>
+</main>
+<script type="module">
+  import { asks, date, days, sorted, weekday } from "./demo.js";
+  import { $, frame, starts, when } from "./shared.js";
+  const groups = [["This week", (n) => n < 7], ["Next week", (n) => n > 6 && n < 14], ["Later", (n) => n > 13]];
+  const away = (n) => ["Today", "Tomorrow"][n] ?? `${n} days`;
+  const seat = (i) => i.test ? `Room ${i.room}, ${i.seat ? `seat ${i.seat}` : "seat not posted yet"}` : "";
+  const row = (i) => `<tr class="${i.test ? "test" : ""}"><td class="day">${weekday(i.day, "short")}, ${date(i.day)}</td>
+    <td class="what"><strong>${i.title}</strong> <span>${i.course}${i.worth ? `, ${i.worth}` : ""}</span>${i.test ? `<span class="place">${seat(i)}</span>` : ""}</td>
+    <td class="time">${i.time}</td><td class="away">${away(days(i.day))}</td></tr>`;
+  function draw() {
+    const all = sorted(), first = all.find((i) => !i.test), test = all.find((i) => i.test);
+    $(".now").innerHTML = `<div><h1>${first.title} is due ${when(first)}</h1><p>${first.course}, by ${first.time}</p></div>
+      <div><h1>${test.title} is ${when(test)}</h1><p>${test.course}, ${test.time}<br><strong>${seat(test)}</strong></p></div>`;
+    $(".all").innerHTML = groups.map(([name, fits]) => {
+      const here = all.filter((i) => fits(days(i.day)));
+      return here.length ? `<h2>${name}</h2><table><tbody>${here.map(row).join("")}</tbody></table>` : "";
+    }).join("");
+    $(".checks").innerHTML = all.filter((i) => i.note).map((i) => `<li><strong>${i.course} ${i.title} has two dates</strong>${i.note}</li>`).join("")
+      + "<li><strong>EARTH 121 may be incomplete</strong>LEARN couldn't be read this time.</li>";
+  }
+  frame("planner"); draw(); asks($(".ask"), draw);
+</script>
+</body>
+</html>
