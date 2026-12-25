@@ -1,0 +1,48 @@
+/* An open book in a lilac cloth cover. The deadlines are its contents page.
+   Literata was drawn for reading whole books on a screen. */
+@font-face { font-family: Literata; src: url("fonts/literata-latin-wght-normal.woff2"); font-weight: 200 900; }
+:root {
+  --cloth: #cdbdf5; --edge: #a78fe3; --ink: #2a1b47; --quiet: #675a80; --violet: #6236a8; --rule: #cbbfe6; --focus: var(--violet);
+  font: 400 18px/1.6 Literata, Georgia, serif; color: var(--ink); background: #ece5fc;
+}
+.top { max-width: 1200px; margin: 0 auto; padding: 18px 32px; font-size: 16px; }
+.top .term { font-weight: 700; font-size: 18px; }
+.top [role=status] { color: var(--quiet); }
+.check, .choices button:not(.link) { font-weight: 600; border: 0; border-radius: 6px; padding: 9px 18px; background: var(--cloth); transition: background-color .15s; }
+.check { background: var(--violet); color: #fff; }
+.check:hover { background: #4c2788; } .check:disabled { background: var(--quiet); cursor: default; }
+.choices button:not(.link):hover { background: #b9a4ee; }
+.spread { position: relative; max-width: 1200px; margin: 0 24px 40px; display: grid; grid-template-columns: 1fr 1fr; background: #fff; border: 14px solid var(--cloth); border-radius: 12px; outline: 1px solid var(--edge); }
+/* The ribbon marks today. */
+.spread::before { content: ""; position: absolute; top: -14px; left: 48px; width: 30px; height: 92px; background: var(--violet); clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 82%, 0 100%); }
+.page { padding: 64px 56px 48px; }
+.left { padding-top: 116px; background: linear-gradient(90deg, #fff 86%, #f1ebfd); }
+.right { background: linear-gradient(270deg, #fff 86%, #f1ebfd); border-left: 1px solid var(--rule); }
+h1 { font-size: clamp(36px, 4.2vw, 54px); font-weight: 700; letter-spacing: -.025em; line-height: 1.08; margin-bottom: 28px; }
+.story { font-size: 21px; line-height: 1.6; max-width: 26em; }
+.story + .story { margin-top: 16px; }
+.story b { font-weight: 700; white-space: nowrap; }
+.title { font-size: 32px; font-weight: 700; letter-spacing: -.02em; }
+.contents h3 { font-size: 18px; font-weight: 700; color: var(--violet); margin: 28px 0 4px; }
+.contents li { padding: 9px 0; }
+.entry { display: flex; align-items: baseline; gap: 8px; font-size: 20px; line-height: 1.35; }
+.entry strong { font-weight: 600; }
+.dots { flex: 1; min-width: 20px; border-bottom: 3px dotted var(--rule); }
+.day { font-weight: 600; white-space: nowrap; }
+.more { display: flex; justify-content: space-between; gap: 16px; font-size: 16px; color: var(--quiet); }
+.place { font-size: 17px; font-weight: 700; color: var(--violet); }
+.note { font-size: 16px; color: #8c3413; }
+.missing { font-size: 16px; color: #8c3413; margin-top: 28px; padding-top: 18px; border-top: 1px solid var(--rule); }
+.ask { margin-top: 48px; padding-top: 28px; border-top: 1px solid var(--rule); }
+.ask h2 { font-size: 23px; font-weight: 700; margin-bottom: 8px; }
+.quiet { color: var(--quiet); }
+input { font: inherit; color: inherit; padding: 7px 12px; border-radius: 6px; border: 1px solid var(--quiet); }
+@media (max-width: 860px) {
+  .top { padding: 14px 18px; }
+  .spread { margin: 0; grid-template-columns: minmax(0, 1fr); border-width: 8px; border-radius: 0; }
+  .spread::before { top: -8px; left: 24px; height: 64px; width: 24px; }
+  .page { padding: 32px 22px; } .left { padding-top: 78px; background: #fff; }
+  .right { border-left: 0; border-top: 1px solid var(--rule); background: #fff; }
+  .story { font-size: 19px; }
+}
+@media (min-width: 1249px) { .spread { margin-inline: auto; } }

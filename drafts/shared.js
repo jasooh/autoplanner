@@ -16,7 +16,7 @@ export function frame(current) {
     check.disabled = true; status.textContent = "Checking...";
     setTimeout(() => { check.disabled = false; status.textContent = "Checked just now. Nothing changed."; }, 1400);
   };
-  const names = [["bakery", "Bakery"], ["night", "Night sky"], ["tickets", "Tickets"]];
+  const names = [["book", "Open book"], ["stack", "Book stack"], ["bakery", "Bakery"], ["night", "Night sky"], ["tickets", "Tickets"]];
   document.body.insertAdjacentHTML("beforeend", `<nav class="drafts" aria-label="Drafts"><span>Drafts with invented data:</span>${
     names.map(([f, n]) => `<a href="${f}.html"${f === current ? ' aria-current="page"' : ""}>${n}</a>`).join("")}</nav>`);
 }
