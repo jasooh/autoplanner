@@ -46,6 +46,8 @@ It reads the places where Waterloo deadlines really are: LEARN, the course outli
 
 - Pastel purple is the accent. It is her favourite colour.
 - The deadlines page is a list with the details of one item beside it, chosen because it isn't crowded and is easy to see and use.
+- No captions that explain the interface, such as "Tests are dark" or "Click the right date". Small text is only for facts about her work, or for what is missing.
+- Say "Outline", not "the outline".
 
 ## Product Principles
 

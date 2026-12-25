@@ -28,7 +28,6 @@ h1 { font: 600 27px/1.2 var(--book); letter-spacing: -.02em; margin-bottom: 6px;
 .filter button:hover { background: #f7f4fe; }
 .filter [aria-pressed=true] { background: var(--ink); border-color: var(--ink); color: #fff; }
 .filter [aria-pressed=true]:hover { background: var(--ink); }
-.filter span { margin-left: 8px; color: var(--quiet); font-size: 14px; }
 /* Each class keeps one colour, always next to its name. */
 .c0 { --soft: #cfe0f5; --deep: #234f86; } .c1 { --soft: #f0dfb4; --deep: #6d4b0d; } .c2 { --soft: #f5d3dd; --deep: #8a2c50; }
 .c3 { --soft: #ddd2fa; --deep: #55359a; } .c4 { --soft: #cde6d9; --deep: #20573f; }
@@ -67,8 +66,7 @@ h2 { font-size: 15px; font-weight: 600; }
 .detail dd { margin: 0; font-weight: 600; }
 
 .month { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
-.month h2 { font: 600 19px/1.3 var(--book); }
-.key { margin: 0 auto 0 8px; color: var(--quiet); font-size: 14px; }
+.month h2 { margin-right: auto; font: 600 19px/1.3 var(--book); }
 .month button { border: 1px solid #c9c4d2; border-radius: 5px; padding: 3px 11px; background: #fff; font-weight: 600; font-size: 14px; }
 .month button:hover { background: #f7f4fe; }
 .month button:disabled { color: #8f8a99; border-color: var(--line); background: none; cursor: default; }
@@ -132,7 +130,6 @@ calendar-month::part(selected), calendar-month::part(selected):hover { backgroun
 #classes td .test[aria-pressed=true] { outline: 2px solid var(--ink); outline-offset: 1px; }
 #classes td b { display: block; font: 600 15px/1.3 var(--book); }
 #classes td span { color: var(--quiet); } #classes td .test span { color: #fff; }
-#classes td i { display: block; padding: 4px 7px; font-style: normal; font-size: 14px; color: #716b7d; }
 
 #attention { display: grid; grid-template-columns: 1fr 1fr; gap: 48px; }
 #attention h2 { padding-bottom: 6px; border-bottom: 1px solid var(--ink); margin-bottom: 12px; }
@@ -161,10 +158,9 @@ input { font: inherit; color: inherit; padding: 6px 9px; border-radius: 5px; bor
   .inside { padding-left: 0; }
   #attention { grid-template-columns: 1fr; gap: 28px; }
   #classes :is(table, tbody, tr, th, td) { display: block; } #classes thead { display: none; }
-  #classes tr { padding-bottom: 8px; } #classes td:has(i) { display: none; }
+  #classes tr { padding-bottom: 8px; } #classes td:empty { display: none; }
   #classes td::before { content: attr(data-week); font-size: 14px; color: var(--quiet); }
   #classes td button { margin-inline: -7px; width: calc(100% + 14px); }
-  .key { display: none; } .month h2 { margin-right: auto; }
   #calendar td { padding: 2px; height: 58px; }
   #calendar td button { padding: 3px; font-size: 12px; }
   #calendar td button span { display: none; }

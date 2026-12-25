@@ -62,10 +62,10 @@
     ? `<div class="two"><p>You chose ${long(i.day)}. ${i.two.map(([from, day]) => `${from} says ${long(day)}.`).join(" ")}</p>
         <button class="link" data-undo-date="${i.id}">Undo</button></div>`
     : `<div class="two">${i.two.map(([from, day]) => `<button class="date" data-use="${day}" data-for="${i.id}">${from} says<b>${long(day)}</b><span>Use</span></button>`).join("")}
-        <p>Click the right date, or ${picker(i, "pick another")}. Not sure? Check with your instructor.</p></div>`;
+        ${picker(i, "Another date")}</div>`;
   const full = (i) => `<h2>${i.title}</h2><p>${i.course}</p><dl>
     ${fact("When", `${weekday(i.day)}, ${date(i.day)}<br>${i.time === "Any time" ? "No time given" : i.time}<br>${left(days(i.day))}${i.id === 10 ? `<br>${picker(i, "Change date")}` : ""}`)}
-    ${fact("Room", i.room)}${i.test ? fact("Seat", i.seat ?? "Not posted yet. Seats usually appear 3 business days before.") : ""}
+    ${fact("Room", i.room)}${i.test ? fact("Seat", i.seat ?? "Not posted yet") : ""}
     ${fact("Worth", i.worth)}${fact("Date from", i.from === "you" ? "You added this date" : i.from)}</dl>
     ${i.two ? two(i) : ""}`;
 
@@ -88,11 +88,11 @@
       const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
       cells.push(`<td class="${day === TODAY ? "today" : day < TODAY ? "past" : ""}${d.getMonth() !== m - 1 ? " other" : ""}"><span class="n">${d.getDate()}</span>${
         all.filter((i) => i.day === day).map((i) => `<button data-id="${i.id}" data-course="${i.course}" class="${i.test ? "test" : ""}${colour(i)}" aria-pressed="${i.id === chosen}"
-          aria-label="${i.title}, ${i.course}, ${weekday(i.day)} ${date(i.day)}"><b>${i.course}</b><span>${i.title}</span></button>`).join("")}</td>`);
+          aria-label="${i.title}, ${i.course}${i.test ? ", test" : ""}, ${weekday(i.day)} ${date(i.day)}"><b>${i.course}</b><span>${i.title}</span></button>`).join("")}</td>`);
       d.setDate(d.getDate() + 1);
     } while (d.getMonth() === m - 1 || cells.length % 7);
     const weeks = Array.from({ length: cells.length / 7 }, (_, k) => `<tr>${cells.slice(k * 7, k * 7 + 7).join("")}</tr>`).join("");
-    return `<div class="month"><h2>${name}</h2><span class="key">Tests are dark</span>
+    return `<div class="month"><h2>${name}</h2>
       <button data-step="-1" ${m === 9 ? "disabled" : ""}>Previous</button><button data-step="1" ${m === 12 ? "disabled" : ""}>Next</button></div>
       <table><thead><tr>${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((w) => `<th scope="col">${w}</th>`).join("")}</tr></thead><tbody>${weeks}</tbody></table>`;
   }
@@ -105,17 +105,16 @@
       courses.map((c) => `<tr><th scope="row">${c}</th>${weeks.map(([name, from, to]) => {
         const here = all.filter((i) => i.course === c && days(i.day) >= from && days(i.day) < to);
         return `<td data-week="${name}">${here.map((i) => `<button data-id="${i.id}" class="${i.test ? "test" : ""}" aria-pressed="${i.id === chosen}"><b>${i.title}</b><span>${
-          days(i.day) < 7 ? weekday(i.day, "short") : date(i.day)}, ${i.time === "Any time" ? "no time given" : starts(i)}</span></button>`).join("") || "<i>Nothing due</i>"}</td>`;
+          days(i.day) < 7 ? weekday(i.day, "short") : date(i.day)}, ${i.time === "Any time" ? "no time given" : starts(i)}</span></button>`).join("")}</td>`;
       }).join("")}</tr>`).join("")}</tbody></table>`;
   }
 
-  function filter(every) {
-    const box = $(".filter"), only = [...picked][0];
+  function filter() {
+    const box = $(".filter");
     box.hidden = way === "3" || tab === "attention";
     box.className = `filter way${way}`;
     box.innerHTML = `<button data-class="" aria-pressed="${!picked.size}">All classes</button>${
-      courses.map((c, n) => `<button data-class="${c}" class="c${n}" aria-pressed="${picked.has(c)}">${c}</button>`).join("")}
-      <span role="status">${way === "1" && only ? `${every.length - every.filter((i) => i.course === only).length} from other classes hidden` : ""}</span>`;
+      courses.map((c, n) => `<button data-class="${c}" class="c${n}" aria-pressed="${picked.has(c)}">${c}</button>`).join("")}`;
   }
   // The second way fades what isn't picked, or isn't under the mouse.
   function fade(over) {
@@ -132,7 +131,7 @@
     $("#list").innerHTML = list(all);
     $("#calendar").innerHTML = calendar(all);
     if (way === "3") $("#classes").innerHTML = classes(all);
-    filter(every); fade();
+    filter(); fade();
     const pairs = every.filter((i) => i.two), open = pairs.filter((i) => !i.picked);
     $(".checks").innerHTML = pairs.map((i) => `<li><strong>${i.course} ${i.title} ${i.picked ? "is settled" : "has two dates"}</strong>${two(i)}</li>`).join("")
       + "<li><strong>EARTH 121 may be incomplete</strong><p>LEARN couldn't be read this time.</p></li>";
