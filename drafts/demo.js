@@ -59,17 +59,17 @@ export const sorted = () => [...items].sort((a, b) => a.day.localeCompare(b.day)
 
 /** The part that asks her for a date. `redraw` shows the new item. `choose`
     opens a date picker of the page's own. */
-export function asks(node, redraw, choose) {
+export function asks(node, redraw, choose, colour = () => "") {
   const added = items.find((i) => i.id === 10);
   node.innerHTML = `
     <h2>${added ? "Nothing else needs a date" : "One thing needs a date from you"}</h2>
-    <ul class="asks"><li><span class="course">ENGL 119</span> <strong>Essay draft</strong>
+    <ul class="asks"><li><span class="course${colour(essay)}">ENGL 119</span> <strong>Essay draft</strong>
       <p class="quiet">${added ? `You picked ${weekday(added.day)}, ${date(added.day)}.` : "Outline only says “Week 6, Oct 13-16”. Which day is it due?"}</p>
       <div class="choices">${added ? "<button data-undo>Undo</button>"
         : ["2026-10-13", "2026-10-14", "2026-10-15", "2026-10-16"].map((d) => `<button data-day="${d}">${weekday(d, "short")}, ${date(d)}</button>`).join("")
           + `<input type="date" aria-label="Another date" min="${TODAY}" hidden><button class="link" data-other>Another date</button>`}
       </div></li></ul>`;
-  const again = () => { redraw(); asks(node, redraw, choose); node.querySelector("button").focus({ preventScroll: true }); };
+  const again = () => { redraw(); asks(node, redraw, choose, colour); node.querySelector("button").focus({ preventScroll: true }); };
   const pick = (day) => { items.push({ ...essay, day }); again(); };
   node.onclick = ({ target }) => {
     if (target.dataset.day) pick(target.dataset.day);

@@ -30,7 +30,9 @@
   <aside class="detail" aria-live="polite"></aside>
 </main>
 </div></div>
-<div class="picker" popover aria-label="Pick a date"><calendar-date locale="en-CA" first-day-of-week="1"><calendar-month></calendar-month></calendar-date></div>
+<div class="picker" popover aria-label="Pick a date">
+  <div class="month"><h2 aria-live="polite"></h2><button data-flip="-1">Previous</button><button data-flip="1">Next</button></div>
+  <calendar-date locale="en-CA" first-day-of-week="1"><calendar-month></calendar-month></calendar-date></div>
 <script type="module">
   import "cally";
   import { asks, busy, date, days, items, lessonsOn, plus, sorted as byDay, TODAY, weekday } from "./demo.js";
@@ -246,8 +248,8 @@
     $("#calendar").innerHTML = calendar(all);
     filter(); upcoming();
     const pairs = every.filter((i) => i.two), open = pairs.filter((i) => !i.picked);
-    $(".checks").innerHTML = pairs.map((i) => `<li><strong>${i.course} ${i.title} ${i.picked ? "is settled" : "has two dates"}</strong>${two(i)}</li>`).join("")
-      + "<li><strong>EARTH 121 may be incomplete</strong><p>LEARN couldn't be read this time.</p></li>";
+    $(".checks").innerHTML = pairs.map((i) => `<li><span class="course${colour(i)}">${i.course}</span> <strong>${i.title} ${i.picked ? "is settled" : "has two dates"}</strong>${two(i)}</li>`).join("")
+      + `<li><span class="course${colour({ course: "EARTH 121" })}">EARTH 121</span> <strong>Some work may be missing</strong><p>LEARN couldn't be read this time.</p></li>`;
     const count = open.length + 1 + (items.some((i) => i.id === 10) ? 0 : 1);
     const badge = $("#tab-attention b");
     if (badge.textContent && +badge.textContent !== count) move("#tab-attention b", { transform: "scale(1.35)" }, 260);
@@ -283,10 +285,22 @@
     move(`#list [data-id="${id}"]`, { backgroundColor: "#cdbdf5" }, 700); move("main > .detail .two, .checks .two, .inside .two", { opacity: 0 });
     $(`${where()} [data-undo-date="${id}"], ${where()} [data-other]`)?.focus();
   }
+  const title = (day) => {
+    $(".picker h2").textContent = new Date(day + "T12:00").toLocaleDateString("en-CA", { month: "long", year: "numeric" });
+    $("[data-flip='-1']").disabled = day.slice(0, 7) <= TODAY.slice(0, 7);
+  };
+  $("calendar-date").addEventListener("focusday", (e) => title(e.detail.toISOString().slice(0, 10)));
+  $(".picker .month").onclick = ({ target }) => {
+    const cal = $("calendar-date"), step = +target.dataset.flip;
+    if (!step) return;
+    const [y, m] = cal.focusedDate.split("-").map(Number), to = new Date(Date.UTC(y, m - 1 + step, 1)).toISOString().slice(0, 10);
+    cal.focusedDate = to < TODAY ? TODAY : to; title(cal.focusedDate);
+    if (target.disabled) $("[data-flip='1']").focus();
+  };
   // A small calendar next to the link that opened it.
   function choose(link, day, done) {
     const box = $(".picker"), cal = $("calendar-date"), at = link.getBoundingClientRect();
-    cal.min = cal.today = TODAY; cal.value = day ?? ""; cal.focusedDate = day ?? "2026-10-13";
+    cal.min = cal.today = TODAY; cal.value = day ?? ""; cal.focusedDate = day ?? "2026-10-13"; title(cal.focusedDate);
     cal.onchange = () => { box.hidePopover(); done(cal.value); };
     box.showPopover();
     box.style.left = `${Math.max(8, Math.min(at.left, innerWidth - box.offsetWidth - 8))}px`;
@@ -352,7 +366,7 @@
   const ask = () => asks($(".ask"), () => {
     if (items.some((i) => i.id === 10)) chosen = 10;
     draw();
-  }, choose);
+  }, choose, colour);
   frame("planner"); draw(); ask();
   const link = (name, value, text, on) => {
     const to = new URLSearchParams(query); to.set(name, value);
