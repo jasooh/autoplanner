@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Autoplanner draft: Week planner</title>
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="week.css">
+</head>
+<body>
+<main>
+  <header class="bar"></header>
+  <p class="warn">EARTH 121: LEARN couldn't be read this time, so newer assignments may be missing.</p>
+  <section class="weeks" aria-label="This week and next week"></section>
+  <section class="chosen" aria-live="polite"></section>
+  <div class="below"><section class="ask"></section><section><h2>After that</h2><ul class="later"></ul></section></div>
+</main>
+<script type="module">
+  import { asks, date, days, frame, near, place, plus, sorted, weekday } from "./demo.js";
+  const $ = (s) => document.querySelector(s);
+  let chosen = 1;
+  const short = (i) => i.time.split(" to ")[0];
+  const block = (i) => `<button data-id="${i.id}" class="${i.test ? "exam" : "work"}" aria-pressed="${i.id === chosen}">
+    <strong>${i.title}</strong><span>${i.course}</span><span>${short(i)}</span>${i.test ? `<span>Room ${i.room}</span>` : ""}</button>`;
+  function draw() {
+    const all = sorted();
+    $(".weeks").innerHTML = [0, 7].map((start) => `<h2>${start ? "Next week" : "This week"}</h2><div class="week">${
+      Array.from({ length: 7 }, (_, n) => plus(start + n)).map((day) => {
+        const here = all.filter((i) => i.day === day);
+        return `<div class="day${days(day) ? "" : " today"}${here.length ? "" : " free"}"><h3>${days(day) ? weekday(day, "short") : "Today"} <span>${date(day)}</span></h3>${here.map(block).join("")}</div>`;
+      }).join("")}</div>`).join("");
+    const i = all.find((x) => x.id === chosen) ?? all[0];
+    $(".chosen").innerHTML = `<h2>${i.title}</h2><p>${near(i.day)}, ${date(i.day)}, ${i.time}</p><p>${i.course}</p>
+      ${place(i) ? `<p><strong>${place(i)}</strong></p>` : ""}${i.note ? `<p>${i.note}</p>` : ""}
+      <p class="from">${i.worth ? `Worth ${i.worth}. ` : ""}The date is from ${i.from}.</p>`;
+    $(".later").innerHTML = all.filter((x) => days(x.day) > 13).map((x) =>
+      `<li><span>${weekday(x.day, "short")}, ${date(x.day)}</span><button class="link" data-id="${x.id}">${x.title}</button><span class="course">${x.course}</span></li>`).join("");
+  }
+  document.querySelector("main").addEventListener("click", ({ target }) => {
+    const id = target.closest("[data-id]")?.dataset.id;
+    if (!id) return;
+    chosen = +id; draw();
+    document.querySelector(`[data-id="${id}"]`).focus({ preventScroll: true });
+    $(".chosen").scrollIntoView({ block: "nearest", behavior: "smooth" });
+  });
+  frame("week"); draw(); asks($(".ask"), draw);
+</script>
+</body>
+</html>

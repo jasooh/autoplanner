@@ -1,0 +1,65 @@
+/* Shared by the three drafts: colours, type and controls. Each draft has its
+   own file for the layout. */
+@font-face {
+  font-family: Figtree;
+  src: url("font/figtree-latin-wght-normal.woff2") format("woff2");
+  font-weight: 300 900;
+}
+:root {
+  --purple: #cdbdf5;        /* the accent: pastel purple */
+  --purple-strong: #b9a4ee; /* hover */
+  --purple-soft: #f1ecfd;   /* quiet fills */
+  --deep: #56409b;          /* links, tests, focus */
+  --ink: #251c3d;
+  --quiet: #635a7a;
+  --line: #e3ddef;
+  --warn: #8a3d12;
+  --warn-soft: #fdf0e7;
+  color-scheme: light;
+  font: 16px/1.5 Figtree, "Segoe UI", system-ui, sans-serif;
+  color: var(--ink);
+  background: #fff;
+  accent-color: var(--deep);
+}
+* { box-sizing: border-box; }
+body { margin: 0; font-variant-numeric: tabular-nums; padding-bottom: 64px; }
+h1, h2, h3, p, ul { margin: 0; padding: 0; }
+h1, h2, h3 { text-wrap: balance; line-height: 1.2; }
+ul { list-style: none; }
+::selection { background: var(--purple); }
+:focus-visible { outline: 3px solid var(--deep); outline-offset: 2px; }
+
+button, .button {
+  font: inherit; font-weight: 600; color: var(--ink); cursor: pointer;
+  background: #fff; border: 1px solid #c9bfe0; border-radius: 8px; padding: 8px 14px;
+  transition: background-color .15s, border-color .15s;
+}
+button:hover { background: var(--purple-soft); border-color: var(--purple-strong); }
+button:active { background: var(--purple); }
+button.main { background: var(--purple); border-color: var(--purple); }
+button.main:hover { background: var(--purple-strong); border-color: var(--purple-strong); }
+button:disabled { color: var(--quiet); background: var(--purple-soft); border-color: var(--line); cursor: default; }
+button.link { border: 0; padding: 4px 0; background: none; color: var(--deep); text-decoration: underline; text-underline-offset: 3px; }
+
+.quiet { color: var(--quiet); }
+.warn { color: var(--warn); background: var(--warn-soft); border-radius: 8px; padding: 10px 14px; }
+.course { color: var(--quiet); }
+.test { font-weight: 700; color: var(--deep); }
+
+.bar { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; }
+.bar h1 { font-size: 20px; }
+.bar .quiet { margin-left: auto; font-size: 15px; }
+
+.asks li { padding: 14px 0; border-top: 1px solid var(--line); }
+.asks .choices { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; align-items: center; }
+
+/* Only for comparing the drafts. Not part of the app. */
+.drafts {
+  position: fixed; inset: auto 0 0; display: flex; gap: 20px; justify-content: center;
+  padding: 10px 16px; background: var(--ink); color: #fff; font-size: 15px;
+}
+.drafts a { color: #fff; text-underline-offset: 3px; }
+.drafts a[aria-current] { font-weight: 700; text-decoration: none; color: var(--purple); }
+.drafts :focus-visible { outline-color: var(--purple); }
+@media (max-width: 560px) { .drafts span { display: none; } .bar .quiet { margin-left: 0; width: 100%; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; scroll-behavior: auto !important; } }

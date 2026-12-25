@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Autoplanner draft: Forecast</title>
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="forecast.css">
+</head>
+<body>
+<main>
+  <header class="bar"></header>
+  <section class="next" aria-label="What's due next"></section>
+  <p class="warn">EARTH 121: LEARN couldn't be read this time, so newer assignments may be missing.</p>
+  <section><h2>The next 10 days</h2><ul class="outlook"></ul></section>
+  <section class="ask"></section>
+  <section><h2>Later this term</h2><ul class="later"></ul></section>
+</main>
+<script type="module">
+  import { asks, date, days, frame, near, place, plus, sorted, weekday } from "./demo.js";
+  const $ = (s) => document.querySelector(s);
+  const when = (i) => ({ 0: "tonight", 1: "tomorrow" })[days(i.day)] ?? `on ${weekday(i.day)}`;
+  const item = (i) => `<li><strong class="${i.test ? "test" : ""}">${i.title}</strong> <span class="course">${i.course}</span>
+    <span class="time">${i.time}</span>${place(i) ? `<p>${place(i)}</p>` : ""}${i.note ? `<p class="quiet">${i.note}</p>` : ""}</li>`;
+  function draw() {
+    const all = sorted(), first = all[0], test = all.find((i) => i.test);
+    $(".next").innerHTML = `<h2>${first.title} is due ${when(first)}</h2>
+      <p>${first.course}, by ${first.time}</p>
+      <p class="then"><strong>Your next test is ${test.course} ${test.title}, ${when(test)}.</strong>
+      <br>${test.time} <span class="place">${place(test)}</span></p>`;
+    $(".outlook").innerHTML = Array.from({ length: 11 }, (_, n) => plus(n)).map((day) => {
+      const here = all.filter((i) => i.day === day);
+      return `<li class="${here.length ? "" : "free"}"><h3>${near(day)} <span>${date(day)}</span></h3>${
+        here.length ? `<ul>${here.map(item).join("")}</ul>` : "<p>Nothing due</p>"}</li>`;
+    }).join("");
+    $(".later").innerHTML = all.filter((i) => days(i.day) > 10).map((i) =>
+      `<li><h3>${weekday(i.day, "short")}, ${date(i.day)}</h3><ul>${item(i)}</ul></li>`).join("");
+  }
+  frame("forecast"); draw(); asks($(".ask"), draw);
+</script>
+</body>
+</html>

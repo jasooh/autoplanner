@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Autoplanner draft: List and details</title>
+<link rel="stylesheet" href="base.css">
+<link rel="stylesheet" href="list.css">
+</head>
+<body>
+<header class="bar"></header>
+<main>
+  <section class="all" aria-label="Your deadlines"><p class="warn">EARTH 121: LEARN couldn't be read this time, so newer assignments may be missing.</p>
+    <div class="groups"></div><div class="ask"></div></section>
+  <section class="detail" aria-live="polite"></section>
+</main>
+<script type="module">
+  import { asks, date, days, frame, near, place, sorted, weekday } from "./demo.js";
+  const $ = (s) => document.querySelector(s);
+  const narrow = matchMedia("(max-width: 760px)");
+  let chosen = 1;
+  const full = (i) => `<h2>${i.title}</h2><p class="where">${i.course}</p><dl>
+    <dt>When</dt><dd>${near(i.day)}, ${date(i.day)}<br>${i.time}</dd>
+    ${i.test ? `<dt>Room</dt><dd>${i.room}</dd><dt>Seat</dt><dd>${i.seat ?? "Not posted yet. Seats usually appear 3 business days before."}</dd>` : ""}
+    ${i.worth ? `<dt>Worth</dt><dd>${i.worth}</dd>` : ""}<dt>Date from</dt><dd>${i.from[0].toUpperCase() + i.from.slice(1)}</dd></dl>
+    ${i.note ? `<p class="warn">${i.note} Check with your instructor.</p>` : ""}`;
+  const groups = [["Today and tomorrow", (n) => n < 2], ["This week", (n) => n > 1 && n < 7], ["Next week", (n) => n > 6 && n < 14], ["Later", (n) => n > 13]];
+  function draw() {
+    const all = sorted(), i = all.find((x) => x.id === chosen) ?? all[0];
+    $(".groups").innerHTML = groups.map(([name, fits]) => {
+      const here = all.filter((x) => fits(days(x.day)));
+      return here.length ? `<h2>${name}</h2><ul>${here.map((x) => `<li><button data-id="${x.id}" aria-pressed="${x === i}">
+        <span class="day">${days(x.day) < 2 ? near(x.day) : weekday(x.day, "short")}<small>${date(x.day)}</small></span>
+        <span class="what"><strong>${x.title}</strong><small>${x.course}${x.test ? ", test" : ""}</small></span>
+        <span class="time">${x.time.split(" to ")[0]}</span></button>${x === i && narrow.matches ? `<div class="detail inside">${full(x)}</div>` : ""}</li>`).join("")}</ul>` : "";
+    }).join("");
+    $("main > .detail").innerHTML = full(i);
+  }
+  $(".groups").addEventListener("click", ({ target }) => {
+    const id = target.closest("[data-id]")?.dataset.id;
+    if (id) { chosen = +id; draw(); document.querySelector(`[data-id="${id}"]`).focus({ preventScroll: true }); }
+  });
+  narrow.onchange = draw;
+  frame("list"); draw(); asks($(".ask"), draw);
+</script>
+</body>
+</html>
