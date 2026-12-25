@@ -2,7 +2,7 @@
 
 use std::sync::LazyLock;
 
-use chrono::{DateTime, Datelike, Utc};
+use chrono::{DateTime, Datelike, Days, Months, NaiveDate, Utc};
 use chrono_tz::America::Toronto;
 use regex::Regex;
 use serde::{de::Error, Deserialize, Deserializer, Serialize, Serializer};
@@ -56,6 +56,19 @@ impl Term {
     pub fn months(self) -> std::ops::RangeInclusive<u32> {
         let start = u32::from(self.0 % 10);
         start..=start + 3
+    }
+
+    pub fn first(self) -> NaiveDate {
+        NaiveDate::from_ymd_opt(self.year(), *self.months().start(), 1).expect("a semester starts on a real day")
+    }
+
+    pub fn last(self) -> NaiveDate {
+        self.first() + Months::new(4) - Days::new(1)
+    }
+
+    /// Nothing can be dated outside the semester.
+    pub fn contains(self, day: NaiveDate) -> bool {
+        (self.first()..=self.last()).contains(&day)
     }
 
     pub fn name(self) -> String {

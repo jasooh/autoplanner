@@ -25,6 +25,8 @@ pub struct Merged {
     pub sources: Vec<(Source, String)>,
     /// Set when two sources disagree. The first date stays in `deadline`.
     pub other_date: Option<SourceDate>,
+    /// What each source says, also where they agree. At most one per source.
+    pub dates: Vec<SourceDate>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -193,10 +195,15 @@ fn carry_over(saved: &Merged, fresh: Merged, all_fresh: &[Merged]) -> Merged {
         return fresh;
     }
 
-    let mut dates = dates(&fresh);
-    dates.extend(
-        self::dates(saved).into_iter().filter(|d| missing.iter().any(|(s, _)| *s == d.source)),
-    );
+    let mut dates = fresh.dates.clone();
+    let main = source_date(&saved.deadline);
+    let site = |s: Source| s.site();
+    dates.extend(saved.dates.iter().filter(|&d| {
+        // Two parts of LEARN that agreed before are one voice: the part that
+        // was read now speaks for both.
+        let spoken_for = main.as_ref().is_some_and(|m| agree(m, d)) && fresh.sources.iter().any(|(s, _)| site(*s) == site(d.source));
+        missing.iter().any(|(s, _)| *s == d.source) && !spoken_for
+    }).cloned());
     let mut deadline = fresh.deadline;
     if missing.iter().any(|(s, _)| *s == Source::Odyssey) {
         // The others were renamed to match it.
@@ -211,12 +218,19 @@ fn carry_over(saved: &Merged, fresh: Merged, all_fresh: &[Merged]) -> Merged {
     build(deadline, sources, dates)
 }
 
-fn dates(m: &Merged) -> Vec<SourceDate> {
-    source_date(&m.deadline).into_iter().chain(m.other_date.clone()).collect()
-}
-
 fn source_date(d: &Deadline) -> Option<SourceDate> {
     d.due_at.map(|due_at| SourceDate { source: d.source, due_at, all_day: d.all_day })
+}
+
+/// An item as it was saved. Earlier versions kept only the dates that differ.
+pub(crate) fn saved(
+    deadline: Deadline,
+    sources: Vec<(Source, String)>,
+    other_date: Option<SourceDate>,
+    dates: Option<Vec<SourceDate>>,
+) -> Merged {
+    let dates = dates.unwrap_or_else(|| source_date(&deadline).into_iter().chain(other_date.clone()).collect());
+    Merged { deadline, sources, other_date, dates }
 }
 
 /// Combines items that are known to be the same deadline, most trusted first.
@@ -241,7 +255,7 @@ fn build(
 
     let mut main: Option<SourceDate> = None;
     let mut other_date = None;
-    for d in dates {
+    for d in dates.iter().cloned() {
         match &main {
             None => main = Some(d),
             Some(m) if agree(m, &d) => {
@@ -262,13 +276,13 @@ fn build(
     deadline.source_id = source_id;
     deadline.due_at = main.as_ref().map(|m| m.due_at);
     deadline.all_day = main.is_some_and(|m| m.all_day);
-    Merged { deadline, sources, other_date }
+    Merged { deadline, sources, other_date, dates }
 }
 
 /// Outlines usually give a day and LEARN gives a time, so a day agrees with
 /// any time on that day in Toronto. Seconds are ignored: one site says 11:59:00
 /// where another says 11:59:59.
-fn agree(a: &SourceDate, b: &SourceDate) -> bool {
+pub(crate) fn agree(a: &SourceDate, b: &SourceDate) -> bool {
     if a.all_day || b.all_day {
         let day = |d: &SourceDate| d.due_at.with_timezone(&Toronto).date_naive();
         day(a) == day(b)
@@ -280,8 +294,12 @@ fn agree(a: &SourceDate, b: &SourceDate) -> bool {
 type Key = (String, String);
 
 pub(crate) fn key(d: &Deadline) -> Key {
-    let course = d.course.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect();
-    (course, normal_title(&d.title))
+    key_of(&d.course, &d.title)
+}
+
+pub(crate) fn key_of(course: &str, title: &str) -> Key {
+    let course = course.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect();
+    (course, normal_title(title))
 }
 
 /// Punctuation becomes a space, not nothing, so "Quiz 1.0" is not "Quiz 10".
@@ -609,5 +627,36 @@ mod tests {
         assert_eq!(diff(&exam(Some("K-98")), &outline), []);
         let kept = reconcile(&exam(Some("K-98")), &outline).remove(0).after;
         assert_eq!(kept.deadline.sitting.unwrap().seat.as_deref(), Some("K-98"));
+    }
+
+    fn days(m: &Merged) -> Vec<(Source, Option<DateTime<Utc>>)> {
+        m.dates.iter().map(|d| (d.source, Some(d.due_at))).collect()
+    }
+
+    #[test]
+    fn every_source_keeps_its_own_date() {
+        let crowdmark = Deadline { source: Source::Crowdmark, ..learn("c1", "A3", FEB5_LATE) };
+        let m = merge(vec![crowdmark, learn("1", "A3", FEB3_LATE)], vec![outline("o1", "A3", Some(FEB3_DAY))]);
+        assert_eq!(
+            days(&m[0]),
+            [(Source::LearnDropbox, at(FEB3_LATE)), (Source::Crowdmark, at(FEB5_LATE)), (Source::Outline, at(FEB3_DAY))]
+        );
+    }
+
+    #[test]
+    fn a_source_that_was_not_read_keeps_its_date() {
+        let saved = merge(vec![learn("1", "A3", FEB3_LATE)], vec![outline("o1", "A3", Some(FEB3_DAY))]);
+        let moved = &reconcile(&saved, &merge(vec![learn("1", "A3", FEB5_LATE)], vec![]))[0].after;
+        assert_eq!(moved.deadline.due_at, at(FEB5_LATE));
+        assert_eq!(moved.other_date.as_ref().map(|o| Some(o.due_at)), Some(at(FEB3_DAY)));
+    }
+
+    #[test]
+    fn learn_does_not_disagree_with_its_own_old_date() {
+        let calendar = Deadline { source: Source::LearnCalendar, ..learn("7", "A3", FEB3_LATE) };
+        let saved = merge(vec![learn("1", "A3", FEB3_LATE), calendar], vec![]);
+        // The calendar was not read this time.
+        let moved = &reconcile(&saved, &merge(vec![learn("1", "A3", FEB5_LATE)], vec![]))[0].after;
+        assert_eq!((moved.sources.len(), &moved.other_date), (2, &None));
     }
 }

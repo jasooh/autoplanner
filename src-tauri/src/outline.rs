@@ -20,6 +20,7 @@ use regex::{Captures, Regex};
 use scraper::{ElementRef, Html, Node, Selector};
 use serde::Serialize;
 
+use crate::lessons::{self, Meeting};
 use crate::merge::normal_title;
 use crate::types::{course_codes, Deadline, Source};
 
@@ -41,6 +42,8 @@ pub struct Outline {
     pub items: Vec<Deadline>,
     /// Lines about a deadline or test with a date that is not in `items`.
     pub mentions: Vec<String>,
+    /// The class schedule, with every section.
+    pub meetings: Vec<Meeting>,
 }
 
 /// What the top of the page says it is.
@@ -123,7 +126,9 @@ pub fn parse_outline(html: &str) -> Result<Outline, OutlineProblem> {
         }
     }
 
-    if items.is_empty() && mentions.is_empty() && !tables.iter().any(|t| t.kind == Kind::Marks) {
+    let schedule = tables.iter().filter(|t| t.kind == Kind::Schedule);
+    let meetings: Vec<Meeting> = schedule.flat_map(|t| lessons::read(t.rows.iter().map(|r| row_cells(r)), heading.year, &heading.months)).collect();
+    if meetings.is_empty() && items.is_empty() && mentions.is_empty() && !tables.iter().any(|t| t.kind == Kind::Marks) {
         return Err(OutlineProblem::NoDates);
     }
     let mut seen: HashMap<String, usize> = HashMap::new();
@@ -134,7 +139,7 @@ pub fn parse_outline(html: &str) -> Result<Outline, OutlineProblem> {
             item.source_id += &format!(" ({n})");
         }
     }
-    Ok(Outline { courses: heading.courses.clone(), term: heading.term.clone(), items, mentions })
+    Ok(Outline { courses: heading.courses.clone(), term: heading.term.clone(), items, mentions, meetings })
 }
 
 /// What became of a line of the outline.
@@ -488,6 +493,10 @@ fn share_weights(items: &mut Vec<Deadline>) {
         }
         items.remove(i);
     }
+}
+
+fn row_cells(row: &[Cell]) -> Vec<String> {
+    row.iter().map(|c| c.join(" ")).collect()
 }
 
 fn row_text(row: &[Cell]) -> String {

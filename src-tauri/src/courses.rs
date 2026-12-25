@@ -33,7 +33,7 @@ pub struct Course {
 }
 
 /// Whether LEARN has anything to read for a course.
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum OnLearn {
     Open,
     OpensLater(Option<DateTime<Utc>>),

@@ -1,17 +1,18 @@
 //! One whole check of a semester: every chosen course, every part, and
 //! Crowdmark.
 
-use std::{future::Future, sync::OnceLock};
+use std::{collections::BTreeMap, future::Future, sync::OnceLock};
 
 use chrono::{DateTime, Utc};
 use futures_util::{stream, FutureExt, StreamExt};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use tauri::Url;
 
 use crate::access::Access;
 use crate::courses::{add_crowdmark, combine, hidden, suggested, Choices, Course, CourseList, OnLearn};
 use crate::crowdmark::{self, Enrolled};
 use crate::learn::{Course as Unit, Learn};
+use crate::lessons::Meeting;
 use crate::odyssey;
 use crate::outline_site::{self, Listed};
 use crate::session::{whoami, Problem};
@@ -21,7 +22,7 @@ use crate::types::Deadline;
 /// Courses asked about at the same time, to go easy on LEARN.
 const AT_ONCE: usize = 3;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Part {
     Assignments,
     Quizzes,
@@ -32,13 +33,13 @@ pub enum Part {
     Odyssey,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Trouble {
     pub part: Part,
     pub problem: Problem,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub enum OutlineState {
     /// Read, with this many items. Some may have no date yet.
     Read { found: usize, undated: usize },
@@ -53,7 +54,7 @@ pub enum OutlineState {
     Unknown,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct CourseReport {
     pub course: String,
     pub on_learn: OnLearn,
@@ -64,6 +65,18 @@ pub struct CourseReport {
     /// Lines of the outline with a date that this app could not place.
     pub mentions: Vec<String>,
     pub problems: Vec<Trouble>,
+}
+
+/// How far a check is, for the main window.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+#[serde(tag = "step", rename_all = "lowercase")]
+pub enum Progress<'a> {
+    /// The courses that are going to be read, and the sites that could not say
+    /// which there are.
+    Listed { courses: Vec<&'a str>, crowdmark: bool, failed: Vec<Part> },
+    Course { report: &'a CourseReport },
+    /// What is not about one course.
+    Rest { part: Part, ok: bool },
 }
 
 /// The sites to read. All but LEARN are extra.
@@ -87,6 +100,8 @@ pub struct Check {
     pub read: Vec<String>,
     /// Every course of every semester.
     pub list: CourseList,
+    /// The class schedules of the outlines that were read, by course.
+    pub meetings: BTreeMap<String, Vec<Meeting>>,
     /// Problems that are not about one course.
     pub problems: Vec<Trouble>,
     /// A later semester the student could switch to.
@@ -161,8 +176,8 @@ pub async fn outlines_of(sites: &Sites<'_>, course: &Course) -> Result<Vec<Liste
     }
 }
 
-/// Reads everything for the chosen courses of one semester. `on_course` hears
-/// about each course as it finishes. Courses in `already`, by ID, are left as
+/// Reads everything for the chosen courses of one semester. `on` hears
+/// about everything as it finishes. Courses in `already`, by ID, are left as
 /// they were saved.
 ///
 /// Fails only if the course list itself cannot be read. Everything after that
@@ -173,7 +188,7 @@ pub async fn check(
     choices: &Choices,
     already: &[String],
     now: DateTime<Utc>,
-    on_course: impl Fn(&CourseReport) + Sync,
+    on: impl Fn(Progress) + Sync,
 ) -> Result<Check, Problem> {
     let learn = sites.learn;
     let listing = list_courses(sites, now).await?;
@@ -186,6 +201,12 @@ pub async fn check(
         .into_iter()
         .filter(|c| c.term.is_none_or(|t| t == term))
         .partition(|c| c.picked(choices) && !already.contains(&c.id()));
+    let failed = [(Part::Outline, outline_problem), (Part::Crowdmark, list.crowdmark_problem)];
+    on(Progress::Listed {
+        courses: courses.iter().map(|c| c.code.as_str()).collect(),
+        crowdmark: listing.crowdmark.is_some(),
+        failed: failed.into_iter().filter(|(_, p)| p.is_some()).map(|(part, _)| part).collect(),
+    });
     // Saved before, or not wanted.
     let skip = |code: &String| {
         hidden.contains(code) || others.iter().any(|c| c.code == *code && already.contains(&c.id()))
@@ -198,12 +219,15 @@ pub async fn check(
     // the stream creates them.
     let requests: Vec<_> = courses
         .iter()
-        .map(|c| check_course(sites, c, outline_problem.is_some(), &stopped, &on_course).boxed())
+        .map(|c| check_course(sites, c, outline_problem.is_some(), &stopped, &on).boxed())
         .collect();
     let done: Vec<_> = stream::iter(requests).buffered(AT_ONCE).collect().await;
 
-    let (mut reports, mut deadlines, mut outlines) = (vec![], vec![], vec![]);
-    for (report, found, from_outline) in done {
+    let (mut reports, mut deadlines, mut outlines, mut meetings) = (vec![], vec![], vec![], BTreeMap::new());
+    for (report, found, from_outline, classes) in done {
+        if let Some(classes) = classes {
+            meetings.insert(report.course.clone(), classes);
+        }
         reports.push(report);
         deadlines.extend(found);
         outlines.extend(from_outline);
@@ -213,6 +237,7 @@ pub async fn check(
     let content = ask(learn, &stopped, learn.content(&units)).await;
     let mut problems = vec![];
     for (part, result) in [(Part::Calendar, calendar), (Part::Content, content)] {
+        on(Progress::Rest { part, ok: result.is_ok() });
         match result {
             Ok(found) => deadlines.extend(found),
             Err(problem) => problems.push(Trouble { part, problem }),
@@ -236,7 +261,9 @@ pub async fn check(
         None => {}
     }
     if let Some((access, base)) = sites.odyssey {
-        match odyssey::read(access, base).await {
+        let exams = odyssey::read(access, base).await;
+        on(Progress::Rest { part: Part::Odyssey, ok: exams.is_ok() });
+        match exams {
             Ok(exams) => {
                 // An exam without a date is from the newest semester listed.
                 let newest = exams.iter().filter_map(|e| e.deadline.due_at).max().unwrap_or(now);
@@ -258,7 +285,7 @@ pub async fn check(
     let half = problems.iter().any(|t| matches!(t.part, Part::Calendar | Part::Content | Part::Outline));
     let read = courses.iter().zip(&reports).filter(|(_, r)| !half && r.problems.is_empty());
     let read = read.map(|(c, _)| c.id()).collect();
-    Ok(Check { deadlines, outlines, courses: reports, hidden, read, list, problems, newer })
+    Ok(Check { deadlines, outlines, courses: reports, hidden, read, list, meetings, problems, newer })
 }
 
 async fn check_course(
@@ -266,8 +293,8 @@ async fn check_course(
     course: &Course,
     no_outline_site: bool,
     stopped: &OnceLock<Problem>,
-    on_course: &(impl Fn(&CourseReport) + Sync),
-) -> (CourseReport, Vec<Deadline>, Vec<Deadline>) {
+    on: &(impl Fn(Progress) + Sync),
+) -> (CourseReport, Vec<Deadline>, Vec<Deadline>, Option<Vec<Meeting>>) {
     let learn = sites.learn;
     let (mut found, mut problems) = (vec![], vec![]);
     for unit in course.open_units() {
@@ -284,6 +311,7 @@ async fn check_course(
     }
 
     let (mut from_outline, mut mentions): (Vec<Deadline>, Vec<String>) = (vec![], vec![]);
+    let mut meetings = None;
     let mut outline = if no_outline_site { OutlineState::Unknown } else { OutlineState::Missing };
     let (access, base) = sites.outline;
     let mut listed = vec![];
@@ -306,8 +334,14 @@ async fn check_course(
                 let items = read.items.into_iter();
                 from_outline.extend(items.map(|d| Deadline { course: course.code.clone(), ..d }));
                 mentions.extend(read.mentions);
+                meetings.get_or_insert_with(Vec::new).extend(read.meetings);
                 let undated = from_outline.iter().filter(|d| d.due_at.is_none()).count();
-                outline = OutlineState::Read { found: from_outline.len(), undated };
+                // It may have nothing but the class schedule.
+                outline = if from_outline.is_empty() && mentions.is_empty() {
+                    OutlineState::NoDates
+                } else {
+                    OutlineState::Read { found: from_outline.len(), undated }
+                };
             }
             Ok(None) if outline == OutlineState::Missing => outline = OutlineState::NoDates,
             Ok(None) => {}
@@ -327,8 +361,8 @@ async fn check_course(
         mentions,
         problems,
     };
-    on_course(&report);
-    (report, found, from_outline)
+    on(Progress::Course { report: &report });
+    (report, found, from_outline, meetings)
 }
 
 /// Makes one request, unless an earlier one showed that it cannot work.
@@ -406,7 +440,7 @@ mod tests {
             ]"#),
             "/viewer/view/a1" => {
                 let page = include_str!("../../fixtures/outline.html");
-                response("200 OK", "", &page.replace("Fall 2026", "Winter 2027"))
+                response("200 OK", "", &page.replace("Fall 2026", "Winter 2027").replace("Sep 9 - Dec 8", "Jan 6 - Apr 6"))
             }
             p if p.starts_with("/viewer/api/search/?q=") => response("200 OK", "", "[]"),
             other => panic!("{other} should not be opened"),
@@ -455,8 +489,12 @@ mod tests {
         let sites =
             Sites { learn: &learn_at(&server), outline: (&outline, &outline_base), crowdmark: None, odyssey: None };
         let heard = Mutex::new(vec![]);
-        let c = check(&sites, winter(), &Choices::new(), &[], now(), |r| {
-            heard.lock().unwrap().push(r.course.clone())
+        let c = check(&sites, winter(), &Choices::new(), &[], now(), |p| {
+            heard.lock().unwrap().push(match p {
+                Progress::Listed { courses, crowdmark, failed } => format!("{courses:?} {crowdmark} {failed:?}"),
+                Progress::Course { report } => report.course.clone(),
+                Progress::Rest { part, ok } => format!("{part:?} {ok}"),
+            })
         })
         .await
         .unwrap();
@@ -466,7 +504,10 @@ mod tests {
             shown,
             [("CS 136", 1, OutlineState::Read { found: 5, undated: 5 }), ("STAT 230", 1, OutlineState::Missing)]
         );
-        assert_eq!(heard.lock().unwrap().len(), 2);
+        let mut heard = heard.into_inner().unwrap();
+        heard[1..3].sort();
+        assert_eq!(heard, [r#"["CS 136", "STAT 230"] false []"#, "CS 136", "STAT 230", "Calendar true", "Content true"]);
+        assert_eq!(c.meetings["CS 136"].len(), 1);
         assert_eq!((c.deadlines.len(), c.outlines.len()), (2, 5));
         assert_eq!((c.problems, c.newer), (vec![], None));
     }

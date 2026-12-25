@@ -20,6 +20,18 @@ pub enum Source {
     Outline,
 }
 
+impl Source {
+    /// The site, as the student knows it.
+    pub fn site(self) -> &'static str {
+        match self {
+            Source::Odyssey => "Odyssey",
+            Source::Crowdmark => "Crowdmark",
+            Source::Outline => "Outline",
+            _ => "LEARN",
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Deadline {
     pub source: Source,
