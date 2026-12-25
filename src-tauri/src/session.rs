@@ -16,7 +16,7 @@ use crate::access::Access;
 pub const LEARN: &str = "https://learn.uwaterloo.ca";
 
 /// Why a request gave no data. An empty answer is never one of these.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Problem {
     SignedOut,
     /// No answer at all.

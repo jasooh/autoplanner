@@ -7,7 +7,7 @@
 use std::sync::LazyLock;
 
 use regex::Regex;
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use tauri::Url;
 
 use crate::access::Access;
@@ -18,7 +18,7 @@ use crate::types::course_codes;
 
 pub const OUTLINE: &str = "https://outline.uwaterloo.ca";
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Listed {
     /// Cross-listed courses have several.
     pub codes: Vec<String>,

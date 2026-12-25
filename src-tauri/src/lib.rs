@@ -27,7 +27,7 @@ use tokio::sync::{Mutex, MutexGuard};
 
 use access::Access;
 use check::{CourseReport, OutlineState, Part, Sites, Trouble};
-use courses::{Choices, Semesters};
+use courses::{Choices, CourseList, Semesters};
 use learn::Learn;
 use merge::Change;
 use own::{About, Hidden, Lines, Own, Shown, Unclear, View};
@@ -91,6 +91,8 @@ struct Saved {
     last_checked: Option<String>,
     /// Whether to include Crowdmark. `None` until the student has chosen.
     crowdmark: Option<bool>,
+    /// Codes of ticked courses that have not been read, or not completely.
+    unread: Vec<String>,
 }
 
 #[derive(Serialize)]
@@ -100,8 +102,6 @@ struct Checked {
     /// Nothing was saved before, so everything is new.
     first: bool,
     courses: Vec<CourseReport>,
-    /// Courses that were not checked because Crowdmark doesn't have them.
-    left_out: Vec<String>,
     problems: Vec<Trouble>,
     /// A later semester the student could switch to.
     newer: Option<Term>,
@@ -116,6 +116,9 @@ const SEMESTER: &str = "semester";
 const HIDDEN: &str = "hidden";
 const OWN: &str = "own";
 const LINES: &str = "unclear_lines";
+const COURSES: &str = "courses";
+/// IDs of the courses that are saved completely.
+const READ: &str = "read";
 
 fn database(app: &AppHandle) -> Result<Connection, Failure> {
     let folder = app.path().app_data_dir().map_err(anyhow::Error::from)?;
@@ -149,7 +152,9 @@ fn read_saved(db: &Connection) -> Result<Saved, Failure> {
     view.unclear.retain(|u| !hidden.contains(&u.course));
     view.hidden.retain(|h| !hidden.contains(&h.course));
     let View { deadlines, unclear, hidden } = view;
+    let unread = semester.map(|t| unread(db, t)).transpose()?.unwrap_or_default();
     Ok(Saved {
+        unread,
         semester,
         deadlines,
         unclear,
@@ -162,6 +167,29 @@ fn read_saved(db: &Connection) -> Result<Saved, Failure> {
 fn json_setting<T: DeserializeOwned + Default>(db: &Connection, key: &str) -> Result<T, Failure> {
     let text = store::setting(db, key)?;
     Ok(text.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default())
+}
+
+fn set_json(db: &Connection, key: &str, value: &impl Serialize) -> Result<(), Failure> {
+    let text = serde_json::to_string(value).map_err(anyhow::Error::from)?;
+    Ok(store::set_setting(db, key, &text)?)
+}
+
+fn unread(db: &Connection, term: Term) -> Result<Vec<String>, Failure> {
+    let (list, choices): (Option<CourseList>, Choices) = (json_setting(db, COURSES)?, json_setting(db, CHOICES)?);
+    let read: Vec<String> = json_setting(db, &of(term, READ))?;
+    let courses = list.map(|l| l.courses).unwrap_or_default();
+    let here = courses.iter().filter(|c| c.term.is_none_or(|t| t == term) && c.picked(&choices));
+    Ok(here.filter(|c| !read.contains(&c.id())).map(|c| c.code.clone()).collect())
+}
+
+/// Saves the course list, unless it lacks the outline site's courses and an
+/// earlier one has them.
+fn save_list(db: &Connection, list: &CourseList) -> Result<(), Failure> {
+    let before: Option<CourseList> = json_setting(db, COURSES)?;
+    if list.outline_problem.is_some() && before.is_some_and(|b| b.outline_problem.is_none()) {
+        return Ok(());
+    }
+    set_json(db, COURSES, list)
 }
 
 /// Unlike other settings, these can't be collected again, so a fault is an
@@ -217,8 +245,10 @@ fn claim(db: &Connection, user: &User, replace: bool) -> Result<(), Failure> {
 fn choose(db: &Connection, term: Term, changed: Choices) -> Result<(), Failure> {
     let mut all: Choices = json_setting(db, CHOICES)?;
     all.extend(changed);
-    let text = serde_json::to_string(&all).map_err(anyhow::Error::from)?;
-    store::set_setting(db, CHOICES, &text)?;
+    set_json(db, CHOICES, &all)?;
+    if let Some(list) = json_setting::<Option<CourseList>>(db, COURSES)? {
+        set_json(db, &of(term, HIDDEN), &courses::hidden(&list.courses, term, &all))?;
+    }
     store::set_setting(db, SEMESTER, &term.code())?;
     Ok(())
 }
@@ -326,7 +356,17 @@ impl Opened {
     }
 }
 
-/// What the student can choose from. `replace` forgets another student's data.
+/// What the student can choose from, as last read. `None` if it never was.
+#[tauri::command]
+fn known_semesters(app: AppHandle) -> Result<Option<Semesters>, Failure> {
+    let db = database(&app)?;
+    let list: Option<CourseList> = json_setting(&db, COURSES)?;
+    let choices = json_setting(&db, CHOICES)?;
+    Ok(list.map(|l| courses::semesters(&l, &choices, Utc::now())))
+}
+
+/// Reads what the student can choose from. `replace` forgets another student's
+/// data.
 #[tauri::command]
 async fn semesters(
     app: AppHandle,
@@ -336,10 +376,10 @@ async fn semesters(
     let _running = running.start()?;
     let (opened, _) = Opened::new(&app, replace).await?;
     let now = Utc::now();
-    let listing = check::list_courses(&opened.sites(), now).await?;
-    let choices = json_setting(&database(&app)?, CHOICES)?;
-    let problems = (listing.outline_problem(), listing.crowdmark_problem());
-    Ok(courses::semesters(&listing.courses, problems.0, problems.1, &choices, now))
+    let list = check::list_courses(&opened.sites(), now).await?.list(now);
+    let db = database(&app)?;
+    save_list(&db, &list)?;
+    Ok(courses::semesters(&list, &json_setting(&db, CHOICES)?, now))
 }
 
 /// Remembers the semester, and which courses are ticked, by course ID.
@@ -356,39 +396,46 @@ fn chosen(app: &AppHandle) -> Result<(Term, Choices), Failure> {
     Ok((semester(&db)?.ok_or(Failure::NoSemester)?, json_setting(&db, CHOICES)?))
 }
 
+/// Reads the chosen semester. With `missing`, only the courses that are not
+/// saved yet.
 #[tauri::command]
-async fn check(app: AppHandle, running: State<'_, Running>) -> Result<Checked, Failure> {
+async fn check(app: AppHandle, running: State<'_, Running>, missing: bool) -> Result<Checked, Failure> {
     let _running = running.start()?;
     let (opened, user) = Opened::new(&app, false).await?;
     let (term, choices) = chosen(&app)?;
     let now: DateTime<Utc> = Utc::now();
-    let result = check::check(&opened.sites(), term, &choices, now, |course| {
+    let mut read: Vec<String> = if missing { json_setting(&database(&app)?, &of(term, READ))? } else { vec![] };
+    let everything = read.is_empty();
+    let result = check::check(&opened.sites(), term, &choices, &read, now, |course| {
         let _ = app.emit_to("main", "course-checked", course);
     })
     .await?;
     sign_in::close_all(&app)?;
 
     let db = database(&app)?;
-    let codes = serde_json::to_string(&result.hidden).map_err(anyhow::Error::from)?;
-    store::set_setting(&db, &of(term, HIDDEN), &codes)?;
+    set_json(&db, &of(term, HIDDEN), &result.hidden)?;
+    save_list(&db, &result.list)?;
+    read.extend(result.read);
+    set_json(&db, &of(term, READ), &read)?;
     let before = store::load(&db, &term.code())?;
     let fresh = merge::merge(result.deadlines, result.outlines);
     let changes = merge::diff(&before, &fresh);
     store::save(&db, &term.code(), &fresh)?;
-    let read = result.courses.iter().filter(|c| {
+    let with_outline = result.courses.iter().filter(|c| {
         matches!(c.outline, OutlineState::Read { .. })
             && !c.problems.iter().any(|t| t.part == Part::Outline)
     });
-    let read: Vec<&str> = read.map(|c| c.course.as_str()).collect();
-    store::forget_gone(&db, &term.code(), &read, &fresh)?;
+    let with_outline: Vec<&str> = with_outline.map(|c| c.course.as_str()).collect();
+    store::forget_gone(&db, &term.code(), &with_outline, &fresh)?;
     save_lines(&db, term, &result.courses)?;
-    store::set_setting(&db, &of(term, LAST_CHECKED), &now.to_rfc3339())?;
+    if everything {
+        store::set_setting(&db, &of(term, LAST_CHECKED), &now.to_rfc3339())?;
+    }
     Ok(Checked {
         name: user.name,
         changes,
         first: before.is_empty(),
         courses: result.courses,
-        left_out: result.left_out,
         problems: result.problems,
         newer: result.newer,
         saved: read_saved(&db)?,
@@ -447,6 +494,7 @@ pub fn run() {
             sign_in,
             show_sign_in,
             cancel_sign_in,
+            known_semesters,
             semesters,
             choose_semester,
             check,
@@ -485,7 +533,7 @@ mod tests {
         assert!(matches!(claim(&db, &user("2"), false), Err(Failure::DifferentStudent(_))));
         assert_eq!(read_saved(&db).unwrap().deadlines.len(), 1, "nothing is lost by asking");
         claim(&db, &user("2"), true).unwrap();
-        let empty = Saved { semester: None, deadlines: vec![], unclear: vec![], hidden: vec![], last_checked: None, crowdmark: Some(false) };
+        let empty = Saved { semester: None, deadlines: vec![], unclear: vec![], hidden: vec![], last_checked: None, crowdmark: Some(false), unread: vec![] };
         assert_eq!(read_saved(&db).unwrap(), empty);
         assert_eq!(json_setting::<Choices>(&db, CHOICES).unwrap(), Choices::new());
         claim(&db, &user("2"), false).unwrap();
@@ -557,5 +605,37 @@ mod tests {
         store::set_setting(&db, &of(term("1271"), HIDDEN), r#"["CS 136"]"#).unwrap();
         assert_eq!(read_saved(&db).unwrap().deadlines, []);
         assert_eq!(store::load(&db, "1271").unwrap().len(), 1);
+    }
+
+    #[test]
+    fn choosing_other_courses_needs_only_what_is_missing() {
+        let db = db();
+        let winter = term("1271");
+        let list = |codes: &[&str], outline_problem| CourseList {
+            courses: courses::combine(vec![], codes.iter().map(|c| outline_site::Listed {
+                codes: vec![c.to_string()],
+                title: "Made up".into(),
+                term: winter,
+                path: None,
+            }).collect()),
+            outline_problem,
+            crowdmark_problem: None,
+            listed_at: Utc::now(),
+        };
+        save_list(&db, &list(&["CS 136", "STAT 230"], None)).unwrap();
+        // A worse list doesn't replace it.
+        save_list(&db, &list(&["CS 136"], Some(session::Problem::Down))).unwrap();
+        store::save(&db, "1271", &merge::merge(vec![learn("1", "A3", FEB3_LATE)], vec![])).unwrap();
+        set_json(&db, &of(winter, READ), &["1271 CS 136"]).unwrap();
+
+        let tick = |cs, stat| {
+            choose(&db, winter, Choices::from([("1271 CS 136".into(), cs), ("1271 STAT 230".into(), stat)])).unwrap();
+            let saved = read_saved(&db).unwrap();
+            (saved.deadlines.len(), saved.unread)
+        };
+        assert_eq!(tick(true, true), (1, vec!["STAT 230".to_owned()]));
+        assert_eq!(tick(true, false), (1, vec![]));
+        assert_eq!(tick(false, false), (0, vec![]), "hidden at once");
+        assert_eq!(tick(true, false), (1, vec![]), "and back without reading it again");
     }
 }

@@ -9,6 +9,7 @@ fn main() {
         "sign_in",
         "show_sign_in",
         "cancel_sign_in",
+        "known_semesters",
         "semesters",
         "choose_semester",
         "check",

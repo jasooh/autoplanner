@@ -2,7 +2,7 @@
 
 ## Status
 
-Work is on the branch `claude/deadline-poc`. The app signs in to LEARN, outline.uwaterloo.ca, Crowdmark and Odyssey (exam times and seats), asks which semester and courses to check, then collects, saves and shows the deadlines. The design is in [docs/learn-flow.md](docs/learn-flow.md). The look is "Course lines", board B of the Figma file.
+Work is on the branch `claude/deadline-poc`. The app signs in to LEARN, outline.uwaterloo.ca, Crowdmark and Odyssey (exam times and seats), asks which semester and courses to check, then collects, saves and shows the deadlines. The design is in [docs/learn-flow.md](docs/learn-flow.md). The look is plain on purpose while features are still being built. A styled version, "Course lines" (board B of the Figma file), is in commit `cbedd01`.
 
 **Passed**
 
@@ -20,7 +20,7 @@ Work is on the branch `claude/deadline-poc`. The app signs in to LEARN, outline.
 **Untested**
 
 - Odyssey's real sign-in, and what its page looks like with no assessments.
-- The new look on a real Mac or Windows PC.
+- The course list from both sites, and the saved course list, with a real account.
 - The outline site's sign-in and its real answers, and the semester screen on a Mac.
 - Crowdmark on the real site, and how long a session lasts.
 - The screens for a different student, skipping Crowdmark or outlines, and signing in again to only one site were not clicked through.
@@ -61,7 +61,7 @@ This needs `nsis`, `gcc-mingw-w64-x86-64` and the Rust target `x86_64-pc-windows
    cd autoplanner && npm install
    ```
 
-3. Check that the tests pass on a Mac. Expect 161 passed and 2 ignored.
+3. Check that the tests pass on a Mac. Expect 165 passed and 2 ignored.
 
    ```bash
    (cd src-tauri && cargo test)
@@ -172,21 +172,29 @@ Differences from the design are listed in section 11 of docs/learn-flow.md.
 
 ## Semesters
 
-- **Crowdmark decides which courses are current.** The owner asked to try this instead of LEARN's list. LEARN is still read for those courses' assignments and quizzes. A course that only LEARN or the outline site has is named on the main screen as not checked, and can be ticked under "Change semester or courses". If Crowdmark is off, fails, or has nothing for the semester, LEARN's list is used as before. Cost: a course that doesn't use Crowdmark has to be ticked once.
+- **The outline site's courses come first, and LEARN fills the gaps.** The owner asked for both. A course that the outline site doesn't list is added from LEARN, then from Crowdmark, ticked, and marked "added from LEARN" or "added from Crowdmark". If the outline site lists nothing or can't be read, the courses are LEARN's and Crowdmark's.
+- **Pages without a semester** are ticked only if their name has a course code and they are open. Clubs and co-op pages are not.
 - **A Crowdmark course's semester** comes from its name ("CS 246 (Fall 2026)"), then its ID, then its latest due date. With none of these it is listed under "Other courses and pages", unticked.
 - **The app asks once and remembers.** "Change semester or courses" asks again. If a later semester appears, the list says so but does not switch by itself.
-- **The newest semester in Crowdmark is picked first**, unless it is over. Then it is the one at the top of the outline site. Without that site it is the newest one in LEARN.
+- **The semester at the top of the outline site is picked first.** Without its list, it is the newest one in Crowdmark that isn't over, then the newest one anywhere. LEARN comes last because it lists courses long before they start.
 - **A LEARN course's semester comes from its name** ("CS 136 - Winter 2027") or the number in its code (1271). Pages with neither are listed under "Other LEARN pages".
 - **Each semester is saved separately**, so a retaken course doesn't mix with the first try, and switching back loses nothing.
 - **Deadlines saved before this change** can't be sorted by semester. They stay in the file but are no longer shown once a semester is chosen.
 - **Crowdmark work with no semester in its name** is kept only if it is due within the chosen semester or has no date.
 - **Courses that are not open in LEARN yet are not asked about.** Their outline is still read, and the opening date is shown.
 
-### Odyssey and the look
+### What is saved, and when it is read again
+
+- **Saved per semester:** deadlines, unclear outline lines, the student's own dates, and which courses were read without a problem. The course list of every semester is saved too. Pages, cookies and passwords are not.
+- **"Change semester or courses" opens from the saved list**, without signing in. "Read the course list again" updates it, and so does every check.
+- **After a change, only ticked courses that aren't saved are read.** Unticked ones are hidden and come back at once. A course with a problem is tried again the next time.
+- **Everything is read again** by "Check for changes", when the app starts, and when a semester was last checked more than a day ago.
+- **A course list without the outline site's courses doesn't replace one that has them.**
+- **Another student's sign-in clears all of it**, after asking.
+
+### Odyssey
 
 - **Odyssey is trusted most** for dates, because it is the university's own schedule. If LEARN or the outline gives another day, both are shown.
 - **An exam is joined with an item of another name** ("Final" with "Final examination") if the kind and number match, or if it is the same kind of test on the same day. It takes the exam's name. If two items could match, none is joined.
 - **Odyssey's page lists its own semester.** Only rows within the chosen semester are kept. A row without a date counts as the newest semester listed.
 - **An exam taken off Odyssey stays in the list**, like anything else that LEARN or Crowdmark removes.
-- **The map shows four weeks.** It starts this week, or at the next deadline if that is further away. Names that don't fit are left out of the map. The list below has everything. Windows under 720 pixels show only the list.
-- **The font is in the app** (`src/fonts`, SIL Open Font License), because the app may not load anything from the internet.

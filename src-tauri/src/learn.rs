@@ -18,7 +18,7 @@ const MAX_PAGES: usize = 50;
 /// The most courses LEARN takes in one request.
 const BATCH: usize = 100;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Course {
     pub org_unit_id: u64,
     /// "CS 136", or the full name if there is no code in it.
@@ -29,7 +29,7 @@ pub struct Course {
     pub when: When,
 }
 
-#[derive(Debug, Clone, PartialEq, Serialize)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub enum When {
     Current,
     OpensLater(Option<DateTime<Utc>>),

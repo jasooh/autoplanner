@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 use chrono::{DateTime, Datelike, Utc};
 use chrono_tz::America::Toronto;
 use regex::Regex;
-use serde::{Serialize, Serializer};
+use serde::{de::Error, Deserialize, Deserializer, Serialize, Serializer};
 
 /// Waterloo's own number for it: 1271 is Winter 2027. Later ones are larger.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -65,6 +65,17 @@ impl Term {
             _ => "Fall",
         };
         format!("{season} {}", self.year())
+    }
+}
+
+impl<'de> Deserialize<'de> for Term {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        struct Saved {
+            code: String,
+        }
+        let code = Saved::deserialize(d)?.code;
+        Term::from_code(&code).ok_or_else(|| D::Error::custom("not a semester"))
     }
 }
 

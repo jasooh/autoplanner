@@ -70,7 +70,8 @@ export type Choice = {
   name: string;
   checked: boolean;
   on_learn: OnLearn;
-  left_out: boolean;
+  /** Set if the outline site has other courses of this semester, but not this one. */
+  added_from: string | null;
 };
 export type Semesters = {
   semesters: { term: Term; courses: Choice[] }[];
@@ -78,6 +79,7 @@ export type Semesters = {
   other: Choice[];
   outline_problem: Problem | null;
   crowdmark_problem: Problem | null;
+  listed_at: string;
 };
 
 const format = (options: Intl.DateTimeFormatOptions) =>
@@ -149,6 +151,19 @@ export function hours({ due_at, all_day, sitting }: Merged["deadline"]): string 
   if (!due_at) return "";
   if (all_day) return "Any time";
   return sitting?.ends_at ? `${time(due_at)} to ${time(sitting.ends_at)}` : time(due_at);
+}
+
+/** The room and seat, and how to find it. */
+export function seat({ sitting }: Merged["deadline"]): string[] {
+  if (!sitting) return [];
+  const { room, seat, sequence, directions } = sitting;
+  const facts = [room && `Room ${room}`, seat && `Seat ${seat}`, sequence && `Sequence ${sequence}`].filter((s) => !!s);
+  const waiting = !seat && !directions.length;
+  return [
+    ...(facts.length ? [facts.join(", ")] : []),
+    ...directions.map((d, i) => `${i + 1}. ${d}`),
+    ...(waiting ? [`${room ? "Your seat isn't" : "Your room and seat aren't"} posted yet. Seats usually appear 3 business days before.`] : []),
+  ];
 }
 
 /** Why nothing could be checked. */
@@ -226,7 +241,7 @@ export function courseSummary(c: CourseReport): string {
 
 /** What to expect of a course, before it is chosen. */
 export function choiceNote(c: Choice): string {
-  return [notOnLearn(c.on_learn), c.left_out ? "not in Crowdmark" : null].filter((s) => s !== null).join(", ");
+  return [c.added_from && `added from ${c.added_from}`, notOnLearn(c.on_learn)].filter((s) => !!s).join(", ");
 }
 
 /** Outlines that could not be chosen, for the student to look at. */

@@ -12,6 +12,7 @@
     "allow-sign-in",
     "allow-show-sign-in",
     "allow-cancel-sign-in",
+    "allow-known-semesters",
     "allow-semesters",
     "allow-choose-semester",
     "allow-check",

@@ -119,8 +119,8 @@ fn lists(listing: &Listing, term: Term, choices: &Choices) -> String {
     let name = |t: Option<Term>| t.map_or("No semester found".into(), Term::name);
     let mut html = "<h2>Courses in Crowdmark</h2>".to_owned();
     html += &match &listing.crowdmark {
-        None => "<p class=bad>Crowdmark is turned off, so the courses come from LEARN.</p>".into(),
-        Some(Err(p)) => format!("<p class=bad>Crowdmark could not be read, so the courses come from LEARN: {p:?}</p>"),
+        None => "<p class=bad>Crowdmark is turned off.</p>".into(),
+        Some(Err(p)) => format!("<p class=bad>Crowdmark could not be read: {p:?}</p>"),
         Some(Ok(found)) => {
             let rows = found.courses.iter().map(|c| (c.name.clone(), name(c.term), c.term == Some(term)));
             table(rows.collect())
