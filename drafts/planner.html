@@ -36,7 +36,6 @@
 <div class="picker timer" popover aria-label="Pick a time"></div>
 <div class="picker extend" popover role="dialog" aria-label="Extension"></div>
 <div class="picker checking" popover role="dialog" aria-label="Checking for changes"></div>
-<div class="picker help" popover="manual" role="dialog" aria-label="How adding works"></div>
 <div class="toast" role="status" hidden></div>
 <script type="module">
   import "cally";
@@ -385,7 +384,6 @@
     box.innerHTML = `<button data-class="" aria-pressed="${!only}">All classes</button>${
       courses.map((c, n) => `<button data-class="${c}" class="c${n}" aria-pressed="${c === only}">${c}</button>`).join("")}`;
     $(".line").hidden = !typing;
-    if (!typing) hush();
     $(".page").classList.toggle("marks", !narrow.matches && tab !== "attention");
   }
 
@@ -897,8 +895,9 @@
     $(".line .echo span").innerHTML = marked(value); follow();
   };
   const boxed = (inside) => `<div class="field">${inside}</div>`;
-  $(".line").innerHTML = `${boxed(`<div class="words"><div class="echo" aria-hidden="true"><span></span></div><input aria-label="Add an entry" placeholder="STAT 230 quiz 4 Fri 5pm" autocomplete="off" spellcheck="false"></div><div class="parts"></div><button type="button" class="how" aria-label="How adding works">?</button>`)}<button class="check">Add</button><button type="button" class="plain">Cancel</button>`;
-  // The list slides down to uncover the card, and back up over it.
+  $(".line").innerHTML = `${boxed(`<div class="words"><div class="echo" aria-hidden="true"><span></span></div><input aria-label="Add an entry" placeholder="STAT 230 quiz 4 Fri 5pm" autocomplete="off" spellcheck="false"></div><div class="parts"></div>`)}<button class="check">Add</button><button type="button" class="plain">Cancel</button>`;
+  // The list makes room before the card shows, and closes up once it has gone,
+  // so the two never overlap.
   function roll(change) {
     const page = $("#list"), card = $(".line"), top = page.getBoundingClientRect().top, main = $("main");
     const old = !card.hidden && !still.matches && card.cloneNode(true);
@@ -909,13 +908,15 @@
     change();
     const by = top - page.getBoundingClientRect().top;
     if (!by || still.matches || page.hidden) return;
-    if (old) main.append(old);
-    page.animate([{ transform: `translateY(${by}px)` }, { transform: "none" }], { duration: 280, easing: "cubic-bezier(.3, .7, .2, 1)" })
-      .finished.catch(() => {}).then(() => { if (old) old.remove(); });
+    const time = { duration: 260, easing: "cubic-bezier(.3, .7, .2, 1)", fill: "backwards" };
+    if (old) {
+      main.append(old);
+      old.animate({ opacity: [1, 0] }, { duration: 110, fill: "forwards" }).finished.catch(() => {}).then(() => old.remove());
+    } else card.animate([{ opacity: 0, transform: "translateY(-6px)" }, {}], { duration: 170, delay: 130, easing: "ease-out", fill: "backwards" });
+    page.animate([{ transform: `translateY(${by}px)` }, { transform: "none" }], { ...time, delay: old ? 100 : 0 });
   }
   function openLine() {
     line.open = true; roll(draw); $(".line input").focus({ preventScroll: true });
-    if (!line.seen) { line.seen = true; setTimeout(() => { if (line.open && !$(".line input").value) example(); }, still.matches ? 0 : 320); }
   }
   function shutLine() {
     const reset = () => { line.open = false; line.fixed = {}; line.asked = []; read = {}; $(".line input").value = ""; parts(); draw(); };
@@ -928,72 +929,18 @@
     const now = understand(target.value);
     for (const [part, keys] of [["course", ["course"]], ["day", ["day"]], ["from", ["from", "to"]]])
       if (now[part] && keys.some((k) => now[k] !== read[k])) keys.forEach((k) => delete line.fixed[k]);
-    read = now; hush(); parts();
+    read = now; parts();
   };
   for (const on of ["scroll", "keyup", "keydown", "pointermove", "blur", "select"]) $(".line input").addEventListener(on, () => requestAnimationFrame(follow));
   $(".line .plain").onclick = shutLine;
 
-  // The example behind the question mark: a short clip of the real thing,
-  // drawn by the page so it always matches it. It plays by itself the first time.
-  const how = $(".how"), help = $(".help");
-  let playing = 0, leaving;
-  const clips = ["stat 230 quiz 4 fri 5pm", "engl 119 workshop oct 30 2-3pm"];
-  function hush() {
-    clearTimeout(leaving); playing++;
-    if (help.matches(":popover-open")) help.hidePopover();
-  }
-  function example() {
-    clearTimeout(leaving);
-    if (help.matches(":popover-open")) return;
-    help.innerHTML = `<button class="clip" aria-label="Play the example again. Typing ${clips[0]} adds “Quiz 4” for STAT 230 on Friday at 5 p.m."><span class="scene" aria-hidden="true"></span><i></i></button>`;
-    help.firstElementChild.onclick = play;
-    beside(help, $(".line").getBoundingClientRect()); play();
-  }
-  async function play() {
-    const mine = ++playing, on = () => mine === playing, nap = (ms) => new Promise((r) => setTimeout(r, ms));
-    const stage = help.querySelector(".scene"), bar = help.querySelector("i");
-    const scene = (text, done) => {
-      const a = understand(text);
-      stage.innerHTML = `<span class="field"><span class="words">${marked(text)}</span></span><span class="parts">${tags(a).replaceAll("button", "span")}</span><span class="check">Add</span>
-        <span class="landed">${done ? landed(a) : ""}</span><svg class="hand" viewBox="0 0 16 20" width="16" height="20"><path d="M1 1v15l4-3.6 2.7 6 2.6-1.1-2.7-6H13z" fill="#1e1a26" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg>`;
-    };
-    const landed = (a) => `<span>${weekday(a.day, "short")}, ${date(a.day)}</span><span class="course${colour(a)}">${a.course}</span><b>${a.title}</b><span>${a.from ? compact(spoken(a.from, a.to)) : ""}</span>`;
-    bar.getAnimations().forEach((x) => x.cancel());
-    if (still.matches) return scene(clips[0], true);
-    const total = clips.reduce((sum, t) => sum + t.length * 85 + 2650, 0);
-    bar.animate({ transform: ["scaleX(0)", "scaleX(1)"] }, { duration: total, fill: "forwards" });
-    for (const text of clips) {
-      scene("", false); await nap(450);
-      for (let k = 1; k <= text.length; k++) {
-        if (!on()) return;
-        stage.querySelector(".words").innerHTML = marked(text.slice(0, k));
-        // A half-typed word isn't read yet, so tags don't flicker.
-        if (k === text.length || text[k] === " ") stage.querySelector(".parts").innerHTML = tags(understand(text.slice(0, k))).replaceAll("button", "span");
-        await nap(85);
-      }
-      await nap(300); if (!on()) return;
-      const hand = stage.querySelector(".hand"), add = stage.querySelector(".check");
-      hand.style.transform = `translate(${add.offsetLeft + add.offsetWidth / 2}px, ${add.offsetTop + add.offsetHeight / 2}px)`; await nap(600); if (!on()) return;
-      add.classList.add("down"); await nap(150); if (!on()) return;
-      add.classList.remove("down"); stage.querySelector(".landed").innerHTML = landed(understand(text));
-      stage.querySelector(".landed").animate({ backgroundColor: ["#cdbdf5", "#fff"], opacity: [0, 1, 1] }, { duration: 700 });
-      await nap(1150); if (!on()) return;
-    }
-  }
-  how.onpointerenter = (e) => { if (e.pointerType === "mouse") example(); };
-  how.onfocus = () => { if (how.matches(":focus-visible")) example(); };
-  how.onclick = example; how.onblur = hush;
-  const drift = (e) => { if (e.pointerType === "mouse") leaving = setTimeout(hush, 250); };
-  how.onpointerleave = help.onpointerleave = drift;
-  help.onpointerenter = () => clearTimeout(leaving);
   document.addEventListener("pointerdown", ({ target }) => {
-    if (!target.closest(".help, .how, .line input")) hush();
     // Clicking elsewhere puts an empty line away.
     if (line.open && tab === "list" && !$(".line input").value.trim() && !target.closest(".line, .picker, a, .top, .tabs")) setTimeout(() => { if (line.open) { line.open = false; roll(draw); } }, 200);
   });
   addEventListener("keydown", (e) => {
-    if (e.key !== "Escape" || !line.open || tab !== "list" || $(".picker:not(.help):popover-open")) return;
-    if (help.matches(":popover-open")) hush(); else if (document.activeElement.closest(".line")) shutLine();
+    if (e.key !== "Escape" || !line.open || tab !== "list" || $(".picker:popover-open")) return;
+    if (document.activeElement.closest(".line")) shutLine();
   });
   const pickClass = (link) => {
     const box = $(".timer");
