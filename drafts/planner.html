@@ -34,10 +34,10 @@
   <div class="month"><h2 aria-live="polite"></h2><button data-flip="-1">Previous</button><button data-flip="1">Next</button></div>
   <calendar-date locale="en-CA" first-day-of-week="1"><calendar-month></calendar-month></calendar-date></div>
 <div class="picker timer" popover aria-label="Pick a time"></div>
+<div class="picker extend" popover role="dialog" aria-label="Extension"></div>
 <div class="picker checking" popover role="dialog" aria-label="Checking for changes"></div>
 <div class="picker help" popover="manual" role="dialog" aria-label="How adding works"></div>
 <div class="toast" role="status" hidden></div>
-<div class="tries" role="group" aria-label="Draft version"></div>
 <script type="module">
   import "cally";
   import { busy, date, days, items, lessons, lessonsOn, plus, sorted as byDay, TERM, TODAY, weekday } from "./demo.js";
@@ -77,18 +77,16 @@
   const picker = (i, text) => `<button class="link" data-other data-set="${i.id}">${text}</button>`;
   // Two dates: each one is a button, so choosing takes one click.
   const two = (i) => i.picked
-    ? `<div class="two"><p>You chose ${long(i.day)}. ${i.two.map(([from, day]) => `${from} says ${long(day)}.`).join(" ")}</p>
+    ? `<div class="two"><p>You chose ${long(base(i))}. ${i.two.map(([from, day]) => `${from} says ${long(day)}.`).join(" ")}</p>
         <button class="link" data-undo-date="${i.id}">Undo</button></div>`
     : `<div class="two">${i.two.map(([from, day]) => `<button class="date" data-use="${day}" data-for="${i.id}">${from} says<b>${long(day)}</b><span>Use</span></button>`).join("")}
         ${picker(i, "Another date")}</div>`;
   // Each fact in the details can be changed on its own. `editing` is the one
   // that is open now.
   const line = { fixed: {}, asked: [] };
-  // Where the classes go beside the list. 1: tabs on the edge of the page.
-  // 2: names, with the details under the row she clicks. 3: names, and rows
-  // with only what she needs.
-  let side = +(query.get("side") ?? 1), shut = true;
-  const under = () => narrow.matches || (side === 2 && tab === "list");
+  // In a narrow window the details open under the row, once she clicks it.
+  let shut = true;
+  const under = () => narrow.matches;
   let editing, adding, binOpen = false;
   const timed = (i) => i.time !== "Any time";
   const pen = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 13.5l.7-3L11 2.7l2.3 2.3-7.8 7.8z"/></svg>';
@@ -116,10 +114,17 @@
       ? `<form class="${kind} typing" style="height: ${editing.high}px"><label>${above}<input name="${name}" aria-label="${label}" value="${clean(i[name])}" autocomplete="off"></label><button aria-label="Save">${tick}</button></form>`
       : `<button class="${kind}" data-piece="${name}">${above}<b>${value}</b>${pen}</button>`;
   };
+  // An extension is not a correction. `ext` keeps the day it was due before,
+  // and `ask` is a day she asked for, which counts for nothing until approved.
+  const dated = (day) => `${weekday(day, "short")}, ${date(day)}`;
+  const base = (i) => i.ext ?? i.day;
+  const extended = (i) => `${i.ext ? `<div class="deal"><p><span>Extended</span>Was due ${dated(i.ext)}</p><button class="link" data-deal="back">Undo</button></div>` : ""}
+    ${i.ask ? `<div class="deal"><p><span>Asked for</span>${dated(i.ask)}</p><button data-deal="yes">Approved</button><button data-deal="no">Not approved</button></div>`
+      : i.two && !i.picked || i.day >= TERM.last ? "" : `<button class="longer" data-deal="new">Extension</button>`}`;
   // What the source said, for anything she changed.
   const said = (i) => [
     i.was.title !== i.title && i.was.title,
-    (i.was.day !== i.day || i.was.time !== i.time) && `${weekday(i.was.day, "short")}, ${date(i.was.day)}, ${i.was.time === "Any time" ? "no time" : i.was.time}`,
+    (i.was.day !== base(i) || i.was.time !== i.time) && `${weekday(i.was.day, "short")}, ${date(i.was.day)}, ${i.was.time === "Any time" ? "no time" : i.was.time}`,
     i.was.room !== i.room && `room ${i.was.room ?? "not posted"}`, i.was.seat !== i.seat && `seat ${i.was.seat ?? "not posted"}`].filter(Boolean).join("<br>");
   const origin = (i) => i.was ? `<div><dt>${i.from === "you" ? "Before your changes" : `${i.from} says`}</dt><dd>${said(i)}<br><button class="link" data-restore="${i.id}">Undo my changes</button></dd></div>`
     : fact("Date from", i.added ? "You added this" : i.from === "you" ? "You added this date" : i.picked ? "You chose this date" : i.from);
@@ -128,7 +133,7 @@
     return `${piece(i, "title", "Name", name)}<p>${i.course}</p><div class="pieces">
       ${piece(i, "day", "Date", `${day}<br><small>${left(days(i.day))}</small>`)}${piece(i, "time", "Time", time)}
       ${i.test ? piece(i, "room", "Room", clean(i.room) || "Not posted yet") + piece(i, "seat", "Seat", clean(i.seat) || "Not posted yet") : ""}</div>
-      <dl>${fact("Worth", i.worth)}${origin(i)}</dl>${i.two && !i.was ? two(i) : ""}
+      <dl>${fact("Worth", i.worth)}${origin(i)}</dl>${i.two && !i.was ? two(i) : ""}${extended(i)}
       <button class="link delete" data-delete="${i.id}">Delete</button>`;
   };
 
@@ -137,17 +142,17 @@
     ${fact("When", `${weekday(l.day)}, ${date(l.day)}<br>${oclock(l.from)} to ${oclock(l.to)}`)}
     ${fact("Room", l.room)}${fact("Every week", often(l))}${fact("Times from", "Outline")}</dl>`;
 
-  const row = (i, again) => `<li${again ? ' class="again"' : ""}><button data-id="${i.id}" data-course="${i.course}" aria-pressed="${i.id === chosen && !(under() && shut)}">
+  const row = (i) => `<li><button data-id="${i.id}" data-course="${i.course}" aria-pressed="${i.id === chosen && !(under() && shut)}">
       <span class="day">${weekday(i.day, "short")}, ${date(i.day)}</span>
       <span class="course${colour(i)}">${i.course}</span>
-      <span class="what"><strong>${clean(i.title)}</strong>${i.test ? `<span class="place">${seat(i)}</span>` : ""}${i.two && !i.picked ? '<span class="flag">Two dates found</span>' : ""}</span>
+      <span class="what"><strong>${clean(i.title)}</strong>${i.test ? `<span class="place">${seat(i)}</span>` : ""}${i.two && !i.picked ? '<span class="flag">Two dates found</span>' : ""}${i.ext ? `<span class="moved">Extended, was ${date(i.ext)}</span>` : ""}${i.ask ? `<span class="moved">Asked for ${dated(i.ask)}</span>` : ""}</span>
       <span class="time">${i.time === "Any time" ? "No time given" : `${starts(i)}${i.time.includes(" to ") ? `<small>to ${i.time.split(" to ")[1]}</small>` : ""}`}</span><span class="away">${!days(i.day) ? until(i) : away(days(i.day))}</span></button>
     ${under() && !shut && i.id === chosen ? `<div class="detail inside">${full(i)}</div>` : ""}</li>`;
   const plusButton = '<button class="add" data-add="">+ Add</button>';
   const list = (all) => (line.open ? "" : plusButton) + rowsOf(all);
   const rowsOf = (all) => !all.length ? `<p class="empty">Nothing left${only ? ` for ${only}` : ""}</p>${bin()}` : groups.map(([name, fits]) => {
     const here = all.filter((i) => fits(days(i.day)));
-    return here.length ? `<h2>${name}</h2><ul class="rows${name === "Today" ? " hot" : ""}">${here.map((i, n) => row(i, here[n - 1]?.day === i.day)).join("")}</ul>` : "";
+    return here.length ? `<h2>${name}</h2><ul class="rows${name === "Today" ? " hot" : ""}">${here.map(row).join("")}</ul>` : "";
   }).join("") + bin();
   // Deleted entries, out of the way at the bottom, until she wants one back.
   const bin = () => {
@@ -305,6 +310,8 @@
   }
   function unanswer(id) {
     const n = needs.find((x) => x.id === id);
+    if (item(id).ext) item(id).day = item(id).ext;
+    delete item(id).ext; delete item(id).ask;
     if (n.two) { if (item(id).was) restore(id); item(id).picked = false; item(id).day = n.two[0][1]; }
     else items.splice(items.findIndex((i) => i.id === id), 1);
   }
@@ -312,12 +319,18 @@
   function change(id, to) {
     const i = item(id), keys = Object.keys(to).filter((k) => (to[k] || undefined) !== (i[k] || undefined));
     if (!keys.length) return;
-    if (!i.added && (i.from !== "you" || keys.some((k) => k !== "day" && k !== "time"))) i.was ??= { title: i.title, day: i.day, time: i.time, room: i.room, seat: i.seat, picked: i.picked };
+    // A new day for something extended changes the extension, not the source's date.
+    if (i.ext && keys.includes("day")) {
+      i.day = to.day; keys.splice(keys.indexOf("day"), 1);
+      if (i.day === i.ext) delete i.ext;
+      if (!keys.length) return;
+    }
+    if (!i.added && (i.from !== "you" || keys.some((k) => k !== "day" && k !== "time"))) i.was ??= { title: i.title, day: base(i), time: i.time, room: i.room, seat: i.seat, picked: i.picked };
     for (const k of keys) i[k] = to[k] || undefined;
     if (i.two && keys.includes("day")) i.picked = true;
-    if (i.was && ["title", "day", "time", "room", "seat"].every((k) => i.was[k] === i[k])) restore(id);
+    if (i.was && ["title", "day", "time", "room", "seat"].every((k) => i.was[k] === (k === "day" ? base(i) : i[k]))) restore(id);
   }
-  function restore(id) { const i = item(id); Object.assign(i, i.was); delete i.was; }
+  function restore(id) { const i = item(id); const { ext, day } = i; Object.assign(i, i.was); if (ext) { i.ext = i.day; i.day = day; } delete i.was; }
   // The time most of a class's work is due, to offer as one click.
   function usual(course) {
     const seen = {};
@@ -363,7 +376,7 @@
       courses.map((c, n) => `<button data-class="${c}" class="c${n}" aria-pressed="${c === only}">${c}</button>`).join("")}`;
     $(".line").hidden = !typing;
     if (!typing) hush();
-    for (const k of [1, 2, 3]) $(".page").classList.toggle(`side${k}`, k === side && !narrow.matches && (tab === "list" || (tab === "calendar" && side === 1)));
+    $(".page").classList.toggle("marks", !narrow.matches && tab !== "attention");
   }
 
   function draw() {
@@ -390,14 +403,8 @@
     $("main > .detail").hidden = tab === "attention" || (tab === "list" && under());
     $("main > .detail").classList.toggle("first", !!adding); ghost();
     $("main").className = tab;
-    $(".tries").hidden = tab !== "list";
-    $(".tries").innerHTML = `Classes ${[1, 2, 3].map((k) => `<button data-try="${k}" aria-pressed="${k === side}">${k}</button>`).join("")}`;
     underline();
   }
-  $(".tries").onclick = ({ target }) => {
-    if (!target.dataset.try) return;
-    side = +target.dataset.try; shut = true; draw(); $(`[data-try="${side}"]`).focus({ preventScroll: true });
-  };
   const grid = "#calendar > :is(.week, table)";
   const show = (day) => { month = day.slice(0, 7); week = monday(day); };
   const open = (name) => {
@@ -448,7 +455,7 @@
   };
   const title = (day) => {
     $(".picker h2").textContent = new Date(day + "T12:00").toLocaleDateString("en-CA", { month: "long", year: "numeric" });
-    $("[data-flip='-1']").disabled = day.slice(0, 7) <= soonest.slice(0, 7);
+    $("[data-flip='-1']").disabled = day.slice(0, 7) <= $("calendar-date").min.slice(0, 7);
     $("[data-flip='1']").disabled = day.slice(0, 7) >= TERM.last.slice(0, 7);
   };
   $("calendar-date").addEventListener("focusday", (e) => title(e.detail.toISOString().slice(0, 10)));
@@ -456,13 +463,13 @@
     const cal = $("calendar-date"), step = +target.dataset.flip;
     if (!step) return;
     const [y, m] = cal.focusedDate.split("-").map(Number), to = new Date(Date.UTC(y, m - 1 + step, 1)).toISOString().slice(0, 10);
-    cal.focusedDate = to < soonest ? soonest : to; title(cal.focusedDate);
+    cal.focusedDate = to < cal.min ? cal.min : to; title(cal.focusedDate);
     if (target.disabled) $(`[data-flip="${-step}"]`).focus();
   };
   // A small calendar next to the link that opened it.
-  function choose(link, day, done, empty) {
+  function choose(link, day, done, empty, first = soonest) {
     const box = $(".picker"), cal = $("calendar-date"), at = link.getBoundingClientRect();
-    cal.today = TODAY; cal.min = soonest; cal.max = TERM.last; cal.value = empty ? "" : day ?? ""; cal.focusedDate = day ?? soonest; title(cal.focusedDate);
+    cal.today = TODAY; cal.min = first; cal.max = TERM.last; cal.value = empty ? "" : day ?? ""; cal.focusedDate = day ?? first; title(cal.focusedDate);
     cal.onchange = () => { box.hidePopover(); done(cal.value); };
     beside(box, at);
     cal.focus();
@@ -482,6 +489,41 @@
     box.onsubmit = (e) => { e.preventDefault(); const f = e.target.elements; if (late(f)) give(spoken(f.from.value, f.to?.value)); };
     beside(box, link.getBoundingClientRect());
     box.querySelector("button, input").focus();
+  }
+  // An extension: the new day, with what else is due then, and whether it is
+  // approved. Only an approved one moves the entry.
+  function extend(link, i, picked, own) {
+    const box = $(".extend"), first = add(i.day, 1) > soonest ? add(i.day, 1) : soonest;
+    const when = (day) => { const n = others(day, i.id).length; return `${dated(day)}<small class="${n > 1 ? "crowded" : ""}">${n ? `${n} other${n > 1 ? "s" : ""} due` : "Nothing else due"}</small>`; };
+    const quick = [["+1 day", 1], ["+2 days", 2], ["+1 week", 7]].map(([name, n]) => [name, add(i.day, n)]);
+    const paint = () => {
+      const due = picked ? others(picked, i.id) : [];
+      box.innerHTML = `<h2>${clean(i.title)}</h2><p>Due ${dated(i.day)}</p>
+        <div class="days">${quick.map(([name, day]) => `<button data-to="${day}" aria-pressed="${!own && day === picked}" ${free(day) ? "" : "disabled"}><b>${name}</b>${free(day) ? when(day) : "After the term"}</button>`).join("")}
+          <button data-to="" aria-pressed="${!!own}"><b>Another day</b>${own ? when(picked) : "Pick a date"}</button></div>
+        <div class="load" aria-live="polite">${due.length ? `<h3>Also due ${dated(picked)}</h3><ul>${due.map((x) => `<li><span class="course${colour(x)}">${x.course}</span>${clean(x.title)}</li>`).join("")}</ul>` : picked ? `<h3>Nothing else due ${dated(picked)}</h3>` : ""}</div>
+        <div class="acts"><button class="yes" data-end="yes" ${picked ? "" : "disabled"}>It's approved</button><button data-end="ask" ${picked ? "" : "disabled"}>Waiting to hear</button></div>`;
+    };
+    const at = link.getBoundingClientRect();
+    paint();
+    box.onclick = ({ target }) => {
+      const hit = target.closest("button");
+      if (!hit) return;
+      if (hit.dataset.end) { box.hidePopover(); return agree(i.id, hit.dataset.end === "yes" ? { day: picked, ext: base(i), ask: undefined } : { ask: picked }); }
+      if (hit.dataset.to) { picked = hit.dataset.to; own = false; paint(); return box.querySelector(`[data-to="${picked}"]`).focus(); }
+      box.hidePopover(); choose({ getBoundingClientRect: () => at }, own ? picked : undefined, (day) => extend({ getBoundingClientRect: () => at }, i, day, true), !own, first);
+    };
+    beside(box, at); box.querySelector(own ? '[data-end="yes"]' : `[data-to="${picked ?? quick[0][1]}"]:not(:disabled), [data-to=""]`).focus();
+  }
+  // Puts an answer in place, shows where the entry went, and offers Undo.
+  function agree(id, to, quiet) {
+    const i = item(id), was = { day: i.day, ext: i.ext, ask: i.ask }, before = places(), moved = to.day && to.day !== i.day;
+    editing = undefined; Object.assign(i, to); chosen = id;
+    if (tab === "calendar" && moved) show(i.day);
+    draw();
+    if (moved && tab === "list") slide(before, 0, id);
+    if (moved) land(id); else $(`${where()} [data-deal]`)?.focus({ preventScroll: true });
+    if (!quiet) toast(moved ? `${clean(i.title)} is now due ${dated(i.day)}` : i.ask ? `Still due ${dated(i.day)} until it's approved` : `Still due ${dated(i.day)}`, () => agree(id, was, true));
   }
   // A test can't end before it starts.
   function late(f) {
@@ -557,12 +599,16 @@
     const put = target.closest("[data-put]");
     if (put) { binOpen = true; return putBack(+put.dataset.put); }
     if (target.closest("summary")) { binOpen = !target.closest("details").open; return; }
-    const hit = target.closest("[data-id], [data-step], [data-view], [data-other], [data-use], [data-undo-date], [data-delete], [data-piece], [data-restore]");
+    const hit = target.closest("[data-id], [data-step], [data-view], [data-other], [data-use], [data-undo-date], [data-delete], [data-piece], [data-restore], [data-deal]");
     if (!hit) return;
     const { id, step, use, undoDate, piece: part } = hit.dataset;
     if (id && adding) stop();
     if (hit.dataset.delete) return remove(+hit.dataset.delete);
     if (hit.dataset.restore) { restore(+hit.dataset.restore); draw(); return $(`${where()} [data-piece]`)?.focus({ preventScroll: true }); }
+    if (hit.dataset.deal) {
+      const i = item(chosen), deal = hit.dataset.deal;
+      return deal === "new" ? extend(hit, i) : agree(i.id, deal === "yes" ? { day: i.ask, ext: base(i), ask: undefined } : deal === "no" ? { ask: undefined } : { day: i.ext, ext: undefined });
+    }
     if (part === "day") return choose(hit, item(chosen).day, (day) => saved(chosen, { day }, part));
     if (part === "time") return clockFor(hit, item(chosen), (time) => saved(chosen, { time }, part));
     if (part) return edit(chosen, part);
