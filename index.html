@@ -2,13 +2,52 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Autoplanner</title>
     <link rel="stylesheet" href="/src/style.css" />
   </head>
-  <body>
-    <main id="app" aria-live="polite"></main>
-    <div id="toast" role="status" hidden></div>
+  <body class="setup">
+    <header class="top" data-tauri-drag-region>
+      <strong class="term" data-tauri-drag-region>Autoplanner</strong>
+      <button class="link" data-change aria-label="Change semester or classes">Change</button>
+      <nav class="sites" aria-label="Websites"></nav>
+      <span role="status" data-tauri-drag-region></span>
+      <button class="check" id="check">Check for changes</button>
+      <div class="window" hidden></div>
+    </header>
+    <section id="setup" aria-live="polite"><div class="step"></div></section>
+    <div id="planner" hidden>
+      <section class="now"></section>
+      <div class="bar">
+        <div class="tabs" role="tablist" aria-label="Deadlines">
+          <button role="tab" id="tab-list" aria-controls="list">List</button>
+          <button role="tab" id="tab-calendar" aria-controls="calendar">Calendar</button>
+          <button role="tab" id="tab-attention" aria-controls="attention">Needs attention <b hidden></b></button>
+          <i></i>
+        </div>
+        <div class="next"></div>
+      </div>
+      <div class="stage"><div class="page">
+        <div class="filter" role="group" aria-label="Classes"></div>
+        <main>
+          <form class="line" hidden></form>
+          <section id="list" role="tabpanel" aria-labelledby="tab-list"></section>
+          <section id="calendar" role="tabpanel" aria-labelledby="tab-calendar"></section>
+          <section id="attention" role="tabpanel" aria-labelledby="tab-attention"></section>
+          <aside class="detail" aria-live="polite"></aside>
+        </main>
+      </div></div>
+    </div>
+    <div class="picker dates" popover aria-label="Pick a date">
+      <div class="month"><h2 aria-live="polite"></h2><button data-flip="-1">Previous</button><button data-flip="1">Next</button></div>
+      <calendar-date locale="en-CA" first-day-of-week="1"><calendar-month></calendar-month></calendar-date>
+    </div>
+    <div class="picker timer" popover aria-label="Pick a time"></div>
+    <div class="picker extend" popover role="dialog" aria-label="Extension"></div>
+    <div class="picker checking" popover role="dialog" aria-label="Checking for changes"></div>
+    <div class="toast" role="status" hidden></div>
+    <div class="ring" hidden></div>
+    <div class="tour" role="dialog" aria-label="Tutorial" hidden></div>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

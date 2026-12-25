@@ -66,8 +66,9 @@ export type News = { id: string; kind: "new" | "moved" | "needs" | "two" | "clas
 /** An entry with the date it is listed under now. */
 export type Item = Entry & { at: When | null; past: boolean };
 
-/** While dates are in question, the earliest that hasn't passed counts, so
- * that she never finds out too late. Nothing is past before all of them are. */
+/** Between two sites, the earliest date that hasn't passed counts, so that she
+ * never finds out too late. Her own date stays until she says otherwise, and
+ * only gives way once it has passed. Nothing is past before every date is. */
 export function stand(e: Entry, now: Now): Item {
   const [hers, ...others] = e.open ? e.two.map((s) => s.when).sort(compare) : [e.when, ...e.clash.map((s) => s.when).sort(compare)];
   if (!hers) return { ...e, at: null, past: !!e.closes && passed(e.closes, now) };

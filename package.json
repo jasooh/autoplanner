@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc && vite build",
+    "test": "npm run build && cargo test --manifest-path src-tauri/Cargo.toml --lib --no-run && node --test --test-concurrency=4 --test-reporter=spec \"test/*.test.ts\"",
     "tauri": "tauri"
   },
   "dependencies": {
@@ -14,6 +15,7 @@
   "devDependencies": {
     "@tauri-apps/cli": "^2.13.1",
     "cally": "^0.10.1",
+    "playwright": "^1.63.0",
     "typescript": "^7.1.2",
     "vite": "^8.4.6"
   }
