@@ -37,6 +37,8 @@
 <div class="picker extend" popover role="dialog" aria-label="Extension"></div>
 <div class="picker checking" popover role="dialog" aria-label="Checking for changes"></div>
 <div class="toast" role="status" hidden></div>
+<div class="ring" hidden></div>
+<div class="tour" role="dialog" aria-label="Tutorial" hidden></div>
 <script type="module">
   import "cally";
   import { busy, date, days, items, lessons, lessonsOn, plus, sorted as byDay, TERM, TODAY, weekday } from "./demo.js";
@@ -150,7 +152,7 @@
       <span class="time">${i.time === "Any time" ? "No time given" : `${starts(i)}${i.time.includes(" to ") ? `<small>to ${i.time.split(" to ")[1]}</small>` : ""}`}</span><span class="away">${!days(i.day) ? until(i) : away(days(i.day))}</span></button>
     ${under() && !shut && i.id === chosen ? `<div class="detail inside">${full(i)}</div>` : ""}</li>`;
   const plusButton = '<button class="add" data-add="">+ Add</button>';
-  const list = (all) => (line.open ? "" : plusButton) + rowsOf(all);
+  const list = (all) => (line.open ? "" : plusButton) + rowsOf(all) + '<button class="link replay" data-tour>Show the tutorial</button>';
   const rowsOf = (all) => !all.length ? `<p class="empty">Nothing left${only ? ` for ${only}` : ""}</p>${bin()}` : groups.map(([name, fits]) => {
     const here = all.filter((i) => fits(days(i.day)));
     return here.length ? `<h2>${name}</h2><ul class="rows${name === "Today" ? " hot" : ""}">${here.map(row).join("")}</ul>` : "";
@@ -1038,6 +1040,128 @@
   $(".check").onclick = () => running ? beside(book, $(".check").getBoundingClientRect()) : checkAll();
   $(".top [role=status]").onclick = ({ target }) => { if (target.closest("button")) beside(book, $(".check").getBoundingClientRect()); };
   book.addEventListener("click", ({ target }) => { if (target.closest("[data-go]")) book.hidePopover(); });
+  // The tutorial: one thing at a time on her own page, with the real buttons.
+  // `done` moves on by itself once she has done it. `help` does it for her.
+  // Whatever she adds along the way is only for practice and goes at the end.
+  const card = $(".tour"), ring = $(".ring");
+  const example = "stat 230 quiz 4 fri 5pm";
+  let tour;
+  const practice = () => items.find((i) => !tour.had.has(i.id));
+  const second = () => sorted().find((i) => i.day > TODAY)?.id;
+  const lessonPlan = [
+    { title: "Welcome", text: "Here's a quick look around. You'll use the real buttons, and nothing you add is kept.", next: "Start" },
+    { on: ".top .check", title: "Get your deadlines", text: "Press this any time. It reads LEARN, Outline, Crowdmark and Odyssey for you." },
+    { on: () => `.filter [data-class="${courses[0]}"]`, title: "One class at a time", text: `Click ${courses[0]} to see only that class. Click it again to see everything.`, done: () => only, leave: () => { only = ""; draw(); } },
+    { on: () => `#list [data-id="${second()}"]`, title: "See the details", text: "Click a deadline to see more about it.", start: () => { shut = true; if (chosen === second()) chosen = undefined; }, done: () => tour.hit },
+    { on: () => `${where()} [data-piece="day"]`, title: "Fix anything that's wrong", text: "The pencil changes a date, a time or a name. Your version stays after every check." },
+    { on: "#list > .add", title: "Add your own", text: "Press + Add.", done: () => line.open },
+    { on: ".line", title: "Type it the short way", text: `Try “${example}”, then press Enter.`, done: practice, rest: 1100, lost: 1, help: async () => {
+      const box = $(".line input");
+      box.focus();
+      for (let k = 1; k <= example.length; k++) { box.value = example.slice(0, k); box.dispatchEvent(new Event("input")); if (!still.matches) await wait(35); }
+      await wait(400); if (tour && line.open) $(".line").requestSubmit();
+    } },
+    { on: () => `${where()} [data-deal="new"]`, title: "When you get more time", text: "Press Extension.", start: () => { chosen = practice().id; shut = false; draw(); }, done: () => $(".extend").matches(":popover-open") },
+    { on: ".extend", title: "Pick the new day", text: "Then say if it's approved. Until it is, the old date still counts.", done: () => practice()?.ext || practice()?.ask, rest: 1100, lost: 1, help: async () => {
+      if (!$(".extend").matches(":popover-open")) $(`${where()} [data-deal="new"]`).click();
+      [...$(".extend").querySelectorAll("[data-to]:not(:disabled)")].slice(0, 3).at(-1).click(); await wait(500); $('.extend [data-end="yes"]').click();
+    } },
+    { on: "#tab-calendar", title: "See it on a calendar", text: "Click Calendar. Your classes are on it too.", done: () => tab === "calendar", rest: 1300 },
+    { on: "#tab-attention", title: "When a date isn't clear", text: "Click Needs attention. Anything without a clear date waits there until you pick one.", done: () => tab === "attention", rest: 1300 },
+    { title: "That's everything", text: "Your practice entry is gone. You can see this again at the bottom of the list.", next: "Done", start: () => tidy() },
+  ];
+  const target = () => { const q = tour.step.on; return q && $(typeof q === "function" ? q() : q); };
+  // Puts her page back the way it was.
+  function tidy() {
+    for (let k = items.length; k--;) if (!tour.had.has(items[k].id)) items.splice(k, 1);
+    document.querySelectorAll(".picker:popover-open").forEach((b) => b.hidePopover());
+    clearTimeout(fade); $(".toast").hidden = true; shut = true;
+    if (line.open) shutLine();
+    ({ only, chosen, view, month, week } = tour.was);
+    go("list", () => { tab = "list"; draw(); }); scrollTo({ top: 0 });
+  }
+  function begin() {
+    if (tour) return;
+    if (adding) stop();
+    tour = { n: -1, had: new Set(items.map((i) => i.id)), was: { only, chosen, view, month, week } };
+    only = ""; shut = true; go("list", () => { tab = "list"; draw(); });
+    card.hidden = false; card.innerHTML = '<div class="book"><div class="leaf"></div></div><div class="way"><i></i></div>';
+    step(0); requestAnimationFrame(watch);
+  }
+  function finished() {
+    if (tour.n < lessonPlan.length - 1) tidy();
+    tour = undefined; card.hidden = ring.hidden = true;
+    try { localStorage.setItem("tutorial", "seen"); } catch {}
+    $(".check").focus({ preventScroll: true });
+  }
+  function step(n) {
+    const back = n < tour.n, first = tour.n < 0;
+    tour.step?.leave?.();
+    tour.n = n; tour.hit = false; tour.busy = false; tour.gone = 0; tour.since = performance.now(); clearTimeout(fade); $(".toast").hidden = true; const now = tour.step = lessonPlan[n];
+    now.start?.(); if (now.start) draw();
+    const paint = () => {
+      card.querySelector(".leaf:not(.leaving)").innerHTML = `<h2>${now.title}</h2><p>${now.text}</p><div class="acts">${n < lessonPlan.length - 1 ? '<button class="link" data-end>Skip tutorial</button>' : ""}
+        ${now.done ? '<button class="plain" data-help>Do it for me</button>' : `<button class="check" data-next>${now.next ?? "Next"}</button>`}</div>`;
+    };
+    first ? paint() : turn(".tour .leaf:not(.leaving)", paint, back);
+    card.querySelector(".way i").style.width = `${n / (lessonPlan.length - 1) * 100}%`;
+    const at = target();
+    if (at && !at.closest(".picker")) {
+      const r = at.getBoundingClientRect();
+      if (r.top < 100 || r.bottom > innerHeight - 190) at.scrollIntoView({ block: "center", behavior: still.matches ? "auto" : "smooth" });
+    }
+    if (now.done && at) (at.matches("button") ? at : at.querySelector("input, button"))?.focus({ preventScroll: true });
+    else card.querySelector("[data-next]")?.focus({ preventScroll: true });
+  }
+  // Keeps the highlight and the card on the thing they are about, wherever
+  // it moves, and notices when she has done it.
+  function watch() {
+    if (!tour) return;
+    requestAnimationFrame(watch);
+    const { step: now, n } = tour, at = target(), r = at?.getBoundingClientRect(), seen = r?.width > 0;
+    if (now.done?.() && !tour.busy) { tour.busy = true; ring.classList.add("rest"); setTimeout(() => { if (tour?.n === n) { ring.classList.remove("rest"); step(n + 1); } }, now.rest ?? 450); }
+    // She closed what this step is about: ask for it again.
+    if (now.lost && !seen && !tour.busy && !tour.helping) { if (++tour.gone > 30) return step(n - now.lost); } else tour.gone = 0;
+    if (tour.busy) return;
+    ring.hidden = !seen && !!now.on;
+    const w = card.offsetWidth, h = card.offsetHeight, gap = 16, fit = (x, y) => [Math.max(10, Math.min(x, innerWidth - w - 10)), Math.max(10, Math.min(y, innerHeight - h - 10))];
+    let to = fit((innerWidth - w) / 2, (innerHeight - h) / 2), hole = [innerWidth / 2, innerHeight / 2, 0, 0];
+    if (seen) {
+      hole = [r.left - 5, r.top - 5, r.width + 10, r.height + 10];
+      to = r.bottom + gap + h < innerHeight - 10 ? fit(r.left, r.bottom + gap) : r.left - gap - w > 10 ? fit(r.left - gap - w, r.top)
+        : r.right + gap + w < innerWidth - 10 ? fit(r.right + gap, r.top) : r.top - gap - h > 10 ? fit(r.left, r.top - gap - h) : fit(r.left, r.top > innerHeight - r.bottom ? 10 : innerHeight);
+    } else if (now.on) return;
+    // It glides to a new step, then sticks to it while the page scrolls.
+    for (const x of [ring, card]) x.classList.toggle("stuck", performance.now() - tour.since > 280);
+    ["left", "top", "width", "height"].forEach((k, j) => { const v = `${Math.round(hole[j])}px`; if (ring.style[k] !== v) ring.style[k] = v; });
+    card.style.left = `${Math.round(to[0])}px`; card.style.top = `${Math.round(to[1])}px`;
+  }
+  card.onclick = async ({ target: t }) => {
+    if ("end" in t.dataset) finished();
+    else if ("next" in t.dataset) tour.n === lessonPlan.length - 1 ? finished() : step(tour.n + 1);
+    else if ("help" in t.dataset && !tour.helping && !tour.busy) {
+      tour.helping = tour.hit = true; card.classList.add("helping");
+      try { await (tour.step.help ?? (() => target().click()))(); } finally { if (tour) tour.helping = false; card.classList.remove("helping"); }
+    }
+  };
+  // Only the highlighted thing can be used. If there is nothing to do yet,
+  // clicking it means "next".
+  for (const kind of ["pointerdown", "click"]) addEventListener(kind, (e) => {
+    if (!tour) return;
+    if (e.target.closest(".tour")) { if (kind === "pointerdown") e.stopImmediatePropagation(); return; }
+    const at = target(), inside = at?.contains(e.target) || e.target === at;
+    if (e.target.closest(".picker") || tour.helping || (inside && tour.step.done && !tour.busy)) { if (inside && kind === "click") tour.hit = true; return; }
+    e.preventDefault(); e.stopImmediatePropagation();
+    if (inside && kind === "click" && !tour.step.done) step(tour.n + 1);
+  }, true);
+  addEventListener("keydown", (e) => {
+    if (tour && e.key === "Escape" && !line.open && !$(".picker:popover-open")) { e.stopImmediatePropagation(); finished(); }
+  }, true);
+  document.addEventListener("click", ({ target: t }) => { if (t.closest("[data-tour]")) begin(); });
+  // It starts by itself once. ?tour=yes and ?tour=no decide it in the draft.
+  let known; try { known = localStorage.getItem("tutorial"); } catch {}
+  if (query.get("tour") === "yes" || (query.get("tour") !== "no" && !known)) document.fonts.ready.then(() => setTimeout(begin, 500));
+
   // The window's own buttons, in the app's top line. Only the middle one works here.
   const shape = (d) => `<svg viewBox="0 0 10 10" width="10" height="10" fill="none" stroke="currentColor" aria-hidden="true"><path d="${d}"/></svg>`;
   $(".top").classList.add(mac ? "mac" : "windows");
