@@ -49,6 +49,10 @@ It reads the places where Waterloo deadlines really are: LEARN, the course outli
 - No captions that explain the interface, such as "Tests are dark" or "Click the right date". Small text is only for facts about her work, or for what is missing.
 - Say "Outline", not "the outline".
 - Controls of the same kind share one size and one style everywhere. Pop-ups reuse the page's own parts, so nothing is lined up by hand.
+- After a day comes its time. The class's usual time and "No time" are one click; the app never fills one in by itself.
+- She can edit any item. Her version wins, the source's stays visible beside it, and one click undoes it. When building this in: if the source later changes something she edited, say so in Needs attention.
+- A check shows its real progress, class by class, and ends with what changed. It can be closed and keeps running.
+- LEARN, Odyssey and Crowdmark open in her own browser. The app needs permission for only those three addresses.
 - Dates she picks, and the calendar's pages, stay inside the chosen term. (The app today accepts a year on either side; change that when the planner is built in.)
 - Each class has one colour, on its badge everywhere. Picking a class shows only that class.
 - In lists, the badge comes right after the date, before the title, and the columns have headers.
