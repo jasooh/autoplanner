@@ -6,7 +6,7 @@ use rusqlite::{params, types::Type, Connection, Error, OptionalExtension, Result
 use serde::{de::DeserializeOwned, Serialize};
 
 use crate::merge::{reconcile, Merged, Update};
-use crate::types::Deadline;
+use crate::types::{Deadline, Source};
 
 pub fn open(path: &Path) -> Result<Connection> {
     let db = Connection::open(path)?;
@@ -74,6 +74,21 @@ pub fn save(db: &Connection, term: &str, approved: &[Merged]) -> Result<()> {
         )?;
     }
     tx.commit()
+}
+
+/// Removes what only an outline had and no longer has. Call it only for
+/// courses whose outline was just read.
+pub fn forget_gone(db: &Connection, term: &str, read: &[&str], fresh: &[Merged]) -> Result<()> {
+    for (id, m) in rows(db, term)? {
+        let only_outline = m.sources.iter().all(|(s, _)| *s == Source::Outline);
+        let still_there = fresh.iter().any(|f| {
+            f.deadline.course == m.deadline.course && f.sources.iter().any(|s| m.sources.contains(s))
+        });
+        if only_outline && !still_there && read.contains(&m.deadline.course.as_str()) {
+            db.execute("DELETE FROM deadlines WHERE id = ?1", [id])?;
+        }
+    }
+    Ok(())
 }
 
 /// Soonest first, with undated items at the end.
@@ -213,6 +228,27 @@ mod tests {
         let fresh = merge(vec![learn("1", "A3", FEB3_LATE)], vec![outline("o1", "A3", None)]);
         save(&db, T, &fresh).unwrap();
         assert_eq!(load(&db, T).unwrap(), fresh);
+    }
+
+    #[test]
+    fn what_an_outline_no_longer_has_is_removed() {
+        let db = db();
+        let both = |titles: &[&str]| {
+            let items = titles.iter().map(|t| outline(t, t, None)).collect();
+            merge(vec![learn("1", "A3", FEB3_LATE)], items)
+        };
+        save(&db, T, &both(&["A3", "Essay", "Quizzes"])).unwrap();
+        save(&db, "1269", &both(&["Essay"])).unwrap();
+        let fresh = both(&["Quizzes"]);
+        let titles = |term| {
+            let all = load(&db, term).unwrap();
+            all.into_iter().map(|m| m.deadline.title).collect::<Vec<_>>()
+        };
+        forget_gone(&db, T, &["STAT 230"], &fresh).unwrap();
+        assert_eq!(titles(T).len(), 3, "its outline was not read");
+        forget_gone(&db, T, &["CS 136"], &fresh).unwrap();
+        assert_eq!(titles(T), ["A3", "Quizzes"], "LEARN's own items stay");
+        assert_eq!(titles("1269").len(), 2, "other semesters stay");
     }
 
     #[test]

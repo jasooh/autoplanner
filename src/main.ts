@@ -322,6 +322,7 @@ function listScreen(message?: string) {
     ...(last?.courses.map(courseProblem) ?? []),
     ...(last?.problems.map(generalNote) ?? []),
   ].filter((m) => !!m) as string[];
+  const mentions = last?.courses.flatMap((c) => c.mentions.map((line) => [c.course, line])) ?? [];
   const retry = (site: "outline" | "crowdmark") => () =>
     run(async () => {
       await signIn(site);
@@ -353,6 +354,11 @@ function listScreen(message?: string) {
     ]),
     undated.length > 0 && el("h2", "", "No due date given"),
     undated.length > 0 && el("ul", "list", ...undated.map(row)),
+    mentions.length > 0 && el("h2", "", "Also in your outlines"),
+    mentions.length > 0 &&
+      text("These lines have dates, but the app couldn't tell exactly what is due. Check them yourself."),
+    mentions.length > 0 &&
+      el("ul", "", ...mentions.map(([course, line]) => el("li", "", `${course}: “${line}”`))),
     last !== null && last.courses.length > 0 &&
       el(
         "details", "",

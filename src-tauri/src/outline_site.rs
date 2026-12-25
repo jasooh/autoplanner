@@ -10,10 +10,10 @@ use serde::Deserialize;
 use tauri::Url;
 
 use crate::access::Access;
-use crate::outline::{parse_outline, OutlineProblem};
+use crate::outline::{parse_outline, Outline, OutlineProblem};
 use crate::session::{get_json, get_page, join, Problem, JSON};
 use crate::term::Term;
-use crate::types::{course_codes, Deadline};
+use crate::types::course_codes;
 
 pub const OUTLINE: &str = "https://outline.uwaterloo.ca";
 
@@ -54,17 +54,17 @@ pub async fn list(access: &Access, base: &Url) -> Result<Vec<Listed>, Problem> {
         .collect()
 }
 
-/// Reads one outline. `Ok(None)` means it has no table of dates and marks.
+/// Reads one outline. `Ok(None)` means it gives no dates or marks.
 pub async fn read(
     access: &Access,
     base: &Url,
     path: &str,
     term: Term,
-) -> Result<Option<Vec<Deadline>>, Problem> {
+) -> Result<Option<Outline>, Problem> {
     let page = get_page(access, join(base, path)?).await?;
     match parse_outline(&page) {
-        Ok(outline) if outline.term == term.name() => Ok(Some(outline.items)),
-        Err(OutlineProblem::NoTable) => Ok(None),
+        Ok(outline) if outline.term == term.name() => Ok(Some(outline)),
+        Err(OutlineProblem::NoDates) => Ok(None),
         // Another semester's dates would be wrong without looking wrong.
         Ok(_) | Err(OutlineProblem::NotAnOutline) => Err(Problem::Unreadable),
     }
@@ -134,12 +134,12 @@ mod tests {
         let page = include_str!("../../fixtures/outline.html");
         let server = TestServer::start(move |path| match path {
             "/viewer/view/a1" => response("200 OK", "", page),
-            "/viewer/view/b2" => response("200 OK", "", &page.replace("Weight", "Other")),
+            "/viewer/view/b2" => response("200 OK", "", page.split("<table").next().unwrap()),
             _ => response("200 OK", "", "<html>Something else</html>"),
         });
         let (access, base) = client(&server);
         let read = |path, code| read(&access, &base, path, term(code));
-        assert_eq!(read("/viewer/view/a1", "1269").await.unwrap().unwrap().len(), 8);
+        assert_eq!(read("/viewer/view/a1", "1269").await.unwrap().unwrap().items.len(), 8);
         assert_eq!(read("/viewer/view/b2", "1269").await, Ok(None));
         assert_eq!(read("/viewer/view/c3", "1269").await, Err(Problem::Unreadable));
         assert_eq!(

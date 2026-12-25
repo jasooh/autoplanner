@@ -21,7 +21,7 @@ use serde::{de::DeserializeOwned, Serialize};
 use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
 use tokio::sync::{Mutex, MutexGuard};
 
-use check::{CourseReport, Sites, Trouble};
+use check::{CourseReport, OutlineState, Part, Sites, Trouble};
 use courses::{Choices, Semesters};
 use learn::Learn;
 use merge::{Change, Merged};
@@ -263,6 +263,12 @@ async fn check(app: AppHandle, running: State<'_, Running>) -> Result<Checked, F
     let fresh = merge::merge(result.deadlines, result.outlines);
     let changes = merge::diff(&before, &fresh);
     store::save(&db, &term.code(), &fresh)?;
+    let read = result.courses.iter().filter(|c| {
+        matches!(c.outline, OutlineState::Read { .. })
+            && !c.problems.iter().any(|t| t.part == Part::Outline)
+    });
+    let read: Vec<&str> = read.map(|c| c.course.as_str()).collect();
+    store::forget_gone(&db, &term.code(), &read, &fresh)?;
     store::set_setting(&db, &of(term, LAST_CHECKED), &now.to_rfc3339())?;
     Ok(Checked {
         name: user.name,

@@ -273,7 +273,7 @@ fn key(d: &Deadline) -> Key {
 
 /// Punctuation becomes a space, not nothing, so "Quiz 1.0" is not "Quiz 10".
 /// Common short names are written out, so "A03" is "Assignment 3".
-fn normal_title(title: &str) -> String {
+pub(crate) fn normal_title(title: &str) -> String {
     static WORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\d+|[^\W\d_]+").unwrap());
     let lower = title.to_lowercase();
     let found: Vec<&str> = WORD.find_iter(&lower).map(|m| m.as_str()).collect();

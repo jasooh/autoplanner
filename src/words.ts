@@ -30,7 +30,9 @@ export type CourseReport = {
   course: string;
   on_learn: OnLearn;
   found: number;
-  outline: "NoTable" | "Missing" | "Unknown" | { Read: number };
+  outline: "NoDates" | "Missing" | "Unknown" | { Read: { found: number; undated: number } };
+  /** Lines of the outline with a date that the app could not place. */
+  mentions: string[];
   problems: Trouble[];
 };
 export type Term = { code: string; name: string };
@@ -63,12 +65,15 @@ export const when = (at: string, allDay: boolean) =>
 
 export const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-/** An all-day deadline lasts until the day ends in Toronto. */
+/** An all-day deadline lasts until the day ends in Toronto. If two sources
+ * disagree, it is past only when both dates are. */
 export function isPast(m: Merged, now: Date): boolean {
+  const passed = ({ due_at, all_day }: { due_at: string; all_day: boolean }) => {
+    const due = new Date(due_at);
+    return due < now && !(all_day && DAY.format(due) === DAY.format(now));
+  };
   const { due_at, all_day } = m.deadline;
-  if (!due_at) return false;
-  const due = new Date(due_at);
-  return all_day ? due < now && DAY.format(due) !== DAY.format(now) : due < now;
+  return due_at !== null && passed({ due_at, all_day }) && (!m.other_date || passed(m.other_date));
 }
 
 const SOURCES: Record<string, string> = { Crowdmark: "Crowdmark", Outline: "The outline" };
@@ -142,8 +147,10 @@ export function courseSummary(c: CourseReport): string {
     if (c.found) said.push(`${count(c.found, "item")} in LEARN`);
     else if (!failed("Assignments", "Quizzes")) said.push("nothing visible in LEARN yet");
   }
-  if (typeof c.outline === "object") said.push(`${count(c.outline.Read, "item")} in the outline`);
-  else if (c.outline === "NoTable") said.push("the outline has no table of dates");
+  if (typeof c.outline === "object") {
+    const { found, undated } = c.outline.Read;
+    said.push(`${count(found, "item")} in the outline${undated ? ` (${undated} without a date)` : ""}`);
+  } else if (c.outline === "NoDates") said.push("the outline gives no dates");
   else if (c.outline === "Missing") said.push("no outline on the outline site");
   const problem = courseProblem(c);
   const found = said.filter((s) => s !== null).join(", ");

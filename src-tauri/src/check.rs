@@ -38,10 +38,10 @@ pub struct Trouble {
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]
 pub enum OutlineState {
-    /// Read, with this many deadlines.
-    Read(usize),
-    /// It has no table of dates and marks.
-    NoTable,
+    /// Read, with this many items. Some may have no date yet.
+    Read { found: usize, undated: usize },
+    /// It gives no dates or marks.
+    NoDates,
     /// Not on the outline site.
     Missing,
     /// It could not be checked. The reason is among the problems.
@@ -56,6 +56,8 @@ pub struct CourseReport {
     /// there are problems too.
     pub found: usize,
     pub outline: OutlineState,
+    /// Lines of the outline with a date that this app could not place.
+    pub mentions: Vec<String>,
     pub problems: Vec<Trouble>,
 }
 
@@ -213,21 +215,24 @@ async fn check_course(
         }
     }
 
-    let mut from_outline = vec![];
+    let (mut from_outline, mut mentions): (Vec<Deadline>, Vec<String>) = (vec![], vec![]);
     let mut outline = if no_outline_site { OutlineState::Unknown } else { OutlineState::Missing };
     let (access, base) = sites.outline;
     for listed in &course.outlines {
         let Some(path) = &listed.path else { continue };
         match outline_site::read(access, base, path, listed.term).await {
-            Ok(Some(items)) => {
-                from_outline.extend(items.into_iter().map(|d| Deadline { course: course.code.clone(), ..d }));
-                outline = OutlineState::Read(from_outline.len());
+            Ok(Some(read)) => {
+                let items = read.items.into_iter();
+                from_outline.extend(items.map(|d| Deadline { course: course.code.clone(), ..d }));
+                mentions.extend(read.mentions);
+                let undated = from_outline.iter().filter(|d| d.due_at.is_none()).count();
+                outline = OutlineState::Read { found: from_outline.len(), undated };
             }
-            Ok(None) if outline == OutlineState::Missing => outline = OutlineState::NoTable,
+            Ok(None) if outline == OutlineState::Missing => outline = OutlineState::NoDates,
             Ok(None) => {}
             Err(problem) => {
                 problems.push(Trouble { part: Part::Outline, problem });
-                if !matches!(outline, OutlineState::Read(_)) {
+                if !matches!(outline, OutlineState::Read { .. }) {
                     outline = OutlineState::Unknown;
                 }
             }
@@ -238,6 +243,7 @@ async fn check_course(
         on_learn: course.on_learn(),
         found: found.len(),
         outline,
+        mentions,
         problems,
     };
     on_course(&report);
@@ -375,7 +381,7 @@ mod tests {
             c.courses.iter().map(|r| (r.course.as_str(), r.found, r.outline)).collect();
         assert_eq!(
             shown,
-            [("CS 136", 1, OutlineState::Read(5)), ("STAT 230", 1, OutlineState::Missing)]
+            [("CS 136", 1, OutlineState::Read { found: 5, undated: 5 }), ("STAT 230", 1, OutlineState::Missing)]
         );
         assert_eq!(heard.lock().unwrap().len(), 2);
         assert_eq!((c.deadlines.len(), c.outlines.len()), (2, 5));
@@ -409,7 +415,7 @@ mod tests {
         let c = run(&early, &[]).await.unwrap();
         let opens = "2027-03-01T05:00:00Z".parse().unwrap();
         assert_eq!(c.courses[0].on_learn, OnLearn::OpensLater(Some(opens)));
-        assert_eq!((c.courses[0].outline, c.outlines.len()), (OutlineState::Read(5), 5));
+        assert_eq!((c.courses[0].outline, c.outlines.len()), (OutlineState::Read { found: 5, undated: 5 }, 5));
         assert_eq!((c.courses[0].problems.len(), c.problems.len()), (0, 0));
     }
 
