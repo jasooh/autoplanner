@@ -65,3 +65,5 @@ Small corners on controls. Lines separate rows; rows are not cards. Class tabs a
 - Do keep motion under a quarter of a second, and off when the computer asks for less.
 - Don't add captions that explain the interface, column headers or help buttons.
 - Don't put `style=""` in HTML. The window blocks it; use `data-css`.
+
+**Logo:** a white page with a plum bookmark on a lilac tile. No words in it, and no other colours.

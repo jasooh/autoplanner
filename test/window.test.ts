@@ -123,8 +123,11 @@ test("the week answers to the same keys, and Today comes back", async () => {
 
 test("the window can't be made smaller than its pages need", async () => {
   const { readFile } = await import("node:fs/promises");
-  const [w] = JSON.parse(await readFile(new URL("../src-tauri/tauri.conf.json", import.meta.url), "utf8")).app.windows;
+  // The Windows and Mac files have a list of windows that replaces the shared one.
+  const [w, ...others] = await Promise.all(["", ".windows", ".macos"].map(async (os) =>
+    JSON.parse(await readFile(new URL(`../src-tauri/tauri${os}.conf.json`, import.meta.url), "utf8")).app.windows[0]));
   assert.ok(w.minWidth >= 960 && w.minHeight >= 600 && w.minWidth / w.minHeight >= 1.5);
+  for (const other of others) for (const key of Object.keys(w)) assert.deepEqual(other[key], w[key], key);
   await start(semester(), { width: w.minWidth, height: w.minHeight });
   await click("#tab-calendar");
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));

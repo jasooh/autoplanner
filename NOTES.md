@@ -118,7 +118,9 @@ Below are the decisions made while building, each with its reason and, where it 
 - **Branch `claude/deadline-poc`.** The repo was empty, so there was no `main` to branch from.
 - **Tauri 2, pinned to major version 2.** Version 3 is alpha only, and the plan says 2.
 - **Bundle target is `.app` only.** Simplest for a proof of concept. A DMG can come later.
-- **Placeholder icon.** Tauri needs one to build.
+- **Logo.** A page with a bookmark, drawn in `src-tauri/icons/logo.svg`. The other icons are made from it with `npx tauri icon`; the Mac one has a margin around it (824 of 1024).
+- **Installer.** Its words for Isabella are in `src-tauri/installer/isabella.nsh`, its pictures beside it at twice the size Windows asks for. The small "Made for Isabella" line is `copyright` in `tauri.conf.json`.
+- **Window size.** `tauri.windows.conf.json` and `tauri.macos.conf.json` replace the shared list of windows, so sizes have to be changed in all three. A test compares them.
 
 ## Task 4: combine and save
 
