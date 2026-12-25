@@ -21,6 +21,7 @@
 </div>
 <div class="stage"><div class="page">
 <div class="filter" role="group" aria-label="Classes"></div>
+<form class="line" hidden></form>
 <main>
   <section id="list" role="tabpanel" aria-labelledby="tab-list"></section>
   <section id="calendar" role="tabpanel" aria-labelledby="tab-calendar"></section>
@@ -34,10 +35,12 @@
   <calendar-date locale="en-CA" first-day-of-week="1"><calendar-month></calendar-month></calendar-date></div>
 <div class="picker timer" popover aria-label="Pick a time"></div>
 <div class="picker checking" popover role="dialog" aria-label="Checking for changes"></div>
+<div class="picker adder" popover="manual" role="dialog" aria-label="Add an entry"></div>
+<div class="toast" role="status" hidden></div>
 <div class="tries" role="group"></div>
 <script type="module">
   import "cally";
-  import { busy, date, days, items, lessonsOn, plus, sorted as byDay, TERM, TODAY, weekday } from "./demo.js";
+  import { busy, date, days, items, lessons, lessonsOn, plus, sorted as byDay, TERM, TODAY, weekday } from "./demo.js";
   import { $, frame, starts, when } from "./shared.js";
   items.push(...busy);
   // "5:00 p.m." as minutes. Work with no time goes last.
@@ -45,7 +48,7 @@
     const [, h, m, half] = /(\d+):(\d+) (.)/.exec(i.time) ?? [];
     return h ? h % 12 * 60 + +m + (half === "p" ? 720 : 0) : 1440;
   };
-  const sorted = () => byDay().filter((i) => !nowhere(i)).sort((a, b) => a.day.localeCompare(b.day) || minutes(a) - minutes(b));
+  const sorted = () => byDay().filter((i) => !i.gone && !nowhere(i)).sort((a, b) => a.day.localeCompare(b.day) || minutes(a) - minutes(b));
   // The draft can pretend it is another time, or a Mac window, from its
   // address: ?time=970 (minutes since midnight), ?time=none, ?window=mac
   const query = new URLSearchParams(location.search);
@@ -80,7 +83,7 @@
         ${picker(i, "Another date")}</div>`;
   // Each fact in the details can be changed on its own. `editing` is the one
   // that is open now.
-  let editing;
+  let editing, adding, binOpen = false, adds = +(query.get("add") ?? 2);
   const timed = (i) => i.time !== "Any time";
   const pen = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 13.5l.7-3L11 2.7l2.3 2.3-7.8 7.8z"/></svg>';
   const clean = (text = "") => text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt()};`);
@@ -90,23 +93,28 @@
   const spoken = (from, to) => { const say = (v) => oclock(+v.slice(0, 2) * 60 + +v.slice(3)); return !from ? "Any time" : to ? `${say(from)} to ${say(to)}` : say(from); };
   const times = (i) => `<label>${i.test ? "Starts" : "Time"}<input type="time" name="from" value="${field(minutes(i))}" ${i.test ? "required" : ""}></label>${
     i.test ? `<label>Ends<input type="time" name="to" value="${field(ends(i))}"></label>` : ""}`;
-  const piece = (i, name, label, value) => editing?.part === name
-    ? `<form class="edit one"><label>${label}<input name="${name}" value="${clean(i[name])}" ${name === "title" ? "required" : ""} autocomplete="off"></label>
-        <div class="acts"><button class="check">Save</button><button type="button" class="plain" data-cancel>Cancel</button></div></form>`
-    : `<button class="piece${name === "title" ? " name" : ""}" data-piece="${name}">${name === "title" ? `<b>${value}</b>` : `<span>${label}</span><b>${value}</b>`}${pen}</button>`;
+  const tick = '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 8.5l3.5 3.5 7.5-8"/></svg>';
+  // The text itself turns into a field, in the same place and the same size.
+  const piece = (i, name, label, value) => {
+    const kind = `piece${name === "title" ? " name" : ""}`, above = name === "title" ? "" : `<span>${label}</span>`;
+    return editing?.part === name
+      ? `<form class="${kind} typing" style="height: ${editing.high}px"><label>${above}<input name="${name}" aria-label="${label}" value="${clean(i[name])}" autocomplete="off"></label><button aria-label="Save">${tick}</button></form>`
+      : `<button class="${kind}" data-piece="${name}">${above}<b>${value}</b>${pen}</button>`;
+  };
   // What the source said, for anything she changed.
   const said = (i) => [
     i.was.title !== i.title && i.was.title,
     (i.was.day !== i.day || i.was.time !== i.time) && `${weekday(i.was.day, "short")}, ${date(i.was.day)}, ${i.was.time === "Any time" ? "no time" : i.was.time}`,
     i.was.room !== i.room && `room ${i.was.room ?? "not posted"}`, i.was.seat !== i.seat && `seat ${i.was.seat ?? "not posted"}`].filter(Boolean).join("<br>");
   const origin = (i) => i.was ? `<div><dt>${i.from === "you" ? "Before your changes" : `${i.from} says`}</dt><dd>${said(i)}<br><button class="link" data-restore="${i.id}">Undo my changes</button></dd></div>`
-    : fact("Date from", i.from === "you" ? "You added this date" : i.picked ? "You chose this date" : i.from);
+    : fact("Date from", i.added ? "You added this" : i.from === "you" ? "You added this date" : i.picked ? "You chose this date" : i.from);
   const full = (i) => {
     const name = clean(i.title), day = `${weekday(i.day)}, ${date(i.day)}`, time = timed(i) ? i.time : "No time given";
     return `${piece(i, "title", "Name", name)}<p>${i.course}</p><div class="pieces">
       ${piece(i, "day", "Date", `${day}<br><small>${left(days(i.day))}</small>`)}${piece(i, "time", "Time", time)}
       ${i.test ? piece(i, "room", "Room", clean(i.room) || "Not posted yet") + piece(i, "seat", "Seat", clean(i.seat) || "Not posted yet") : ""}</div>
-      <dl>${fact("Worth", i.worth)}${origin(i)}</dl>${i.two && !i.was ? two(i) : ""}`;
+      <dl>${fact("Worth", i.worth)}${origin(i)}</dl>${i.two && !i.was ? two(i) : ""}
+      <button class="link delete" data-delete="${i.id}">Delete</button>`;
   };
 
   const often = (l) => l.on.map((n) => ["Mon", "Tue", "Wed", "Thu", "Fri"][n - 1]).join(", ");
@@ -120,27 +128,34 @@
       <span class="what"><strong>${clean(i.title)}</strong>${i.test ? `<span class="place">${seat(i)}</span>` : ""}${i.two && !i.picked ? '<span class="flag">Two dates found</span>' : ""}</span>
       <span class="time">${i.time === "Any time" ? "No time given" : starts(i)}</span><span class="away">${!days(i.day) ? until(i) : away(days(i.day))}</span></button>
     ${narrow.matches && i.id === chosen ? `<div class="detail inside">${full(i)}</div>` : ""}</li>`;
-  const list = (all) => `<div class="heads" aria-hidden="true"><span>Date</span><span>Class</span><span>Work</span><span class="time">Time</span><span class="away">Time left</span></div>` + groups.map(([name, fits]) => {
+  const list = (all) => !all.length ? `<p class="empty">Nothing left${only ? ` for ${only}` : ""}</p>${bin()}` : `<div class="heads" aria-hidden="true"><span>Date</span><span>Class</span><span>Work</span><span class="time">Time</span><span class="away">Time left</span></div>` + groups.map(([name, fits]) => {
     const here = all.filter((i) => fits(days(i.day)));
     return here.length ? `<h2>${name}</h2><ul class="rows${name === "Today" ? " hot" : ""}">${here.map(row).join("")}</ul>` : "";
-  }).join("");
+  }).join("") + bin();
+  // Deleted entries, out of the way at the bottom, until she wants one back.
+  const bin = () => {
+    const gone = items.filter((i) => i.gone && (!only || i.course === only));
+    return gone.length ? `<details class="bin" ${binOpen ? "open" : ""}><summary>${gone.length} deleted</summary><ul>${gone.map((i) => `<li><span>${weekday(i.day, "short")}, ${date(i.day)}</span><span class="course${colour(i)}">${i.course}</span><b>${clean(i.title)}</b><button class="link" data-put="${i.id}" aria-label="Put back ${clean(i.title)}">Put back</button></li>`).join("")}</ul></details>` : "";
+  };
 
   // Whole weeks from Monday, so a week here is the same week as in the list.
-  function calendarMonth(all) {
-    const [y, m] = month.split("-").map(Number), first = new Date(y, m - 1, 1), cells = [];
-    const name = first.toLocaleDateString("en-CA", { month: "long", year: "numeric" });
-    const d = new Date(y, m - 1, 1 - (first.getDay() + 6) % 7);
+  function monthOf(name, cell) {
+    const [y, m] = name.split("-").map(Number), d = new Date(y, m - 1, 1 - (new Date(y, m - 1, 1).getDay() + 6) % 7), cells = [];
     do {
-      const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-      cells.push(`<td class="${day === TODAY ? "today" : day < TODAY ? "past" : ""}${d.getMonth() !== m - 1 ? " other" : ""}"><span class="n">${d.getDate()}</span>${
-        all.filter((i) => i.day === day).map((i) => `<button data-id="${i.id}" data-course="${i.course}" class="${i.test ? "test" : ""}${colour(i)}" aria-pressed="${i.id === chosen}"
-          aria-label="${clean(i.title)}, ${i.course}${i.test ? ", test" : ""}, ${weekday(i.day)} ${date(i.day)}"><b>${i.course}</b><span>${clean(i.title)}</span></button>`).join("")}</td>`);
+      const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`, [kind, inside, note = ""] = cell(day);
+      cells.push(`<td data-day="${day}" class="${day === TODAY ? "today" : day < TODAY ? "past" : ""}${d.getMonth() !== m - 1 ? " other" : ""}${free(day) ? " free" : ""} ${kind}"><span class="n">${d.getDate()}</span>${note}${inside}</td>`);
       d.setDate(d.getDate() + 1);
     } while (d.getMonth() === m - 1 || cells.length % 7);
-    const weeks = Array.from({ length: cells.length / 7 }, (_, k) => `<tr>${cells.slice(k * 7, k * 7 + 7).join("")}</tr>`).join("");
-    return `${head(name, month <= TERM.first.slice(0, 7), month >= TERM.last.slice(0, 7))}
-      <table><thead><tr>${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((w) => `<th scope="col">${w}</th>`).join("")}</tr></thead><tbody>${weeks}</tbody></table>`;
+    return `<table class="cal"><thead><tr>${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((w) => `<th scope="col">${w}</th>`).join("")}</tr></thead><tbody>${
+      Array.from({ length: cells.length / 7 }, (_, k) => `<tr>${cells.slice(k * 7, k * 7 + 7).join("")}</tr>`).join("")}</tbody></table>`;
   }
+  const free = (day) => day >= soonest && day <= TERM.last;
+  const monthName = (name) => new Date(name + "-01T12:00").toLocaleDateString("en-CA", { month: "long", year: "numeric" });
+  const block = (i) => `class="ev ${i.test ? "test" : ""}${colour(i)}`, inBlock = (i) => `<b>${i.course}</b><span>${clean(i.title)}</span>`;
+  const plusHere = (day) => free(day) && adds < 3 ? `<button class="plus" data-add="${day}" tabindex="-1" aria-label="Add to ${weekday(day)}, ${date(day)}">+</button>` : "";
+  const calendarMonth = (all) => `${head(monthName(month), month <= TERM.first.slice(0, 7), month >= TERM.last.slice(0, 7))}
+    ${monthOf(month, (day) => ["", all.filter((i) => i.day === day).map((i) => `<button data-id="${i.id}" ${block(i)}" aria-pressed="${i.id === chosen}"
+      aria-label="${clean(i.title)}, ${i.course}${i.test ? ", test" : ""}, ${weekday(i.day)} ${date(i.day)}">${inBlock(i)}</button>`).join(""), plusHere(day)])}`;
 
   const head = (name, first, last) => `<div class="month"><h2>${name}</h2>
     <div class="views" role="group" aria-label="Show">${["week", "month"].map((v) => `<button data-view="${v}" aria-pressed="${v === view}">${v === "week" ? "Week" : "Month"}</button>`).join("")}</div>
@@ -157,21 +172,22 @@
         const from = minutes(i), end = minutes({ time: i.time.split(" to ")[1] ?? "" });
         return { ...i, from, to: end < 1440 ? end : from + 60, name: `${clean(i.title)}, ${i.course}`, small: clean(i.title) };
       })]);
-    const flat = events.flat(), open = Math.floor(Math.min(...flat.map((e) => e.from)) / 60), close = Math.ceil(Math.max(...flat.map((e) => e.to)) / 60);
+    // The same hours every week, so nothing jumps from one week to the next.
+    const flat = events.flat(), hours = [...lessons, ...items.filter((i) => i.test && !i.gone && timed(i)).map((i) => ({ from: minutes(i), to: ends(i) < 1440 ? ends(i) : minutes(i) + 60 }))];
+    const open = Math.floor(Math.min(...hours.map((e) => e.from)) / 60), close = Math.ceil(Math.max(...hours.map((e) => e.to)) / 60);
     const px = (m) => Math.round(m * .85);
     const last = shown.at(-1), name = `${date(week)} to ${week.slice(5, 7) === last.slice(5, 7) ? +last.slice(8) : date(last)}`;
     return `${head(name, week <= monday(TERM.first), week >= monday(TERM.last))}
       <div class="week" style="--days: ${shown.length}">
         <span></span>${shown.map((day) => `<h3 class="${day === TODAY ? "today" : ""}">${weekday(day, "short")} <span class="n">${+day.slice(8)}</span></h3>`).join("")}
-        <span class="hour">Due</span>${shown.map((day) => `<div class="due">${all.filter((i) => i.day === day && !i.test).map((i) =>
+        <span class="hour">Due</span>${shown.map((day) => `<div class="due${free(day) ? " free" : ""}" data-day="${day}">${plusHere(day)}${all.filter((i) => i.day === day && !i.test).map((i) =>
           `<button data-id="${i.id}" class="${colour(i)}" aria-pressed="${i.id === chosen}" aria-label="${clean(i.title)}, ${i.course}, due ${weekday(day)}"><b>${i.course}</b><span>${clean(i.title)}</span></button>`).join("")}</div>`).join("")}
-        ${flat.length ? `<div class="hours" style="height: ${px((close - open) * 60)}px">${Array.from({ length: close - open }, (_, n) =>
+        <div class="hours" style="height: ${px((close - open) * 60)}px">${Array.from({ length: close - open }, (_, n) =>
           `<span style="top: ${px(n * 60)}px">${(open + n + 11) % 12 + 1} ${open + n < 12 ? "a.m." : "p.m."}</span>`).join("")}</div>
-        ${shown.map((day, n) => `<div class="hold${day === TODAY ? " today" : ""}" style="--hour: ${px(60)}px">${events[n].map((e) =>
+        ${shown.map((day, n) => `<div class="hold${day === TODAY ? " today" : ""}${free(day) ? " free" : ""}" data-day="${day}" data-open="${open}" style="--hour: ${px(60)}px">${!n && !flat.length ? `<p class="none">${only ? `No ${only} classes this week` : "No classes this week"}</p>` : ""}${events[n].map((e) =>
           `<button data-id="${e.id}" class="${e.test ? "test" : ""}${colour(e)}" aria-pressed="${e.id === chosen}" style="top: ${px(e.from - open * 60)}px; height: ${px(e.to - e.from)}px"
             aria-label="${e.name}, ${weekday(day)} ${oclock(e.from)}"><b>${e.course}</b><span>${e.small}</span></button>`).join("")}${
-          day === TODAY && clock > open * 60 && clock < close * 60 ? `<i style="top: ${px(clock - open * 60)}px"></i>` : ""}</div>`).join("")}`
-        : `<p class="none">${only ? `No ${only} classes this week` : "No classes this week"}</p>`}
+          day === TODAY && clock > open * 60 && clock < close * 60 ? `<i style="top: ${px(clock - open * 60)}px"></i>` : ""}</div>`).join("")}
       </div>`;
   }
   const calendar = (all) => view === "week" ? calendarWeek(all) : calendarMonth(all);
@@ -279,7 +295,7 @@
   function change(id, to) {
     const i = item(id), keys = Object.keys(to).filter((k) => (to[k] || undefined) !== (i[k] || undefined));
     if (!keys.length) return;
-    if (i.from !== "you" || keys.some((k) => k !== "day" && k !== "time")) i.was ??= { title: i.title, day: i.day, time: i.time, room: i.room, seat: i.seat, picked: i.picked };
+    if (!i.added && (i.from !== "you" || keys.some((k) => k !== "day" && k !== "time"))) i.was ??= { title: i.title, day: i.day, time: i.time, room: i.room, seat: i.seat, picked: i.picked };
     for (const k of keys) i[k] = to[k] || undefined;
     if (i.two && keys.includes("day")) i.picked = true;
     if (i.was && ["title", "day", "time", "room", "seat"].every((k) => i.was[k] === i[k])) restore(id);
@@ -291,101 +307,71 @@
     for (const i of items) if (i.course === course && !i.test && timed(i)) seen[i.time] = (seen[i.time] ?? 0) + 1;
     return Object.entries(seen).sort((a, b) => b[1] - a[1])[0]?.[0];
   }
-  let asking;
-  let ways = +(query.get("ask") ?? 1), later = [], front, at = 10;
+  let at = 10, sheet;
   if (query.has("ask")) tab = "attention";
   const tag = (n) => `<span class="course${colour(n)}">${n.course}</span>`;
   const source = (n) => n.two ? "LEARN and Outline give different dates" : `Outline says “${n.says}”`;
   const options = (n) => n.two ? n.two.map(([from, day]) => [day, from]) : n.days.map((day) => [day]);
-  const others = (day, id) => byDay().filter((i) => i.day === day && i.id !== id);
+  const others = (day, id) => byDay().filter((i) => !i.gone && i.day === day && i.id !== id);
   const set = (n) => { const i = item(n.id); return `<strong>${weekday(i.day, "short")}, ${date(i.day)}${timed(i) ? `, ${i.time}` : ""}</strong>`; };
   const again = (n) => `${timed(item(n.id)) ? "" : `<button class="link" data-add-time="${n.id}" aria-label="Add a time for ${n.title}">Add time</button> `}<button class="link" data-undo-date="${n.id}" aria-label="Undo the date for ${n.title}">Undo</button>`;
 
+  // Pick the work on the left, then its day on the same calendar as the
+  // Calendar tab. The days a source suggests are marked.
+  const wanted = () => needs.filter((n) => !item(n.id)?.gone);
   function attention() {
-    const open = needs.filter(pending), done = needs.filter((n) => !pending(n));
+    const all = wanted(), open = all.filter(pending);
     const head = `<h2>${open.length > 1 ? `${open.length} things need a date` : open.length ? "One thing needs a date" : "Nothing needs a date"}</h2>`;
-    return `<div class="needs ask${ways}">${[one, table, place][ways - 1](open, done, head)}</div>
-      <div class="notice"><h2>Something may be missing</h2><p>${tag({ course: "EARTH 121" })} LEARN couldn't be read this time.</p></div>`;
-  }
-  // 1: one question at a time, with the days as large buttons.
-  function one(open, done, head) {
-    const queue = [...open.filter((n) => !later.includes(n.id)), ...later.map((id) => open.find((n) => n.id === id)).filter(Boolean)], n = queue.find((x) => x.id === front) ?? queue[0];
-    const time = asking && usual(asking.course);
-    const card = asking ? `<div class="deck"><div class="question">
-      <h3 tabindex="-1">What time is ${asking.title} due?</h3>
-      <p>${tag(asking)} ${weekday(asking.day)}, ${date(asking.day)}</p>
-      <div class="days hours-of">${time ? `<button data-at-time="${time}"><em>Usual for ${asking.course}</em><b>${time}</b></button>` : ""}
-        <button data-at-time="Any time"><b>No time</b></button>
-        <form class="edit own"><label>Another time<input type="time" name="from" required></label><button class="check">Save</button></form></div>
-      <div class="more"><button data-back>Change the day</button></div>
-    </div></div>` : !n ? "" : `<div class="deck"><div class="question">
-      <h3 tabindex="-1">${n.two ? `Which date is right for ${n.title}?` : `When is ${n.title} due?`}</h3>
-      <p>${tag(n)} ${source(n)}</p>
-      <div class="days">${options(n).map(([day, from]) => `<button data-answer="${day}" data-need="${n.id}">
-        ${from ? `<em>${from}</em>` : ""}<span>${weekday(day)}</span><b>${date(day)}</b>
-        <small>${others(day, n.id).slice(0, 3).map((i) => `<span class="${colour(i)}">${i.course} ${i.title}</span>`).join("") || "Nothing else due"}</small></button>`).join("")}</div>
-      <div class="more"><button data-need-other="${n.id}">${options(n).length ? "Another date" : "Pick a date"}</button>${queue.length > 1 ? `<button class="link" data-later="${n.id}">Ask me later</button>` : ""}</div>
-    </div></div>`;
-    return `${head}${card}${done.length ? `<ul class="set">${done.map((n) => `<li>${tag(n)} <span>${n.title}</span> ${set(n)} ${again(n)}</li>`).join("")}</ul>` : ""}`;
-  }
-  // 2: everything in one table, in the list's own style.
-  function table(open, done, head) {
-    return `${head}<ul>${needs.map((n) => `<li>${tag(n)}<div><h3>${n.title}</h3><p>${source(n)}</p></div>
-      <div class="picks">${pending(n) ? options(n).map(([day, from]) => `<button data-answer="${day}" data-need="${n.id}">${from ? `<em>${from}</em>` : ""}${weekday(day, "short")}, ${date(day)}</button>`).join("")
-        + `<button class="plain" data-need-other="${n.id}">${options(n).length ? "Another date" : "Pick a date"}</button>` : `${set(n)} ${again(n)}`}</div></li>`).join("")}</ul>`;
-  }
-  // 3: pick the work on the left, then its day on a calendar of everything due.
-  let sheet;
-  function place(open, done, head) {
-    if (!needs.some((n) => n.id === at)) at = 10;
-    const n = needs.find((x) => x.id === at), good = options(n), held = pending(n) ? "" : item(n.id).day;
-    sheet ??= (held || good[0]?.[0] || soonest).slice(0, 7);
-    const [y, m] = sheet.split("-").map(Number), d = new Date(y, m - 1, 1 - (new Date(y, m - 1, 1).getDay() + 6) % 7), cells = [];
-    do {
-      const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`, hint = good.find(([x]) => x === day);
-      const inside = d.getMonth() === m - 1, due = others(day, n.id);
-      cells.push(inside ? `<button data-answer="${day}" data-need="${n.id}" class="${hint ? "hint" : ""}" aria-pressed="${day === held}" ${day < soonest || day > TERM.last ? "disabled" : ""}
-        aria-label="${weekday(day)}, ${date(day)}${hint?.[1] ? `, from ${hint[1]}` : ""}, ${due.length} due"><span>${d.getDate()}${hint?.[1] ? ` <em>${hint[1]}</em>` : ""}</span>${due.map((i) => `<i class="${colour(i)}">${i.course}</i>`).join("")}</button>` : "<span></span>");
-      d.setDate(d.getDate() + 1);
-    } while (d.getMonth() === m - 1 || cells.length % 7);
-    return `${head}<div class="desk"><ul>${needs.map((x) => `<li><button data-at="${x.id}" aria-pressed="${x.id === at}">${tag(x)}<b>${x.title}</b><span>${pending(x) ? source(x) : set(x)}</span></button>${pending(x) ? "" : `<span class="more-links">${again(x)}</span>`}</li>`).join("")}</ul>
-      <div><div class="month"><h2>${new Date(y, m - 1, 1).toLocaleDateString("en-CA", { month: "long", year: "numeric" })}</h2>
+    const missing = `<div class="notice"><h2>Something may be missing</h2><p>${tag({ course: "EARTH 121" })} LEARN couldn't be read this time.</p></div>`;
+    if (!all.length) return head + missing;
+    const n = all.find((x) => x.id === at) ?? all[0], good = options(n), held = pending(n) ? "" : item(n.id).day;
+    at = n.id; sheet ??= (held || good[0]?.[0] || soonest).slice(0, 7);
+    const cell = (day) => {
+      const hint = good.find(([x]) => x === day), due = others(day, n.id), here = day === held;
+      return [hint ? "hint" : "", `${here ? `<span ${block(item(n.id))} mine">${inBlock(item(n.id))}</span>` : ""}${due.map((i) => `<span ${block(i)}">${inBlock(i)}</span>`).join("")}
+        ${free(day) ? `<button class="cover" data-answer="${day}" data-need="${n.id}" aria-pressed="${here}" aria-label="${weekday(day)}, ${date(day)}${hint ? `, from ${hint[1] ?? "Outline"}` : ""}, ${due.length} due"></button>` : ""}`,
+        hint?.[1] ? `<em>${hint[1]}</em>` : ""];
+    };
+    return `${head}<div class="desk"><ul>${all.map((x) => `<li><button data-at="${x.id}" aria-pressed="${x.id === at}">${tag(x)}<b>${clean(item(x.id)?.title ?? x.title)}</b><span>${pending(x) ? source(x) : set(x)}</span></button>${pending(x) ? "" : `<span class="more-links">${again(x)}</span>`}</li>`).join("")}</ul>
+      <div class="sheet"><div class="month"><h2>${monthName(sheet)}</h2>
         <button data-sheet="-1" ${sheet <= soonest.slice(0, 7) ? "disabled" : ""}>Previous</button><button data-sheet="1" ${sheet >= TERM.last.slice(0, 7) ? "disabled" : ""}>Next</button></div>
-      <div class="grid">${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((w) => `<b>${w}</b>`).join("")}${cells.join("")}</div></div></div>`;
+      ${monthOf(sheet, cell)}</div></div>${missing}`;
   }
 
   function filter() {
     const box = $(".filter");
     box.hidden = tab === "attention";
     box.innerHTML = `<button data-class="" aria-pressed="${!only}">All classes</button>${
-      courses.map((c, n) => `<button data-class="${c}" class="c${n}" aria-pressed="${c === only}">${c}</button>`).join("")}`;
+      courses.map((c, n) => `<button data-class="${c}" class="c${n}" aria-pressed="${c === only}">${c}</button>`).join("")}${adds < 3 ? '<button class="add" data-add="">+ Add</button>' : ""}`;
+    $(".line").hidden = tab === "attention" || adds < 3;
   }
 
   function draw() {
     const every = sorted(), all = only ? every.filter((i) => i.course === only) : every;
     const held = tab === "calendar" && view === "week" ? lesson(chosen) : undefined;
     const now = held && (!only || held.course === only) ? held : all.find((i) => i.id === chosen) ?? all[0];
-    chosen = now.id;
+    chosen = now?.id;
     if (editing && editing.id !== chosen) editing = undefined;
     band(every);
     $("#list").innerHTML = list(all);
     $("#calendar").innerHTML = calendar(all);
     filter(); upcoming();
     $("#attention").innerHTML = attention();
-    const count = needs.filter(pending).length + 1;
+    const count = wanted().filter(pending).length + 1;
     const badge = $("#tab-attention b");
     if (badge.textContent && +badge.textContent !== count) move("#tab-attention b", { transform: "scale(1.35)" }, 260);
     badge.textContent = count;
-    $("main > .detail").innerHTML = now.kind ? fullLesson(now) : full(now);
+    $("main > .detail").innerHTML = adding && adds === 1 ? addForm() : !now ? "" : now.kind ? fullLesson(now) : full(now);
     for (const t of tabs) {
       const on = t.id === `tab-${tab}`;
       t.setAttribute("aria-selected", on); t.tabIndex = on ? 0 : -1;
       $(`#${t.getAttribute("aria-controls")}`).hidden = !on;
     }
-    $("main > .detail").hidden = tab === "attention" || (tab === "list" && narrow.matches);
+    $("main > .detail").hidden = tab === "attention" || (tab === "list" && narrow.matches && !(adding && adds === 1));
+    $("main > .detail").classList.toggle("first", !!adding); ghost();
     $("main").className = tab;
-    $(".tries").hidden = tab !== "attention"; $(".tries").ariaLabel = "Draft version";
-    $(".tries").innerHTML = `Draft ${[1, 2, 3].map((k) => `<button data-try="${k}" aria-pressed="${k === ways}">${k}</button>`).join("")}`;
+    $(".tries").hidden = tab === "attention"; $(".tries").ariaLabel = "Draft version";
+    $(".tries").innerHTML = `Adding ${[1, 2, 3].map((k) => `<button data-try="${k}" aria-pressed="${k === adds}">${k}</button>`).join("")}`;
     underline();
   }
   const grid = "#calendar > :is(.week, table)";
@@ -407,50 +393,38 @@
     move(`#list [data-id="${id}"]`, { backgroundColor: "#cdbdf5" }, 700); move("main > .detail .two, .inside .two", { opacity: 0 });
     $(`${where()} [data-undo-date="${id}"], ${where()} [data-other]`)?.focus();
   }
-  // An answer in Needs attention. One at a time turns to the next question.
+  // An answer in Needs attention: the day, then its time if none is known.
   function reply(change, id) {
-    if (ways === 1 && $(".question")) {
-      change();
-      if ($(".question") && (asking || needs.some(pending))) turn(".question", draw); else draw();
-      return ($(".question h3") ?? $(".set .link"))?.focus({ preventScroll: true });
-    }
     change(); draw();
-    if (ways === 3 && !pending(needs.find((n) => n.id === id))) move(`.grid [aria-pressed=true]`, { transform: "scale(.94)" });
-    $(`#attention [data-undo-date="${id}"], #attention [data-need="${id}"]`)?.focus({ preventScroll: true });
+    $(`#attention [data-undo-date="${id}"], #attention [data-at="${id}"]`)?.focus({ preventScroll: true });
   }
   $("#attention").onclick = (e) => {
     const hit = e.target.closest("button"), d = hit?.dataset;
     if (!hit) return;
     e.stopPropagation();
-    // The day first. Then its time, unless a source already gave one.
-    const take = (id, day) => {
-      const n = needs.find((x) => x.id === id);
-      if (n.two) return reply(() => answer(id, day), id);
-      if (ways === 1) return reply(() => { asking = { ...n, day }; }, id);
-      reply(() => answer(id, day), id);
-      if (item(id).time === "Any time") clockFor($(`[data-add-time="${id}"]`), item(id), (time) => reply(() => change(id, { time }), id));
-    };
-    if (d.answer) take(+d.need, d.answer);
-    else if (d.needOther) choose(hit, needs.find((n) => n.id === +d.needOther).days?.[0], (day) => take(+d.needOther, day), true);
-    else if (d.atTime) finish(d.atTime);
-    else if ("back" in d) { turn(".question", () => { later = later.filter((id) => id !== asking.id); front = asking.id; asking = undefined; draw(); }, true); $(".question h3").focus({ preventScroll: true }); }
-    else if (d.addTime) clockFor(hit, item(+d.addTime), (time) => reply(() => change(+d.addTime, { time }), +d.addTime));
-    else if (d.undoDate) reply(() => { asking = undefined; unanswer(+d.undoDate); later = later.filter((id) => id !== +d.undoDate); at = +d.undoDate; sheet = undefined; }, +d.undoDate);
-    else if (d.later) reply(() => { front = undefined; later = [...later.filter((id) => id !== +d.later), +d.later]; });
-    else if (d.at) { at = +d.at; sheet = undefined; draw(); $(`[data-at="${at}"]`).focus({ preventScroll: true }); }
+    const ask = (id, link) => clockFor(link, item(id), (time) => reply(() => change(id, { time }), id));
+    if (d.answer) {
+      const id = +d.need;
+      reply(() => answer(id, d.answer), id); move(".mine", { transform: "scale(.92)" });
+      if (!timed(item(id))) ask(id, $(".mine"));
+    }
+    else if (d.addTime) ask(+d.addTime, hit);
+    else if (d.undoDate) reply(() => { unanswer(+d.undoDate); at = +d.undoDate; sheet = undefined; }, +d.undoDate);
+    else if (d.at) {
+      const next = needs.find((n) => n.id === +d.at), month = (pending(next) ? options(next)[0]?.[0] ?? soonest : item(next.id).day).slice(0, 7);
+      const to = () => { at = +d.at; sheet = month; draw(); };
+      if (month === sheet) to(); else turn(".sheet table:not(.leaving)", to, month < sheet);
+      $(`[data-at="${at}"]`).focus({ preventScroll: true });
+    }
     else if (d.sheet) {
       const step = +d.sheet, [y, m] = sheet.split("-").map(Number);
-      turn(".grid", () => { sheet = `${y}-${String(m + step).padStart(2, "0")}`; draw(); }, step < 0);
+      turn(".sheet table:not(.leaving)", () => { sheet = `${y}-${String(m + step).padStart(2, "0")}`; draw(); }, step < 0);
       const same = $(`[data-sheet="${step}"]`); (same.disabled ? $(`[data-sheet="${-step}"]`) : same).focus({ preventScroll: true });
     }
   };
-  const finish = (time) => reply(() => { answer(asking.id, asking.day); item(asking.id).time = time; asking = front = undefined; });
-  $("#attention").onsubmit = (e) => { e.preventDefault(); e.stopPropagation(); finish(spoken(e.target.elements.from.value)); };
   $(".tries").onclick = ({ target }) => {
-    const k = +target.dataset.try;
-    if (!k) return;
-    ways = k; asking = undefined;
-    draw(); $(`[data-try="${k}"]`).focus({ preventScroll: true });
+    if (!target.dataset.try) return;
+    stop(); adds = +target.dataset.try; draw(); $(`[data-try="${adds}"]`).focus({ preventScroll: true });
   };
   const title = (day) => {
     $(".picker h2").textContent = new Date(day + "T12:00").toLocaleDateString("en-CA", { month: "long", year: "numeric" });
@@ -503,23 +477,38 @@
     if (tab === "calendar") show(item(id).day);
     draw();
     const at = $(`#${tab} [data-id="${chosen}"]`);
-    at?.scrollIntoView({ block: "nearest" });
-    move(`#list [data-id="${id}"]`, { backgroundColor: "#cdbdf5" }, 700);
+    if (to.day || to.time) at?.scrollIntoView({ block: "nearest" });
+    if (to.day) move(`#list [data-id="${id}"]`, { backgroundColor: "#cdbdf5" }, 700);
     ($(`${where()} [data-piece="${back}"]`) ?? at)?.focus({ preventScroll: true });
   }
   function edit(id, part) {
-    chosen = id; editing = { id, part }; draw();
-    const first = [...document.querySelectorAll("main .edit input")].find((n) => n.offsetParent);
-    first.closest("form").scrollIntoView({ block: "nearest" }); first.focus({ preventScroll: true }); first.select();
+    const spot = `${where()} [data-piece="${part}"]`;
+    editing = { id, part, high: $(spot).getBoundingClientRect().height }; draw();
+    const input = $(`${where()} .typing input`);
+    input.focus({ preventScroll: true }); input.select();
   }
+  // Clicking anywhere else keeps what she typed, like Enter does.
+  function keep(form) {
+    const { name, value } = form.querySelector("input"), id = editing.id, text = value.trim();
+    editing = undefined;
+    if (name !== "title" || text) change(id, { [name]: text });
+  }
+  document.addEventListener("click", ({ target }) => {
+    const form = $(".typing");
+    if (!form || !editing || target.closest(".typing")) return;
+    keep(form); setTimeout(() => { if ($(".typing")) draw(); });
+  }, true);
   const leave = () => { const part = editing.part; editing = undefined; draw(); $(`${where()} [data-piece="${part}"]`)?.focus({ preventScroll: true }); };
   $("main").addEventListener("submit", (e) => {
     if (e.target.closest("#attention")) return;
     e.preventDefault();
-    const { name, value } = e.target.querySelector("input"), text = value.trim();
-    if (name !== "title" || text) saved(editing.id, { [name]: text }, name);
+    const { part } = editing;
+    keep(e.target); draw(); $(`${where()} [data-piece="${part}"]`)?.focus({ preventScroll: true });
   });
-  $("main").addEventListener("keydown", (e) => { if (e.key === "Escape" && editing) leave(); });
+  $("main").addEventListener("keydown", (e) => { if (!editing) return;
+    if (e.key === "Escape") leave();
+    if (e.key === "Tab") { const { part } = editing; keep($(".typing")); draw(); $(`${where()} [data-piece="${part}"]`)?.focus({ preventScroll: true }); }
+  });
   $(".filter").onclick = ({ target }) => {
     const c = target.closest("[data-class]")?.dataset.class;
     if (c === undefined) return;
@@ -542,10 +531,14 @@
     $(`#calendar [data-id="${id}"]`).focus({ preventScroll: true });
   });
   $("main").addEventListener("click", ({ target }) => {
-    const hit = target.closest("[data-id], [data-step], [data-view], [data-other], [data-use], [data-undo-date], [data-cancel], [data-piece], [data-restore]");
+    const put = target.closest("[data-put]");
+    if (put) { binOpen = true; return putBack(+put.dataset.put); }
+    if (target.closest("summary")) { binOpen = !target.closest("details").open; return; }
+    const hit = target.closest("[data-id], [data-step], [data-view], [data-other], [data-use], [data-undo-date], [data-delete], [data-piece], [data-restore]");
     if (!hit) return;
     const { id, step, use, undoDate, piece: part } = hit.dataset;
-    if ("cancel" in hit.dataset) return leave();
+    if (id && adding) stop();
+    if (hit.dataset.delete) return remove(+hit.dataset.delete);
     if (hit.dataset.restore) { restore(+hit.dataset.restore); draw(); return $(`${where()} [data-piece]`)?.focus({ preventScroll: true }); }
     if (part === "day") return choose(hit, item(chosen).day, (day) => saved(chosen, { day }, part));
     if (part === "time") return clockFor(hit, item(chosen), (time) => saved(chosen, { time }, part));
@@ -561,7 +554,14 @@
     }
     if (hit.dataset.view) {
       const next = hit.dataset.view;
-      if (next !== view) turn(grid, () => { view = next; show((items.find((i) => i.id === chosen) ?? lesson(chosen)).day); draw(); }, next === "week");
+      if (next !== view) turn(grid, () => {
+        // Stay where she is looking. The selected item only decides the week
+        // if it is on the page already.
+        const on = (items.find((i) => i.id === chosen) ?? lesson(chosen))?.day ?? TODAY;
+        if (next === "month") month = (on >= week && on <= add(week, 6) ? on : add(week, 4) > TERM.last ? TERM.last : add(week, 4)).slice(0, 7);
+        else week = monday([on, TODAY].find((day) => day.slice(0, 7) === month) ?? `${month}-01`);
+        view = next; draw();
+      }, next === "week");
       return $(`[data-view="${next}"]`).focus();
     }
     if (step) {
@@ -578,9 +578,199 @@
     $(`#${tab} [data-id="${chosen}"]`).focus({ preventScroll: true });
     if (tab !== "list" && narrow.matches) $("main > .detail").scrollIntoView({ block: "nearest" });
   });
-  narrow.onchange = draw; addEventListener("resize", underline); document.fonts.ready.then(underline);
-  frame("planner"); draw();
+  // Deleting. The entry stays out after later checks too, until she undoes it.
+  let fade;
+  function toast(text, undo) {
+    const box = $(".toast");
+    clearTimeout(fade); box.hidden = false;
+    box.innerHTML = `${text} <button class="link">Undo</button>`;
+    box.firstElementChild.onclick = () => { box.hidden = true; undo(); };
+    move(".toast", { opacity: 0, transform: "translate(-50%, 8px)" });
+    fade = setTimeout(() => { box.hidden = true; }, 8000);
+  }
+  function remove(id) {
+    const i = item(id), all = sorted().filter((x) => !only || x.course === only), n = all.indexOf(i);
+    editing = undefined; i.gone = true; chosen = (all[n + 1] ?? all[n - 1])?.id; draw(); details();
+    toast(`${clean(i.title)} deleted`, () => putBack(id));
+    ($(`#${tab} [data-id="${chosen}"]`) ?? $(".filter button")).focus({ preventScroll: true });
+  }
+  function putBack(id) {
+    const i = item(id);
+    $(".toast").hidden = true; delete i.gone; chosen = id;
+    if (only && only !== i.course) only = "";
+    if (tab === "calendar") show(i.day);
+    draw(); details(); land(id);
+  }
+  function land(id) {
+    const at = $(`#${tab} [data-id="${id}"]`);
+    at?.scrollIntoView({ block: "nearest" }); at?.focus({ preventScroll: true });
+    move(`#${tab} [data-id="${id}"]`, tab === "list" ? { backgroundColor: "#cdbdf5" } : { transform: "scale(.92)" }, tab === "list" ? 700 : 190);
+  }
 
+  // Adding: 1 in the details, 2 in a pop-up beside what she clicked, 3 typed
+  // as one line. `adding` holds what she has filled in so far.
+  const addForm = () => {
+    const a = adding, common = a.course && !a.test && usual(a.course);
+    return `<form class="edit new">
+      <label class="wide">Name<input name="title" value="${clean(a.title)}" autocomplete="off"></label>
+      <fieldset class="wide"><legend>Class</legend>${courses.map((c, n) => `<label class="c${n}"><input type="radio" name="course" value="${c}" ${c === a.course ? "checked" : ""}><span>${c}</span></label>`).join("")}</fieldset>
+      <fieldset class="wide kinds"><legend>Type</legend>${[["", "Work"], ["1", "Test"]].map(([v, n]) => `<label><input type="radio" name="test" value="${v}" ${!!v === !!a.test ? "checked" : ""}><span>${n}</span></label>`).join("")}</fieldset>
+      <div class="label">Date<button type="button" class="box" data-pick>${a.day ? `${weekday(a.day, "short")}, ${date(a.day)}` : "Pick a date"}</button></div>
+      <label>${a.test ? "Starts" : "Time"}<input type="time" name="from" value="${a.from ?? ""}"></label>
+      ${a.test ? `<label>Ends<input type="time" name="to" value="${a.to ?? ""}"></label><label>Room<input name="room" value="${clean(a.room)}" autocomplete="off"></label><label>Seat<input name="seat" value="${clean(a.seat)}" autocomplete="off"></label>` : ""}
+      ${common ? `<button type="button" class="link usual" data-usual="${field(minutes({ time: common }))}">Usually ${common}</button>` : ""}
+      <p class="wrong wide" role="alert"></p>
+      <div class="acts wide"><button class="check">Add</button><button type="button" class="plain" data-stop>Cancel</button></div></form>`;
+  };
+  const adder = () => adds === 1 ? $("main > .detail") : $(".adder");
+  let from;
+  function start(link, seed = {}) {
+    stop(); editing = undefined;
+    adding = { title: "", course: only, ...seed }; from = link.dataset.add; const spot = (link.closest?.("[data-day]") ?? link).getBoundingClientRect();
+    draw();
+    if (adds === 2) { $(".adder").innerHTML = addForm(); adding.spot = spot; alongside(); }
+    else { details(); if (narrow.matches) adder().scrollIntoView({ block: "nearest" }); }
+    adder().querySelector("[name=title]").focus({ preventScroll: true });
+  }
+  // On the calendar the pop-up stands next to the day, so the day stays in view.
+  function alongside() {
+    const box = $(".adder"), at = adding.spot, edge = $(".top").offsetHeight + 8;
+    beside(box, at);
+    if (tab !== "calendar" || narrow.matches || !from) return;
+    const right = at.right + 10, w = box.offsetWidth;
+    box.style.left = `${right + w + 8 <= innerWidth ? right : Math.max(8, at.left - w - 10)}px`;
+    box.style.top = `${Math.max(edge, Math.min(at.top, innerHeight - box.offsetHeight - 8))}px`;
+  }
+  function stop() {
+    if (!adding) return;
+    adding = undefined;
+    if ($(".adder").matches(":popover-open")) $(".adder").hidePopover();
+    draw();
+  }
+  function refill(focus) {
+    adder().innerHTML = addForm(); ghost();
+    if (adds === 2) alongside();
+    adder().querySelector(focus)?.focus({ preventScroll: true });
+  }
+  // On the calendar, the new entry shows on its day while she fills it in.
+  function ghost() {
+    document.querySelectorAll(".ghost").forEach((n) => n.remove());
+    if (!adding?.day || tab !== "calendar") return;
+    const { from: start, to: end } = adding, m = (v) => v.slice(0, 2) * 60 + +v.slice(3);
+    const hour = adding.test && start && $(`#calendar .hold[data-day="${adding.day}"]`), px = hour && parseFloat(getComputedStyle(hour).getPropertyValue("--hour")) / 60;
+    const spot = hour ? ` style="top: ${(m(start) - hour.dataset.open * 60) * px}px; height: ${Math.max(37, ((end > start ? m(end) : m(start) + 60) - m(start)) * px)}px"` : "";
+    const cell = hour || $(`#calendar :is(td, .due)[data-day="${adding.day}"]`);
+    cell?.insertAdjacentHTML("beforeend", `<span class="ev ghost${adding.course ? colour(adding) : ""}"${spot}><b>${adding.course || "New"}</b><span>${clean(adding.title) || "&nbsp;"}</span></span>`);
+  }
+  const wrong = (text, focus) => { const p = adder().querySelector(".wrong"); p.textContent = text; adder().querySelector(focus).focus({ preventScroll: true }); };
+  function finish(a) {
+    const id = Math.max(100, ...items.map((i) => i.id)) + 1;
+    items.push({ id, day: a.day, time: spoken(a.from, a.to), course: a.course, title: a.title.trim(), from: "you", added: true,
+      ...(a.test ? { test: true, room: a.room?.trim() || undefined, seat: a.seat?.trim() || undefined } : {}) });
+    adding = undefined;
+    if ($(".adder").matches(":popover-open")) $(".adder").hidePopover();
+    if (only && only !== a.course) only = "";
+    chosen = id; if (tab === "calendar") show(a.day);
+    draw(); land(id);
+  }
+  document.addEventListener("input", ({ target }) => {
+    if (!adding || !target.closest(".new")) return;
+    if (target.name === "test") { adding.test = !!target.value; return refill(`[name=test]:checked`); }
+    adding[target.name] = target.value;
+    if (target.name === "course") return refill("[name=course]:checked");
+    ghost();
+  });
+  document.addEventListener("submit", (e) => {
+    if (!e.target.matches(".new")) return;
+    e.preventDefault(); e.stopPropagation();
+    const a = adding;
+    if (!a.title.trim()) return wrong("Give it a name.", "[name=title]");
+    if (!a.course) return wrong("Pick a class.", "[name=course]");
+    if (!a.day) return wrong("Pick a date.", "[data-pick]");
+    if (a.test && !a.from) return wrong("Tests need a start time.", "[name=from]");
+    if (a.to && a.to <= a.from) return wrong("It ends before it starts.", "[name=to]");
+    finish(a);
+  }, true);
+  document.addEventListener("click", (e) => {
+    const { target } = e, link = target.closest("[data-add]"), within = target.closest(".new");
+    if (within) {
+      if (target.closest("[data-stop]")) { stop(); return $(`[data-add="${from}"]`)?.focus({ preventScroll: true }); }
+      const now = target.closest("[data-usual]"), day = target.closest("[data-pick]");
+      if (now) { adding.from = now.dataset.usual; return refill("[name=from]"); }
+      if (day) return choose(day, adding.day, (d) => { adding.day = d; refill("[data-pick]"); });
+      return;
+    }
+    if (link) return adds < 3 && start(link, { day: link.dataset.add || undefined });
+    // The empty part of a day adds to that day. An hour starts a test there.
+    const cell = target.closest("#calendar .free[data-day]");
+    if (cell && !target.closest("[data-id], .ghost")) {
+      const day = cell.dataset.day;
+      if (adds === 3) return typeOn(day);
+      const m = cell.dataset.open && Math.floor((e.clientY - cell.getBoundingClientRect().top) / parseFloat(getComputedStyle(cell).getPropertyValue("--hour"))) * 60 + cell.dataset.open * 60;
+      return start({ dataset: { add: day }, getBoundingClientRect: () => { const r = cell.getBoundingClientRect(); return m ? { left: r.left, right: r.right, top: e.clientY - 40, bottom: e.clientY } : r; } }, { day, ...(m ? { test: true, from: field(m), to: field(m + 60) } : {}) });
+    }
+    if (adding && adds === 2 && !target.closest(".adder, .picker")) stop();
+  });
+  addEventListener("keydown", (e) => { if (e.key === "Escape" && adding && !$(".picker:not(.adder):popover-open")) { stop(); $(`[data-add="${from}"]`)?.focus({ preventScroll: true }); } });
+
+  // 3: "stat 230 quiz 4 fri 5pm". Plain matching: what it understood shows
+  // beside the line, and each part can be corrected with a click.
+  const names = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"], months = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+  const line = { fixed: {} };
+  function understand(text) {
+    const got = {}, year = TODAY.slice(0, 4);
+    const take = (re, use) => { const m = re.exec(text); if (m && use(m) !== false) text = text.replace(m[0], " "); };
+    for (const c of courses) { const [a, b] = c.toLowerCase().split(" "); if (!got.course) take(new RegExp(`\\b${a} ?${b}\\b`, "i"), () => { got.course = c; }); }
+    for (const c of courses) if (!got.course) take(new RegExp(`\\b${c.split(" ")[0]}\\b`, "i"), () => { got.course = c; });
+    const day = (m, d) => { const x = `${year}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`; if (!m || !(d >= 1 && d <= new Date(year, m, 0).getDate())) return false; got.day = x; };
+    take(/\b(?:on |due )?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? (\d{1,2})(?:st|nd|rd|th)?\b/i, (m) => day(months.indexOf(m[1].toLowerCase()) + 1, +m[2]));
+    if (!got.day) take(/\b(?:on |due )?(\d{1,2})\/(\d{1,2})\b/, (m) => day(+m[1], +m[2]));
+    if (!got.day) take(/\b(?:on |due )?(today|tomorrow|tonight)\b/i, (m) => { got.day = plus(m[1].toLowerCase() === "tomorrow" ? 1 : 0); });
+    if (!got.day) take(/\b(?:on |due )?(?:next )?(sun|mon|tue|wed|thu|fri|sat)(?:day|s|sday|nesday|r|rs|rsday|urday)?\b/i, (m) => {
+      const n = (names.indexOf(m[1].toLowerCase()) - new Date(TODAY + "T12:00").getDay() + 7) % 7; got.day = plus(n); });
+    take(/\b(?:at |by )?(\d{1,2})(?::(\d\d))? ?([ap])\.?m\b\.?/i, (m) => { if (+m[1] > 12 || !+m[1] || +(m[2] ?? 0) > 59) return false; got.from = field(m[1] % 12 * 60 + +(m[2] ?? 0) + (m[3].toLowerCase() === "p" ? 720 : 0)); });
+    if (!got.from) take(/\b(?:at |by )?([01]?\d|2[0-3]):([0-5]\d)\b/, (m) => { got.from = field(m[1] * 60 + +m[2]); });
+    got.title = text.replace(/\s+/g, " ").replace(/^[\s,]+|[\s,]+$/g, "").replace(/ (on|at|by|due)$/i, "");
+    if (got.from && /\b(test|midterm|exam)\b/i.test(got.title)) got.test = true;
+    got.title = got.title.charAt(0).toUpperCase() + got.title.slice(1);
+    return got;
+  }
+  const typed = () => ({ course: only, ...understand($(".line input").value), ...line.fixed });
+  function parts() {
+    const a = typed(), late = a.day && !free(a.day);
+    $(".line .parts").innerHTML = `<button type="button" data-part="course" class="${a.course ? `on${colour(a)}` : ""}">${a.course || "Class"}</button>
+      <button type="button" data-part="day" class="${a.day ? late ? "off" : "on" : ""}">${a.day ? `${weekday(a.day, "short")}, ${date(a.day)}` : "Date"}</button>
+      <button type="button" data-part="from" class="${a.from ? "on" : ""}">${a.from ? spoken(a.from) : "Time"}</button>`;
+  }
+  $(".line").innerHTML = `<input aria-label="Add an entry" placeholder="STAT 230 quiz 4 Fri 5pm" autocomplete="off"><div class="parts"></div><button class="check">Add</button>`;
+  const typeOn = (day) => { line.fixed.day = day; parts(); $(".line").scrollIntoView({ block: "nearest" }); $(".line input").focus({ preventScroll: true }); };
+  $(".line input").oninput = parts;
+  const pickClass = (link) => {
+    const box = $(".timer");
+    box.innerHTML = `<div class="quick">${courses.map((c, n) => `<button class="c${n}" data-c="${c}">${c}</button>`).join("")}</div>`;
+    box.onclick = ({ target }) => { if (target.dataset.c) { line.fixed.course = target.dataset.c; box.hidePopover(); parts(); $(".line input").focus(); } };
+    beside(box, link.getBoundingClientRect()); box.querySelector("button").focus();
+  };
+  const fix = (part) => {
+    const link = $(`[data-part=${part}]`), a = typed(), back = () => { parts(); $(".line input").focus(); };
+    if (part === "course") return pickClass(link);
+    if (part === "day") return choose(link, a.day && free(a.day) ? a.day : undefined, (day) => { line.fixed.day = day; back(); });
+    clockFor(link, { course: a.course, time: a.from ? spoken(a.from) : "Any time" }, (time) => { line.fixed.from = field(minutes({ time })) ; back(); });
+  };
+  $(".line").onclick = ({ target }) => { const part = target.closest("[data-part]")?.dataset.part; if (part) fix(part); };
+  $(".line").onsubmit = (e) => {
+    e.preventDefault();
+    const a = typed();
+    if (!a.title) return $(".line input").focus();
+    if (!a.course) return fix("course");
+    if (!a.day || !free(a.day)) return fix("day");
+    line.fixed = {}; $(".line input").value = ""; finish(a); parts();
+  };
+  parts();
+
+  frame("planner"); draw();
+  narrow.onchange = draw; addEventListener("resize", underline); document.fonts.ready.then(underline);
+  
   // The sites themselves, one click away in the browser.
   const out = '<svg viewBox="0 0 10 10" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 1h6v6M9 1L1 9"/></svg>';
   $(".top [role=status]").insertAdjacentHTML("beforebegin", `<nav class="sites" aria-label="Websites">${[
