@@ -8,9 +8,11 @@ pub mod learn;
 pub mod merge;
 pub mod outline;
 pub mod outline_site;
+pub mod own;
 pub mod session;
 pub mod sign_in;
 pub mod store;
+pub mod suggest;
 pub mod term;
 #[cfg(test)]
 mod test_server;
@@ -26,7 +28,8 @@ use access::Access;
 use check::{CourseReport, OutlineState, Part, Sites, Trouble};
 use courses::{Choices, Semesters};
 use learn::Learn;
-use merge::{Change, Merged};
+use merge::Change;
+use own::{About, Hidden, Lines, Own, Shown, Unclear, View};
 use session::{Problem, User};
 use sign_in::Site;
 use term::Term;
@@ -42,6 +45,8 @@ pub enum Failure {
     Busy,
     /// The saved deadlines belong to someone else. Holds the new name.
     DifferentStudent(String),
+    /// Not a date in or near the semester.
+    BadDate,
     /// A fault in the app or on this computer.
     Internal(String),
 }
@@ -77,7 +82,11 @@ impl Running {
 #[derive(Debug, PartialEq, Serialize)]
 struct Saved {
     semester: Option<Term>,
-    deadlines: Vec<Merged>,
+    deadlines: Vec<Shown>,
+    /// Lines of the outlines that may be deadlines.
+    unclear: Vec<Unclear>,
+    /// What the student hid, to be able to undo it.
+    hidden: Vec<Hidden>,
     last_checked: Option<String>,
     /// Whether to include Crowdmark. `None` until the student has chosen.
     crowdmark: Option<bool>,
@@ -104,6 +113,8 @@ const CROWDMARK: &str = "crowdmark";
 const CHOICES: &str = "course_choices";
 const SEMESTER: &str = "semester";
 const HIDDEN: &str = "hidden";
+const OWN: &str = "own";
+const LINES: &str = "unclear_lines";
 
 fn database(app: &AppHandle) -> Result<Connection, Failure> {
     let folder = app.path().app_data_dir().map_err(anyhow::Error::from)?;
@@ -128,11 +139,20 @@ fn read_saved(db: &Connection) -> Result<Saved, Failure> {
         None => (String::new(), HIDDEN.to_owned(), LAST_CHECKED.to_owned()),
     };
     let hidden: Vec<String> = json_setting(db, &hidden)?;
-    let mut deadlines = store::load(db, &term)?;
-    deadlines.retain(|m| !hidden.contains(&m.deadline.course));
+    let deadlines = store::load(db, &term)?;
+    let mut view = match semester {
+        Some(t) => own::view(deadlines, own_dates(db, t)?, json_setting(db, &of(t, LINES))?, t),
+        None => own::view(deadlines, Own::default(), Lines::new(), Term::at(Utc::now())),
+    };
+    view.deadlines.retain(|s| !hidden.contains(&s.merged.deadline.course));
+    view.unclear.retain(|u| !hidden.contains(&u.course));
+    view.hidden.retain(|h| !hidden.contains(&h.course));
+    let View { deadlines, unclear, hidden } = view;
     Ok(Saved {
         semester,
         deadlines,
+        unclear,
+        hidden,
         last_checked: store::setting(db, &checked)?,
         crowdmark: store::setting(db, CROWDMARK)?.map(|v| v == "yes"),
     })
@@ -141,6 +161,38 @@ fn read_saved(db: &Connection) -> Result<Saved, Failure> {
 fn json_setting<T: DeserializeOwned + Default>(db: &Connection, key: &str) -> Result<T, Failure> {
     let text = store::setting(db, key)?;
     Ok(text.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default())
+}
+
+/// Unlike other settings, these can't be collected again, so a fault is an
+/// error and not an empty list that would be saved over them.
+fn own_dates(db: &Connection, term: Term) -> Result<Own, Failure> {
+    let text = store::setting(db, &of(term, OWN))?;
+    let own = text.map(|t| serde_json::from_str(&t)).transpose().map_err(anyhow::Error::from)?;
+    Ok(own.unwrap_or_default())
+}
+
+/// Changes what the student decided in the chosen semester.
+fn change_own(db: &Connection, change: impl FnOnce(&mut Own, Term) -> Result<(), Failure>) -> Result<Saved, Failure> {
+    let term = semester(db)?.ok_or(Failure::NoSemester)?;
+    let mut own = own_dates(db, term)?;
+    change(&mut own, term)?;
+    let text = serde_json::to_string(&own).map_err(anyhow::Error::from)?;
+    store::set_setting(db, &of(term, OWN), &text)?;
+    read_saved(db)
+}
+
+/// Keeps the unclear lines of the outlines that were read. Other courses keep
+/// what they had.
+fn save_lines(db: &Connection, term: Term, courses: &[CourseReport]) -> Result<(), Failure> {
+    let mut lines: Lines = json_setting(db, &of(term, LINES))?;
+    for c in courses {
+        let failed = c.problems.iter().any(|t| t.part == Part::Outline);
+        if !failed && matches!(c.outline, OutlineState::Read { .. } | OutlineState::NoDates) {
+            lines.insert(c.course.clone(), c.mentions.clone());
+        }
+    }
+    let text = serde_json::to_string(&lines).map_err(anyhow::Error::from)?;
+    Ok(store::set_setting(db, &of(term, LINES), &text)?)
 }
 
 /// Makes sure the saved deadlines are this student's.
@@ -173,6 +225,42 @@ fn choose(db: &Connection, term: Term, changed: Choices) -> Result<(), Failure> 
 #[tauri::command]
 fn saved(app: AppHandle) -> Result<Saved, Failure> {
     read_saved(&database(&app)?)
+}
+
+/// Adds the student's own date to a deadline or an unclear line, or changes the
+/// one with this ID. `day` and `time` are Waterloo time.
+#[tauri::command]
+fn set_date(
+    app: AppHandle,
+    id: Option<u64>,
+    course: String,
+    about: About,
+    title: String,
+    day: String,
+    time: Option<String>,
+) -> Result<Saved, Failure> {
+    change_own(&database(&app)?, |own, term| {
+        let at = own::date(&day, time.as_deref(), term).ok_or(Failure::BadDate)?;
+        own.set(id, course, about, title, at);
+        Ok(())
+    })
+}
+
+#[tauri::command]
+fn remove_date(app: AppHandle, id: u64) -> Result<Saved, Failure> {
+    change_own(&database(&app)?, |own, _| {
+        own.remove(id);
+        Ok(())
+    })
+}
+
+/// Hides an undated deadline or an unclear line, or brings it back.
+#[tauri::command]
+fn hide_item(app: AppHandle, item: Hidden, hide: bool) -> Result<Saved, Failure> {
+    change_own(&database(&app)?, |own, _| {
+        own.hide(item, hide);
+        Ok(())
+    })
 }
 
 /// Waits for the student. `false` means they closed the window.
@@ -288,6 +376,7 @@ async fn check(app: AppHandle, running: State<'_, Running>) -> Result<Checked, F
     });
     let read: Vec<&str> = read.map(|c| c.course.as_str()).collect();
     store::forget_gone(&db, &term.code(), &read, &fresh)?;
+    save_lines(&db, term, &result.courses)?;
     store::set_setting(&db, &of(term, LAST_CHECKED), &now.to_rfc3339())?;
     Ok(Checked {
         name: user.name,
@@ -347,6 +436,9 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             saved,
+            set_date,
+            remove_date,
+            hide_item,
             sign_in,
             show_sign_in,
             cancel_sign_in,
@@ -388,7 +480,7 @@ mod tests {
         assert!(matches!(claim(&db, &user("2"), false), Err(Failure::DifferentStudent(_))));
         assert_eq!(read_saved(&db).unwrap().deadlines.len(), 1, "nothing is lost by asking");
         claim(&db, &user("2"), true).unwrap();
-        let empty = Saved { semester: None, deadlines: vec![], last_checked: None, crowdmark: Some(false) };
+        let empty = Saved { semester: None, deadlines: vec![], unclear: vec![], hidden: vec![], last_checked: None, crowdmark: Some(false) };
         assert_eq!(read_saved(&db).unwrap(), empty);
         assert_eq!(json_setting::<Choices>(&db, CHOICES).unwrap(), Choices::new());
         claim(&db, &user("2"), false).unwrap();
@@ -407,13 +499,49 @@ mod tests {
         store::set_setting(&db, &of(term("1271"), LAST_CHECKED), "2027-02-01T12:00:00Z").unwrap();
         assert_eq!(read_saved(&db).unwrap().deadlines, []);
         save("1271", FEB5_LATE);
-        assert_eq!(read_saved(&db).unwrap().deadlines[0].deadline.due_at, at(FEB5_LATE));
+        assert_eq!(read_saved(&db).unwrap().deadlines[0].merged.deadline.due_at, at(FEB5_LATE));
 
         choose(&db, term("1269"), Choices::new()).unwrap();
         let fall = read_saved(&db).unwrap();
         assert_eq!((fall.deadlines.len(), fall.last_checked), (0, None));
         choose(&db, term("1271"), Choices::new()).unwrap();
         assert_eq!(read_saved(&db).unwrap().deadlines.len(), 1, "switching back loses nothing");
+    }
+
+    #[test]
+    fn own_dates_and_unclear_lines_last() {
+        let db = db();
+        choose(&db, term("1271"), Choices::new()).unwrap();
+        let report = |outline, line: &str| CourseReport {
+            course: "CS 136".into(),
+            on_learn: courses::OnLearn::Open,
+            found: 0,
+            outline,
+            mentions: vec![line.into()],
+            problems: vec![],
+        };
+        let read = || OutlineState::Read { found: 0, undated: 0 };
+        save_lines(&db, term("1271"), &[report(read(), "Lab 1 is due Feb 3.")]).unwrap();
+        save_lines(&db, term("1271"), &[report(OutlineState::Unknown, "")]).unwrap();
+        assert_eq!(read_saved(&db).unwrap().unclear[0].line, "Lab 1 is due Feb 3.");
+
+        let add = |own: &mut Own, term| {
+            let at = own::date("2027-02-03", None, term).unwrap();
+            own.set(None, "CS 136".into(), About::Line("Lab 1 is due Feb 3.".into()), "Lab 1".into(), at);
+            Ok(())
+        };
+        let saved = change_own(&db, add).unwrap();
+        assert_eq!((saved.deadlines.len(), saved.unclear.len()), (1, 0));
+        // The line is gone from the outline, but the student's date stays.
+        save_lines(&db, term("1271"), &[report(read(), "Other lab, Feb 4")]).unwrap();
+        assert_eq!(read_saved(&db).unwrap().deadlines.len(), 1);
+        choose(&db, term("1269"), Choices::new()).unwrap();
+        assert_eq!(read_saved(&db).unwrap().deadlines.len(), 0);
+
+        choose(&db, term("1271"), Choices::new()).unwrap();
+        store::set_setting(&db, &of(term("1271"), OWN), "broken").unwrap();
+        assert!(matches!(change_own(&db, |_, _| Ok(())), Err(Failure::Internal(_))));
+        assert_eq!(store::setting(&db, &of(term("1271"), OWN)).unwrap().as_deref(), Some("broken"));
     }
 
     #[test]

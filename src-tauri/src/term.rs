@@ -48,13 +48,23 @@ impl Term {
         self.0.to_string()
     }
 
+    pub fn year(self) -> i32 {
+        1900 + i32::from(self.0 / 10)
+    }
+
+    /// The first and last month, counted from 1.
+    pub fn months(self) -> std::ops::RangeInclusive<u32> {
+        let start = u32::from(self.0 % 10);
+        start..=start + 3
+    }
+
     pub fn name(self) -> String {
         let season = match self.0 % 10 {
             1 => "Winter",
             5 => "Spring",
             _ => "Fall",
         };
-        format!("{season} {}", 1900 + self.0 / 10)
+        format!("{season} {}", self.year())
     }
 }
 

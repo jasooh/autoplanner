@@ -1,14 +1,18 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
-  choiceNote, count, courseProblem, courseSummary, day, failure, generalNote, isPast, notes, outlineChoice, time, when,
-  type Choice, type CourseReport, type Failure, type Merged, type Semesters, type Term, type Trouble,
+  boxes, choiceNote, count, courseProblem, courseSummary, day, failure, generalNote, isPast, notes, outlineChoice,
+  suggestion, time, when,
+  type About, type Choice, type CourseReport, type Failure, type Hidden, type Merged, type Semesters, type Shown,
+  type Suggestion, type Term, type Trouble, type Unclear,
 } from "./words";
 
 type Saved = {
   /** Null until the student has chosen one. */
   semester: Term | null;
-  deadlines: Merged[];
+  deadlines: Shown[];
+  unclear: Unclear[];
+  hidden: Hidden[];
   last_checked: string | null;
   crowdmark: boolean | null;
 };
@@ -29,6 +33,7 @@ type Checked = {
 };
 
 const app = document.querySelector<HTMLElement>("#app")!;
+const toast = document.querySelector<HTMLElement>("#toast")!;
 const DUO_HINT_AFTER = 3 * 60 * 1000;
 
 let saved: Saved;
@@ -51,8 +56,10 @@ function button(words: string, action: () => unknown) {
   b.onclick = action;
   return b;
 }
-const show = (...children: Child[]) =>
+const show = (...children: Child[]) => {
+  toast.hidden = true;
   app.replaceChildren(...children.filter((c) => c !== null && c !== false));
+};
 
 function connectScreen(message?: string) {
   const box = el("input", "");
@@ -246,7 +253,7 @@ async function run(action: () => Promise<void>) {
     else if (f.reason === "Problem") home(failure(f.detail, "LEARN"));
     else if (f.reason === "NoSemester") home("Choose your semester first.");
     else if (f.reason === "Busy") home("A check is already running. Try again in a moment.");
-    else home(`Something went wrong in the app: ${f.detail ?? String(error)}`);
+    else home(`Something went wrong in the app: ${"detail" in f ? f.detail : String(error)}`);
   } finally {
     busy = false;
   }
@@ -287,7 +294,153 @@ function changeNote(m: Merged): string | null {
   return null;
 }
 
-function row(m: Merged) {
+/** The form being filled in. Kept here so that redrawing the list, as when a
+ * check finishes, doesn't lose what was typed. */
+type Editing = {
+  key: string;
+  id: number | null;
+  course: string;
+  about: About;
+  title: string;
+  day: string;
+  time: string;
+};
+let editing: Editing | null = null;
+const keyOf = (course: string, about: About, id: number | null = null) => JSON.stringify([course, about, id]);
+
+/** Changes the student's own dates, then says what happened, with a way back. */
+async function change(command: string, args: object, said: string, undo?: () => unknown) {
+  try {
+    saved = await invoke<Saved>(command, args as Record<string, unknown>);
+    editing = null;
+    redraw();
+    say(said, undo);
+  } catch (error) {
+    const f = error as Failure;
+    say(
+      f.reason === "BadDate"
+        ? "That date isn't in or near this semester. Check the year."
+        : `That couldn't be saved: ${"detail" in f ? f.detail : String(error)}`,
+    );
+  }
+}
+
+/** Draws the list again without moving the page. */
+function redraw() {
+  const open = new Set([...app.querySelectorAll("details[open] > summary")].map((s) => s.textContent));
+  const at = window.scrollY;
+  listScreen();
+  for (const s of app.querySelectorAll("details > summary")) {
+    if (open.has(s.textContent)) s.parentElement!.setAttribute("open", "");
+  }
+  window.scrollTo(0, at);
+}
+
+function say(words: string, undo?: () => unknown) {
+  const close = button("Close", () => (toast.hidden = true));
+  toast.replaceChildren(el("span", "", words), ...(undo ? [button("Undo", undo)] : []), close);
+  toast.hidden = false;
+}
+
+function setDate(e: Omit<Editing, "key">) {
+  const picked = { day: e.day, time: e.time || null };
+  const before = new Set(saved.deadlines.map((d) => d.own));
+  const undo = () => {
+    const id = saved.deadlines.find((d) => d.own !== null && !before.has(d.own))?.own;
+    if (id != null) change("remove_date", { id }, `Removed the date for “${e.title}”.`);
+  };
+  return change(
+    "set_date",
+    { id: e.id, course: e.course, about: e.about, title: e.title, ...picked },
+    `${e.id === null ? "Added" : "Changed"} “${e.title}”: ${suggestion(picked)}${suggestion(picked).endsWith(".") ? "" : "."}`,
+    e.id === null ? undo : undefined,
+  );
+}
+
+function hide(item: Hidden) {
+  const back = () => change("hide_item", { item, hide: false }, "It's back in the list.");
+  return change("hide_item", { item, hide: true }, "Hidden. You can bring it back under “Hidden” at the bottom.", back);
+}
+
+/** Boxes for a name, a date and a time. */
+function dateForm(e: Editing) {
+  const box = (kind: "title" | "day" | "time", type: string) => {
+    const input = el("input", "");
+    input.type = type;
+    input.value = e[kind];
+    input.required = kind !== "time";
+    input.oninput = () => (e[kind] = input.value);
+    return input;
+  };
+  const date = box("day", "date");
+  // Where the date box is only a text box.
+  date.placeholder = "2026-10-05";
+  const save = el("button", "", "Save");
+  const form = el(
+    "form", "date-form",
+    "Line" in e.about && el("label", "wide", "Name ", box("title", "text")),
+    el("label", "", "Date ", date),
+    el("label", "", "Time, if it has one ", box("time", "time")),
+    el("div", "wide", save, button("Cancel", () => { editing = null; redraw(); })),
+  );
+  form.onsubmit = (event) => {
+    event.preventDefault();
+    if (e.title.trim()) setDate({ ...e, title: e.title.trim() });
+  };
+  // Inside a form, any other button would submit it too.
+  form.querySelectorAll("button").forEach((b) => b !== save && (b.type = "button"));
+  return form;
+}
+
+function edit(e: Omit<Editing, "key">) {
+  editing = { ...e, key: keyOf(e.course, e.about, e.id) };
+  redraw();
+  app.querySelector<HTMLInputElement>(".date-form input")?.focus();
+}
+
+/** The suggested dates as buttons, and a way to enter another one. */
+function datePicker(course: string, about: About, title: string, dates: Suggestion[], hideWords: string) {
+  if (editing?.key === keyOf(course, about)) return dateForm(editing);
+  const entry = { id: null, course, about, title };
+  // Without a name, the form opens to ask for one.
+  const pick = (s: Suggestion) =>
+    button(suggestion(s), () => (title ? setDate : edit)({ ...entry, day: s.day, time: s.time ?? "" }));
+  return el(
+    "div", "dates",
+    dates.length > 0 && text(title && "Line" in about ? `Add “${title}” on:` : "Is it due on one of these days?", "quiet"),
+    ...dates.map(pick),
+    button(dates.length ? "Another date" : "Add a date", () =>
+      edit({ ...entry, day: "", time: "" }),
+    ),
+    button(hideWords, () => hide({ course, about, title: "Line" in about ? about.Line : title })),
+  );
+}
+
+/** For a deadline whose date the student added. */
+function ownDate(m: Shown) {
+  const { course, title, due_at, all_day } = m.deadline;
+  const id = m.own!;
+  if (editing?.key === keyOf(course, m.about, id)) return dateForm(editing);
+  const at = { id, course, about: m.about, title, ...boxes(due_at!, all_day) };
+  const back = () => setDate({ ...at, id: null });
+  return el(
+    "div", "dates",
+    el("span", "quiet", "You added this date. "),
+    button("Change", () => edit(at)),
+    button("Remove", () => change("remove_date", { id }, `Removed the date for “${title}”.`, back)),
+  );
+}
+
+function replacedDate({ replaced, deadline }: Shown) {
+  const { id, due_at, all_day } = replaced!;
+  return el(
+    "div", "dates",
+    el("span", "alert", `This date has been published since. You had ${when(due_at, all_day)} `),
+    button("OK", () => change("remove_date", { id }, `“${deadline.title}” now uses the published date.`)),
+  );
+}
+
+function row(m: Shown) {
   const d = m.deadline;
   const extra = [changeNote(m), ...notes(m)].filter((n) => n !== null);
   return el(
@@ -296,6 +449,19 @@ function row(m: Merged) {
     el("span", "", d.title),
     el("span", "", d.due_at ? (d.all_day ? "Any time" : time(d.due_at)) : ""),
     ...extra.map((n) => el("span", "note quiet", n)),
+    m.replaced && replacedDate(m),
+    m.own !== null && ownDate(m),
+    !d.due_at && datePicker(d.course, m.about, d.title, m.suggested, "Hide"),
+  );
+}
+
+function unclearRow(u: Unclear) {
+  const about = { Line: u.line };
+  return el(
+    "li", "",
+    el("span", "quiet", u.course),
+    el("span", "", `“${u.line}”`),
+    datePicker(u.course, about, u.title ?? "", u.suggested, "Not a deadline"),
   );
 }
 
@@ -311,7 +477,7 @@ function listScreen(message?: string) {
     ({ deadline: d }) => !d.due_at && !(d.closes_at && new Date(d.closes_at) < now),
   );
 
-  const days = new Map<string, Merged[]>();
+  const days = new Map<string, Shown[]>();
   for (const m of coming) {
     const key = day(m.deadline.due_at!);
     days.set(key, [...(days.get(key) ?? []), m]);
@@ -330,7 +496,8 @@ function listScreen(message?: string) {
     last?.left_out.length &&
       `Not checked, because Crowdmark doesn't have ${last.left_out.length > 1 ? "them" : "it"}: ${last.left_out.join(", ")}. Press “Change semester or courses” to add ${last.left_out.length > 1 ? "them" : "it"}.`,
   ].filter((m) => !!m) as string[];
-  const mentions = last?.courses.filter((c) => c.mentions.length > 0) ?? [];
+  const todo = undated.length + saved.unclear.length;
+  const needed = el("h2", "", "Needs a date from you");
   const retry = (site: "outline" | "crowdmark") => () =>
     run(async () => {
       await signIn(site);
@@ -356,19 +523,23 @@ function listScreen(message?: string) {
     signedOut("Crowdmark") && button("Sign in to Crowdmark", retry("crowdmark")),
     last !== null && last.courses.length === 0 &&
       text("No courses are ticked for this semester. Press “Change semester or courses” to pick some."),
+    todo > 0 &&
+      el(
+        "p", "",
+        `${count(todo, "thing needs", "things need")} a date from you. `,
+        button("Add dates", () => needed.scrollIntoView({ behavior: "smooth" })),
+      ),
     ...[...days].flatMap(([name, items]) => [
       el("h2", "", name),
       el("ul", "list", ...items.map(row)),
     ]),
-    undated.length > 0 && el("h2", "", "No due date given"),
+    todo > 0 && needed,
+    undated.length > 0 && text("No exact date was given for these. Suggested dates come from the outline."),
     undated.length > 0 && el("ul", "list", ...undated.map(row)),
-    mentions.length > 0 && el("h2", "", "Also in your outlines"),
-    mentions.length > 0 &&
-      text("These lines may be deadlines, but the app couldn't tell exactly what is due or when. Check them yourself."),
-    ...mentions.flatMap((c) => [
-      el("h3", "", c.course),
-      el("ul", "", ...c.mentions.map((line) => el("li", "", `“${line}”`))),
-    ]),
+    saved.unclear.length > 0 && el("h2", "", "Also in your outlines"),
+    saved.unclear.length > 0 &&
+      text("These lines may be deadlines, but the app couldn't tell exactly what is due or when."),
+    saved.unclear.length > 0 && el("ul", "list", ...saved.unclear.map(unclearRow)),
     last !== null && last.courses.length > 0 &&
       el(
         "details", "",
@@ -387,6 +558,23 @@ function listScreen(message?: string) {
               el("span", "quiet", m.deadline.course),
               el("span", "", m.deadline.title),
               el("span", "", day(m.deadline.due_at!)),
+              m.own !== null && ownDate(m),
+            ),
+          ),
+        ),
+      ),
+    saved.hidden.length > 0 &&
+      el(
+        "details", "",
+        el("summary", "", "Hidden"),
+        el(
+          "ul", "list",
+          ...saved.hidden.map((item) =>
+            el(
+              "li", "",
+              el("span", "quiet", item.course),
+              el("span", "", item.title),
+              button("Show again", () => change("hide_item", { item, hide: false }, "It's back in the list.")),
             ),
           ),
         ),

@@ -6,7 +6,7 @@ Work is on the branch `claude/deadline-poc`. The app signs in to LEARN, outline.
 
 **Passed**
 
-- 137 Rust tests (`cd src-tauri && cargo test`) and the TypeScript build. All data is made up and all servers are local.
+- 150 Rust tests (`cd src-tauri && cargo test`) and the TypeScript build. All data is made up and all servers are local.
 - One-off runs of the real app on Linux against fake local LEARN and Crowdmark pages: first sign-in, a link that opens a new window, Crowdmark, one course part failing, two different dates, closing the sign-in window early, relaunching with an ended session, and relaunching offline. The fake login page was refused when it tried to call the app. These runs are not part of the test suite.
 - One real outline (SE 212, Fall 2026) read correctly, compared by eye with its table: 9 dates, and 2 items without one.
 - Eleven real outlines with different layouts, read with the current code and compared by eye. One of them (GENE 119) has no dates.
@@ -55,7 +55,7 @@ This needs `nsis`, `gcc-mingw-w64-x86-64` and the Rust target `x86_64-pc-windows
    cd autoplanner && npm install
    ```
 
-3. Check that the tests pass on a Mac. Expect 137 passed and 2 ignored.
+3. Check that the tests pass on a Mac. Expect 150 passed and 2 ignored.
 
    ```bash
    (cd src-tauri && cargo test)
@@ -151,10 +151,18 @@ Differences from the design are listed in section 11 of docs/learn-flow.md.
 - **Dates are looked for in the whole outline**, not only the marks table, because many instructors leave its date column empty. Also read: tables with a "due" or "deadline" column, lines such as "Assignment #1 due Sunday Sept 20", sentences such as "due by the end of September 24", and tests marked [TST] in the class schedule.
 - **Class plans are read row by row.** "Assignment 1 due" or "Midterm 1" in a row about one day gets that day. In a row about a week it gets no date, only the row's words. "Midterm review" and "Assignment 2 released" are not deadlines.
 - **A test from the class schedule is its own item**, "Test in the class schedule". The outline doesn't say which test it is. It is left out if a test is already listed on that day.
-- **No AI reads the outlines.** The owner ruled it out. Rules can't cover every way of writing, so the promise is different: anything that looks like a deadline and was not understood is shown as it is, under "Also in your outlines", grouped by course. That includes "week 8", "every Friday" and "9/25", which never become a date. Showing a line too many is better than hiding a deadline. These lines come from the latest check and are not saved.
+- **No AI reads the outlines.** The owner ruled it out. Rules can't cover every way of writing, so the promise is different: anything that looks like a deadline and was not understood is shown as it is, under "Also in your outlines". That includes "week 8", "every Friday" and "9/25", which never become a date. Showing a line too many is better than hiding a deadline.
 - **An item that was only in an outline is removed** once the outline is read again without it.
 - **Checked by eye on 11 real outlines.** One is the owner's, and the rest were published by other student projects. To try more, save them in `fixtures/private/` and run `cargo test real_outline -- --ignored --nocapture` in `src-tauri`.
 - **Debug report.** With `npm run tauri dev`, the list of deadlines has **Debug > Debug outlines** at the bottom. It reads the semester's outlines again and opens a page that shows which outlines were found, how each table was read and what happened to every line. The report and the outline pages are saved in `fixtures/private/outline-debug/`. They hold instructors' names, so don't commit them. The finished app has no such button, and its command refuses to run. `cargo test real_left_out -- --ignored --nocapture` prints only the dated lines that were left out.
+
+## Dates the student adds
+
+- **Items without a date, and outline lines the app couldn't read, get date buttons.** The dates come from the outline's own words. A week such as "Oct 5-9" offers its weekdays. Nothing is filled in until the student presses one. A time is offered only if the line gives one clear time.
+- **These dates are kept apart from the collected ones** (`own.rs`, setting `own <term>`), so a check can't change or remove them. If an official date is published later, that one is shown, with a note of what the student had.
+- **Unclear lines are saved**, so they are still there after a restart. A line with several dates stays until each is used or the line is hidden.
+- **Hiding applies only while there is no date.** If one is published, the item comes back.
+- **An item can take one date.** If one item stands for several deadlines, only one can be added for now.
 
 ## Semesters
 

@@ -13,10 +13,10 @@ use std::{
     sync::LazyLock,
 };
 
-use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
+use chrono::{DateTime, Datelike, NaiveDate, NaiveTime, Utc};
 use chrono_tz::America::Toronto;
 use ego_tree::iter::Edge;
-use regex::Regex;
+use regex::{Captures, Regex};
 use scraper::{ElementRef, Html, Node, Selector};
 use serde::Serialize;
 
@@ -581,7 +581,7 @@ const MONTH: &str = "(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|jun
     |aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
 
 /// The ways to write a date, all in lower case.
-static DATES: LazyLock<[Regex; 3]> = LazyLock::new(|| {
+pub(crate) static DATES: LazyLock<[Regex; 3]> = LazyLock::new(|| {
     [
         r"\b(?P<y>\d{4})-(?P<n>\d{1,2})-(?P<d>\d{1,2})\b".to_owned(),
         format!(r"\b(?P<d>\d{{1,2}})(?:\s?(?:st|nd|rd|th))?\s+(?P<m>{MONTH})\b\.?(?:,?\s+(?P<y>\d{{4}})\b)?"),
@@ -590,7 +590,7 @@ static DATES: LazyLock<[Regex; 3]> = LazyLock::new(|| {
     .map(|r| Regex::new(&r).unwrap())
 });
 
-static ANY_DATE: LazyLock<Regex> = LazyLock::new(|| {
+pub(crate) static ANY_DATE: LazyLock<Regex> = LazyLock::new(|| {
     let day = r"\d{1,2}(?:\s?(?:st|nd|rd|th))?";
     let year = r"(?:,?\s+\d{4}\b)?";
     Regex::new(&format!(
@@ -599,8 +599,27 @@ static ANY_DATE: LazyLock<Regex> = LazyLock::new(|| {
     .unwrap()
 });
 
+/// The day a match of `DATES` names. Without a year, only a month of the
+/// semester will do. In others the year would be a guess.
+pub(crate) fn named_day(found: &Captures, year: i32, months: &RangeInclusive<u32>) -> Option<NaiveDate> {
+    let number = |name| found.name(name).and_then(|m| m.as_str().parse::<u32>().ok());
+    let month = match found.name("m") {
+        Some(m) => {
+            let names = "jan feb mar apr may jun jul aug sep oct nov dec";
+            names.split(' ').position(|n| m.as_str().starts_with(n))? as u32 + 1
+        }
+        None => number("n")?,
+    };
+    let year = match number("y") {
+        Some(y) => y as i32,
+        None if months.contains(&month) => year,
+        None => return None,
+    };
+    NaiveDate::from_ymd_opt(year, month, number("d")?)
+}
+
 /// The start of the name of something a student hands in or writes.
-const TASK: &str = "(?:assignment|asn|project|quiz|lab|test|mid-?term|final|exam|milestone\
+pub(crate) const TASK: &str = "(?:assignment|asn|project|quiz|lab|test|mid-?term|final|exam|milestone\
     |deliverable|essay|report|presentation|homework|problem set|paper|reflection)s?\
     (?: (?:exam|test|report|presentation|project|essay|paper))?";
 
@@ -999,20 +1018,8 @@ impl Reader<'_> {
         let line = ASIDE.replace_all(&line, " ");
         let mut line = line.replace(['–', '—'], "-").replace(['(', ')'], " ");
         let found = DATES.iter().find_map(|r| r.captures(&line))?;
-        let number = |name| found.name(name).and_then(|m| m.as_str().parse::<u32>().ok());
-        let month = match found.name("m") {
-            Some(m) => {
-                let names = "jan feb mar apr may jun jul aug sep oct nov dec";
-                names.split(' ').position(|n| m.as_str().starts_with(n))? as u32 + 1
-            }
-            None => number("n")?,
-        };
-        let year = match number("y") {
-            Some(y) => y as i32,
-            None if self.months.contains(&month) => self.year,
-            None => return None,
-        };
-        let day = NaiveDate::from_ymd_opt(year, month, number("d")?)?;
+        let day = named_day(&found, self.year, &self.months)?;
+        let year = day.year();
         let names_year = found.name("y").is_some();
         let range = found.get(0)?.range();
         line.replace_range(range, " ");
@@ -1051,7 +1058,7 @@ impl Reader<'_> {
 
 /// Removes the first time or range of times from `line`. Gives the start, or
 /// `Some(None)` if it could mean two different times.
-fn take_time(line: &mut String) -> Option<Option<NaiveTime>> {
+pub(crate) fn take_time(line: &mut String) -> Option<Option<NaiveTime>> {
     static TIME: LazyLock<Regex> = LazyLock::new(|| {
         let one = |n| format!(r"(?P<h{n}>\d{{1,2}})(?::(?P<m{n}>\d{{2}}))?\s*(?P<p{n}>am|pm)?");
         Regex::new(&format!(r"\b(?:noon|midnight|{}(?:\s*(?:-|to)\s*{})?)\b", one(1), one(2))).unwrap()

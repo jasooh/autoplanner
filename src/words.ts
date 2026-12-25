@@ -9,6 +9,7 @@ export type Failure =
   | { reason: "NoSemester" }
   | { reason: "Busy" }
   | { reason: "DifferentStudent"; detail: string }
+  | { reason: "BadDate" }
   | { reason: "Internal"; detail: string };
 
 export type Merged = {
@@ -24,6 +25,20 @@ export type Merged = {
   };
   other_date: { source: string; due_at: string; all_day: boolean } | null;
 };
+
+/** What the student gives a date to: [source, id], or a line of an outline. */
+export type About = { Item: [string, string] } | { Line: string };
+export type Suggestion = { day: string; time: string | null };
+export type Shown = Merged & {
+  about: About;
+  /** The ID of the student's own date, if that is what is shown. */
+  own: number | null;
+  /** The student's own date, if another has been published since. */
+  replaced: { id: number; due_at: string; all_day: boolean } | null;
+  suggested: Suggestion[];
+};
+export type Unclear = { course: string; line: string; title: string | null; suggested: Suggestion[] };
+export type Hidden = { course: string; about: About; title: string };
 
 export type OnLearn = "Open" | "Closed" | "Missing" | { OpensLater: string | null };
 export type CourseReport = {
@@ -68,6 +83,23 @@ export const when = (at: string, allDay: boolean) =>
   allDay ? day(at) : `${day(at)}, ${time(at)}`;
 
 export const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** "2026-10-05" and "23:59" are Waterloo time already. */
+export function suggestion({ day: date, time: clock }: Suggestion): string {
+  const at = new Date(`${date}T${clock ?? "00:00"}:00Z`);
+  const utc = (o: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-CA", { timeZone: "UTC", ...o }).format(at);
+  const name = utc({ weekday: "short", month: "short", day: "numeric" });
+  return clock ? `${name}, ${utc({ hour: "numeric", minute: "2-digit" })}` : name;
+}
+
+/** A saved date as the form's two boxes need it, in Waterloo time. */
+export function boxes(at: string, allDay: boolean): { day: string; time: string } {
+  const parts = Object.fromEntries(
+    format({ year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+      .formatToParts(new Date(at)).map((p) => [p.type, p.value]),
+  );
+  return { day: `${parts.year}-${parts.month}-${parts.day}`, time: allDay ? "" : `${parts.hour}:${parts.minute}` };
+}
 
 /** An all-day deadline lasts until the day ends in Toronto. If two sources
  * disagree, it is past only when both dates are. */

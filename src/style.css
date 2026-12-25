@@ -23,3 +23,11 @@ details { margin-top: 28px; }
 .list { list-style: none; padding: 0; }
 .list li { display: grid; grid-template-columns: 92px 1fr auto; gap: 0 16px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .list .note { grid-column: 2 / -1; }
+.dates, .date-form { grid-column: 2 / -1; margin-top: 6px; }
+.dates p { margin: 0 0 4px; }
+.date-form { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 16px; }
+.date-form .wide { grid-column: 1 / -1; }
+.date-form input { font: inherit; display: block; width: 100%; box-sizing: border-box; }
+#toast { position: sticky; bottom: 0; padding: 12px 24px 4px; background: Canvas; border-top: 1px solid var(--line); }
+#toast span { margin-right: 16px; }
+#toast[hidden] { display: none; }

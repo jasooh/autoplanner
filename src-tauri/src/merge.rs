@@ -266,7 +266,7 @@ fn agree(a: &SourceDate, b: &SourceDate) -> bool {
 
 type Key = (String, String);
 
-fn key(d: &Deadline) -> Key {
+pub(crate) fn key(d: &Deadline) -> Key {
     let course = d.course.to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect();
     (course, normal_title(&d.title))
 }

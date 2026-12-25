@@ -3,6 +3,9 @@ fn main() {
     // granted them in capabilities/.
     let commands = tauri_build::AppManifest::new().commands(&[
         "saved",
+        "set_date",
+        "remove_date",
+        "hide_item",
         "sign_in",
         "show_sign_in",
         "cancel_sign_in",
