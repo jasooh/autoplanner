@@ -194,19 +194,10 @@ calendar-month::part(selected), calendar-month::part(selected):hover { backgroun
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .plain { height: 36px; padding: 0 14px; border: 1px solid #c9c4d2; border-radius: 5px; background: #fff; font-weight: 600; } .plain:hover { background: #f7f4fe; }
 .edit { display: grid; gap: 12px; }
-.edit label, .edit .label { display: grid; gap: 3px; font-size: 14px; font-weight: 600; color: var(--quiet); }
-.edit :is(input, .box) { width: 100%; height: 36px; padding: 0 9px; border: 1px solid #8f8a99; border-radius: 5px; background: #fff; color: var(--ink); font: 400 15px "Instrument Sans", sans-serif; text-align: left; }
-.edit .box:hover { background: #f7f4fe; } .edit .check { height: 36px; }
+.edit label { display: grid; gap: 3px; font-size: 14px; font-weight: 600; color: var(--quiet); }
+.edit input { width: 100%; height: 36px; padding: 0 9px; border: 1px solid #8f8a99; border-radius: 5px; background: #fff; color: var(--ink); font: 400 15px "Instrument Sans", sans-serif; text-align: left; }
+.edit .check { height: 36px; }
 .edit .acts { display: flex; gap: 8px; }
-.across { grid-template-columns: repeat(4, minmax(0, 1fr)); align-items: end; margin-bottom: 8px; padding: 10px 12px 12px; border-radius: 5px; background: #f3eefe; color: var(--ink); }
-.across .wide { grid-column: span 2; } .across .acts { grid-column: 1 / -1; }
-.hot .across { margin: 0 4px 4px; }
-.rows li { position: relative; }
-.pens :is(.heads, .rows [data-id]) { padding-right: 68px; } .pens .heads { padding-right: 58px; }
-.pen { position: absolute; right: -4px; top: 5px; display: flex; align-items: center; gap: 4px; height: 28px; padding: 0 7px; border: 0; border-radius: 5px; background: none; color: var(--plum); font-size: 14px; font-weight: 600; opacity: 0; }
-li:is(:hover, :focus-within) > .pen, [aria-pressed=true] + .pen { opacity: 1; } .pen:hover { background: #ddd2fa; }
-.hot .pen { right: 6px; color: #fff; --focus: #fff; } .hot .pen:hover { background: #7a5cbb; }
-@media (hover: none) { .pen { opacity: 1; } }
 .piece { position: relative; display: block; width: calc(100% + 16px); margin-left: -8px; padding: 5px 32px 5px 8px; border: 0; border-radius: 5px; background: none; text-align: left; }
 .piece:hover { background: #f3eefe; } .piece svg { position: absolute; right: 9px; bottom: 9px; color: var(--plum); }
 .piece span { display: block; color: var(--quiet); font-size: 14px; } .piece b { display: block; font-weight: 600; } .piece small { font-size: 15px; }
@@ -314,7 +305,7 @@ input { font: inherit; color: inherit; padding: 6px 9px; border-radius: 5px; bor
   .what { grid-area: 2 / 1 / 3 / 3; } .rows .away { grid-area: 1 / 3; } .rows .time { grid-area: 2 / 3; }
   .inside { padding-left: 0; }
   .set li { grid-template-columns: 88px minmax(0, 1fr) auto auto; } .set strong { grid-area: 2 / 2; }
-  .across { grid-template-columns: 1fr 1fr; } .hours-of { grid-template-columns: 1fr; } .days.hours-of > button { display: flex; min-height: 64px; }
+  .hours-of { grid-template-columns: 1fr; } .days.hours-of > button { display: flex; min-height: 64px; }
   .days { grid-template-columns: 1fr; gap: 8px; } .days button { display: grid; grid-template-columns: 1fr auto; min-height: 0; align-items: center; } .days b { grid-area: 1 / 2; font-size: 19px; } .days em, .days small { grid-column: 1 / -1; padding-top: 4px; }
   .days em { order: -1; } .days em ~ b { grid-row: 2; }
   .ask2 li { grid-template-columns: minmax(0, 1fr); }
@@ -326,3 +317,4 @@ input { font: inherit; color: inherit; padding: 6px 9px; border-radius: 5px; bor
   #calendar td button span { display: none; }
 }
 @media (max-width: 760px) { .grid [aria-pressed=true] i { background: #fff; } }
+#list .inside .pieces + dl { margin-top: 8px; }

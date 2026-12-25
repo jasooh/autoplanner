@@ -50,7 +50,7 @@ It reads the places where Waterloo deadlines really are: LEARN, the course outli
 - Say "Outline", not "the outline".
 - Controls of the same kind share one size and one style everywhere. Pop-ups reuse the page's own parts, so nothing is lined up by hand.
 - After a day comes its time. The class's usual time and "No time" are one click; the app never fills one in by itself.
-- She can edit any item. Her version wins, the source's stays visible beside it, and one click undoes it. When building this in: if the source later changes something she edited, say so in Needs attention.
+- She can edit any item, one fact at a time: click the name, date, time, room or seat in the details. Her version wins, the source's stays visible beside it, and one click undoes it. When building this in: if the source later changes something she edited, say so in Needs attention.
 - A check shows its real progress, class by class, and ends with what changed. It can be closed and keeps running.
 - LEARN, Odyssey and Crowdmark open in her own browser. The app needs permission for only those three addresses.
 - Dates she picks, and the calendar's pages, stay inside the chosen term. (The app today accepts a year on either side; change that when the planner is built in.)

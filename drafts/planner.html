@@ -78,9 +78,9 @@
         <button class="link" data-undo-date="${i.id}">Undo</button></div>`
     : `<div class="two">${i.two.map(([from, day]) => `<button class="date" data-use="${day}" data-for="${i.id}">${from} says<b>${long(day)}</b><span>Use</span></button>`).join("")}
         ${picker(i, "Another date")}</div>`;
-  // Three ways to edit, to compare: 1 a form in the details, 2 a form in the
-  // list, 3 each fact on its own. `editing` is what is open now.
-  let edits = +(query.get("edit") ?? 1), editing;
+  // Each fact in the details can be changed on its own. `editing` is the one
+  // that is open now.
+  let editing;
   const timed = (i) => i.time !== "Any time";
   const pen = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 13.5l.7-3L11 2.7l2.3 2.3-7.8 7.8z"/></svg>';
   const clean = (text = "") => text.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt()};`);
@@ -90,11 +90,6 @@
   const spoken = (from, to) => { const say = (v) => oclock(+v.slice(0, 2) * 60 + +v.slice(3)); return !from ? "Any time" : to ? `${say(from)} to ${say(to)}` : say(from); };
   const times = (i) => `<label>${i.test ? "Starts" : "Time"}<input type="time" name="from" value="${field(minutes(i))}" ${i.test ? "required" : ""}></label>${
     i.test ? `<label>Ends<input type="time" name="to" value="${field(ends(i))}"></label>` : ""}`;
-  const form = (i, across) => `<form class="edit${across ? " across" : ""}">
-    <label class="wide">Name<input name="title" value="${clean(i.title)}" required autocomplete="off"></label>
-    <div class="label">Date<button type="button" class="box" data-pick>${weekday(i.day, "short")}, ${date(i.day)}</button></div>
-    ${times(i)}${i.test ? `<label>Room<input name="room" value="${clean(i.room)}" autocomplete="off"></label><label>Seat<input name="seat" value="${clean(i.seat)}" autocomplete="off"></label>` : ""}
-    <div class="acts"><button class="check">Save</button><button type="button" class="plain" data-cancel>Cancel</button></div></form>`;
   const piece = (i, name, label, value) => editing?.part === name
     ? `<form class="edit one"><label>${label}<input name="${name}" value="${clean(i[name])}" ${name === "title" ? "required" : ""} autocomplete="off"></label>
         <div class="acts"><button class="check">Save</button><button type="button" class="plain" data-cancel>Cancel</button></div></form>`
@@ -108,16 +103,10 @@
     : fact("Date from", i.from === "you" ? "You added this date" : i.picked ? "You chose this date" : i.from);
   const full = (i) => {
     const name = clean(i.title), day = `${weekday(i.day)}, ${date(i.day)}`, time = timed(i) ? i.time : "No time given";
-    if (edits === 1 && editing?.id === i.id) return `<h2 class="sr">Edit ${name}</h2>${form(i)}`;
-    if (edits === 3) return `${piece(i, "title", "Name", name)}<p>${i.course}</p><div class="pieces">
+    return `${piece(i, "title", "Name", name)}<p>${i.course}</p><div class="pieces">
       ${piece(i, "day", "Date", `${day}<br><small>${left(days(i.day))}</small>`)}${piece(i, "time", "Time", time)}
       ${i.test ? piece(i, "room", "Room", clean(i.room) || "Not posted yet") + piece(i, "seat", "Seat", clean(i.seat) || "Not posted yet") : ""}</div>
       <dl>${fact("Worth", i.worth)}${origin(i)}</dl>${i.two && !i.was ? two(i) : ""}`;
-    return `<h2>${name}</h2><p>${i.course}</p><dl>
-      ${fact("When", `${day}<br>${time}<br>${left(days(i.day))}`)}
-      ${i.test ? fact("Room", clean(i.room) || "Not posted yet") + fact("Seat", clean(i.seat) || "Not posted yet") : ""}
-      ${fact("Worth", i.worth)}${origin(i)}</dl>
-      ${i.two && !i.was ? two(i) : ""}${edits === 1 || tab === "calendar" ? `<button class="plain" data-edit="${i.id}">Edit</button>` : ""}`;
   };
 
   const often = (l) => l.on.map((n) => ["Mon", "Tue", "Wed", "Thu", "Fri"][n - 1]).join(", ");
@@ -130,8 +119,7 @@
       <span class="course${colour(i)}">${i.course}</span>
       <span class="what"><strong>${clean(i.title)}</strong>${i.test ? `<span class="place">${seat(i)}</span>` : ""}${i.two && !i.picked ? '<span class="flag">Two dates found</span>' : ""}</span>
       <span class="time">${i.time === "Any time" ? "No time given" : starts(i)}</span><span class="away">${!days(i.day) ? until(i) : away(days(i.day))}</span></button>
-    ${edits === 2 ? `<button class="pen" data-edit="${i.id}" aria-label="Edit ${clean(i.title)}">${pen}Edit</button>${editing?.id === i.id ? form(i, true) : ""}` : ""}
-    ${narrow.matches && i.id === chosen && !(edits === 2 && editing) ? `<div class="detail inside">${full(i)}</div>` : ""}</li>`;
+    ${narrow.matches && i.id === chosen ? `<div class="detail inside">${full(i)}</div>` : ""}</li>`;
   const list = (all) => `<div class="heads" aria-hidden="true"><span>Date</span><span>Class</span><span>Work</span><span class="time">Time</span><span class="away">Time left</span></div>` + groups.map(([name, fits]) => {
     const here = all.filter((i) => fits(days(i.day)));
     return here.length ? `<h2>${name}</h2><ul class="rows${name === "Today" ? " hot" : ""}">${here.map(row).join("")}</ul>` : "";
@@ -395,10 +383,9 @@
       $(`#${t.getAttribute("aria-controls")}`).hidden = !on;
     }
     $("main > .detail").hidden = tab === "attention" || (tab === "list" && narrow.matches);
-    $("main").className = tab; $("#list").classList.toggle("pens", edits === 2);
-    const on = tab === "attention" ? ways : edits;
-    $(".tries").ariaLabel = "Draft version";
-    $(".tries").innerHTML = `${tab === "attention" ? "Draft" : "Editing"} ${[1, 2, 3].map((k) => `<button data-try="${k}" aria-pressed="${k === on}">${k}</button>`).join("")}`;
+    $("main").className = tab;
+    $(".tries").hidden = tab !== "attention"; $(".tries").ariaLabel = "Draft version";
+    $(".tries").innerHTML = `Draft ${[1, 2, 3].map((k) => `<button data-try="${k}" aria-pressed="${k === ways}">${k}</button>`).join("")}`;
     underline();
   }
   const grid = "#calendar > :is(.week, table)";
@@ -462,7 +449,7 @@
   $(".tries").onclick = ({ target }) => {
     const k = +target.dataset.try;
     if (!k) return;
-    if (tab === "attention") { ways = k; asking = undefined; } else { edits = k; editing = undefined; }
+    ways = k; asking = undefined;
     draw(); $(`[data-try="${k}"]`).focus({ preventScroll: true });
   };
   const title = (day) => {
@@ -511,7 +498,6 @@
   }
 
   // Editing. Her version replaces the source's until she undoes it.
-  const spot = () => tab === "list" && edits === 2 ? `#list [data-edit="${chosen}"]` : `${where()} :is([data-edit], [data-piece])`;
   function saved(id, to, back) {
     editing = undefined; change(id, to); chosen = id;
     if (tab === "calendar") show(item(id).day);
@@ -519,24 +505,19 @@
     const at = $(`#${tab} [data-id="${chosen}"]`);
     at?.scrollIntoView({ block: "nearest" });
     move(`#list [data-id="${id}"]`, { backgroundColor: "#cdbdf5" }, 700);
-    ($(back ? `${where()} [data-piece="${back}"]` : spot()) ?? at)?.focus({ preventScroll: true });
+    ($(`${where()} [data-piece="${back}"]`) ?? at)?.focus({ preventScroll: true });
   }
   function edit(id, part) {
-    if (edits === 2 && tab !== "list") go("list", () => { tab = "list"; chosen = id; editing = { id }; draw(); });
-    else { chosen = id; editing = { id, part }; draw(); }
+    chosen = id; editing = { id, part }; draw();
     const first = [...document.querySelectorAll("main .edit input")].find((n) => n.offsetParent);
     first.closest("form").scrollIntoView({ block: "nearest" }); first.focus({ preventScroll: true }); first.select();
   }
-  const leave = () => { const part = editing.part; editing = undefined; draw(); $(part ? `${where()} [data-piece="${part}"]` : spot())?.focus({ preventScroll: true }); };
+  const leave = () => { const part = editing.part; editing = undefined; draw(); $(`${where()} [data-piece="${part}"]`)?.focus({ preventScroll: true }); };
   $("main").addEventListener("submit", (e) => {
     if (e.target.closest("#attention")) return;
     e.preventDefault();
-    const f = e.target.elements, to = {};
-    if (!late(f)) return;
-    for (const k of ["title", "room", "seat"]) if (f[k]) to[k] = f[k].value.trim();
-    if (to.title === "") return f.title.focus();
-    if (f.from) { to.time = spoken(f.from.value, f.to?.value); to.day = editing.day ?? item(editing.id).day; }
-    saved(editing.id, to, editing.part);
+    const { name, value } = e.target.querySelector("input"), text = value.trim();
+    if (name !== "title" || text) saved(editing.id, { [name]: text }, name);
   });
   $("main").addEventListener("keydown", (e) => { if (e.key === "Escape" && editing) leave(); });
   $(".filter").onclick = ({ target }) => {
@@ -561,13 +542,11 @@
     $(`#calendar [data-id="${id}"]`).focus({ preventScroll: true });
   });
   $("main").addEventListener("click", ({ target }) => {
-    const hit = target.closest("[data-id], [data-step], [data-view], [data-other], [data-use], [data-undo-date], [data-edit], [data-pick], [data-cancel], [data-piece], [data-restore]");
+    const hit = target.closest("[data-id], [data-step], [data-view], [data-other], [data-use], [data-undo-date], [data-cancel], [data-piece], [data-restore]");
     if (!hit) return;
     const { id, step, use, undoDate, piece: part } = hit.dataset;
-    if (hit.dataset.edit) return edit(+hit.dataset.edit);
     if ("cancel" in hit.dataset) return leave();
-    if (hit.dataset.restore) { restore(+hit.dataset.restore); draw(); return $(spot())?.focus({ preventScroll: true }); }
-    if ("pick" in hit.dataset) return choose(hit, editing.day ?? item(editing.id).day, (day) => { editing.day = day; hit.textContent = `${weekday(day, "short")}, ${date(day)}`; hit.focus(); });
+    if (hit.dataset.restore) { restore(+hit.dataset.restore); draw(); return $(`${where()} [data-piece]`)?.focus({ preventScroll: true }); }
     if (part === "day") return choose(hit, item(chosen).day, (day) => saved(chosen, { day }, part));
     if (part === "time") return clockFor(hit, item(chosen), (time) => saved(chosen, { time }, part));
     if (part) return edit(chosen, part);
