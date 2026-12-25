@@ -172,7 +172,7 @@ test("the page that gets her deadlines fits every window, with eight classes and
   await has("#setup", "Are these your Winter 2027 classes?");
   await page.evaluate(() => { (window as any).fake.before = new Promise(() => {}); });
   await click('[data-does="yes"]');
-  await has(".getting .leaf:not(.leaving) h2", "Rooms and seats");
+  await has(".getting .leaf:not(.leaving) h2", "Exams and seats");
   assert.ok(await page.evaluate(() => { const r = document.querySelector(".getting")!.getBoundingClientRect(); return r.left === 0 && r.right === innerWidth && r.bottom >= innerHeight; }), "the colour fills the window");
   await everySize("getting her deadlines", true);
 });

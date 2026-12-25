@@ -75,16 +75,21 @@ export const broken = (page: Page) => page.evaluate(() => {
     if (r.left < -14 || r.right > (inner.contains(n) ? inner.clientWidth : W) + 1) found.push(`${name(n)} is out of the window: ${Math.round(r.left)} to ${Math.round(r.right)} of ${W}`);
     const x = r.left + r.width / 2, y = r.top + r.height / 2;
     if (x < 0 || y < 0 || x > W || y > H) continue;
+    // Scrolled out of its own small list.
+    const small = [n.closest(".shelf"), n.closest(".filter"), n.closest(".timer .quick")].map((s) => s?.getBoundingClientRect());
+    if (small.some((s) => s && s.height && (y < s.top + 2 || y > s.bottom - 2))) continue;
     const top = document.elementFromPoint(x, y);
     if (top && top !== n && !n.contains(top) && !top.contains(n) && !top.closest(over)) found.push(`${name(n)} is covered by ${name(top)}`);
+    // A long name of hers ends in dots, and shows whole when she points at it.
+    const dots = !!n.title && getComputedStyle(n).textOverflow === "ellipsis";
     // The words of a button stay on one line, and inside it.
     if (n.matches("button") && getComputedStyle(n).borderTopStyle !== "none" && !n.closest(".cal, .week") && !n.children.length && n.textContent!.trim()) {
       const words = document.createRange(); words.selectNodeContents(n);
       const w = words.getBoundingClientRect();
-      if (w.top < r.top - 1 || w.bottom > r.bottom + 1 || w.left < r.left - 1 || w.right > r.right + 1) found.push(`${name(n)} does not fit in its button`);
+      if (w.top < r.top - 1 || w.bottom > r.bottom + 1 || w.left < r.left - 1 || (!dots && w.right > r.right + 1)) found.push(`${name(n)} does not fit in its button`);
       else if (n.textContent!.trim().length < 16 && w.height > parseFloat(getComputedStyle(n).fontSize) * 2.2) found.push(`${name(n)} is on two lines`);
     }
-    if (!n.matches("input, select") && !n.closest(".cal, .week") && getComputedStyle(n).overflow !== "visible" && n.scrollWidth > n.clientWidth + 1) found.push(`${name(n)} is cut off`);
+    if (!n.matches("input, select") && !n.closest(".cal, .week") && getComputedStyle(n).overflow !== "visible" && !dots && n.scrollWidth > n.clientWidth + 1) found.push(`${name(n)} is cut off`);
   }
   for (const row of document.querySelectorAll<HTMLElement>(".month, .bar, .top")) {
     if (!row.checkVisibility() || row.closest(".leaving")) continue;

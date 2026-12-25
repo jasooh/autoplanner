@@ -56,6 +56,7 @@ const plan: Step[] = [
   { on: "#check", title: "This is the big one", text: "It gets all your deadlines, test dates and seats in one go. Give it a press!", done: () => isOpen(".checking") },
   { on: ".checking", title: "Now it reads for you", text: "It's going through each of your classes. If something's new or a date moved, you'll see it right here.", lost: 1, leave: () => { if (isOpen(".checking")) book.hidePopover(); } },
   { when: () => app.saved.courses.length > 1, on: () => `.filter ${by("class", app.saved.courses[0])}`, title: "Too much at once?", text: () => `Click ${app.saved.courses[0]} and the other classes step aside. Click it again to bring them back.`, done: () => app.only, leave: () => { app.only = ""; draw(); } },
+  { on: ".filter [data-new-category]", title: "Life isn't all classes", text: "Press + Category whenever you want a spot for something else, like work, errands or your writing. It gets its own tab here." },
   { when: second, on: () => `#list ${by("id", second() ?? "")}`, title: "Want to know more?", text: "Click this one to see when it is, where it is and how much it's worth.", start: () => { app.shut = true; if (app.chosen === second()) app.chosen = undefined; }, done: () => tour!.hit },
   { when: second, on: () => `${side()} [data-piece="day"]`, title: "Something look off?", text: "Click a pencil to fix it. Your change stays put, even after the next check." },
   { on: "#list > .add", title: "Got something to add?", text: "Press + Add. We're only practising, so it won't stay on your list.", done: () => line.open },

@@ -1,7 +1,7 @@
 // What is on the screen, and the one way to change what is saved.
 import { invoke } from "@tauri-apps/api/core";
 import { inWaterloo, later, monday, type When } from "./days.ts";
-import { byDate, listed, question, stand, type Entry, type Fact, type Item, type News, type Saved } from "./plan.ts";
+import { byDate, listed, question, stand, type Category, type Entry, type Fact, type Item, type News, type Saved } from "./plan.ts";
 import { refused, type Failure, type Term } from "./words.ts";
 
 export type Action =
@@ -59,10 +59,15 @@ export const free = (day: string) => day >= soonest() && day <= span().last;
 export const item = (id: string | undefined) => app.items.find((i) => i.id === id);
 export const dated = () => byDate(app.items.filter((i) => !i.gone));
 export const inList = () => dated().filter(listed);
-/** Each class keeps one colour. */
+export const categories = () => app.saved.categories.filter((c) => !c.gone);
+/** Her own category of this name. Nothing for a class. */
+export const category = (name: string | undefined): Category | undefined => categories().find((c) => c.name === name);
+export const known = (name: string) => app.saved.courses.includes(name) || !!category(name);
+/** Each class and category keeps one colour. */
 export const colour = (course: string) => {
   const n = app.saved.courses.indexOf(course);
-  return n < 0 ? "" : ` c${n % 8}`;
+  const c = n < 0 ? category(course)?.colour : n % 8;
+  return c === undefined ? "" : ` c${c}`;
 };
 
 export function show(day: string) {
@@ -71,10 +76,18 @@ export function show(day: string) {
 }
 
 export function take(saved: Saved) {
+  // A category that has another name now is still the same one.
+  const same = (name: string) => {
+    const id = app.saved ? category(name)?.id : undefined;
+    return saved.categories.find((c) => c.id === id && !c.gone)?.name ?? name;
+  };
+  app.only = same(app.only);
+  if (app.adding) app.adding.course = same(app.adding.course);
   app.saved = saved;
   app.incoming = undefined;
   app.items = saved.entries.map((e) => stand(e, app.now));
-  if (!saved.courses.includes(app.only)) app.only = "";
+  if (!known(app.only)) app.only = "";
+  if (app.adding && !known(app.adding.course)) app.adding.course = "";
 }
 
 /** Moves on with the time. Says whether that changes more than the clock. */

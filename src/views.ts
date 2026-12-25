@@ -6,7 +6,7 @@ import {
 import { html, type Html } from "./html.ts";
 import { abreast, byDate, group, GROUPS, hasHours, kindName, lessonsOn, listed, mayBeDue, nextLesson, question, usual, type Choice, type Fact, type Item, type Lesson, type Said } from "./plan.ts";
 import { apart, clocks, others } from "./pickers.ts";
-import { app, colour, dated, free, inList, item, soonest, span } from "./state.ts";
+import { app, categories, category, colour, dated, free, inList, item, soonest, span } from "./state.ts";
 import { and, count, gaps, sentences, type SiteName } from "./words.ts";
 
 export const narrow = matchMedia("(max-width: 919px)");
@@ -14,7 +14,7 @@ const pen = html`<svg viewBox="0 0 16 16" width="14" height="14" fill="none" str
 const tick = html`<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 8.5l3.5 3.5 7.5-8"/></svg>`;
 const out = html`<svg viewBox="0 0 10 10" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 1h6v6M9 1L1 9"/></svg>`;
 export const site = (name: SiteName) => html`<button data-site="${name}">${name}${out}</button>`;
-export const tag = (course: string) => html`<span class="course${colour(course)}">${course}</span>`;
+export const tag = (course: string) => html`<span class="course${colour(course)}" title="${course}">${course}</span>`;
 /** Something without a name of its own goes by the first words of Outline. */
 export const nameOf = (i: Item) => i.title || (i.need?.says ? `“${clip(i.need.says, 26)}”` : "No name");
 /** The start of a text, cut between two words. */
@@ -64,12 +64,13 @@ function deals(i: Item) {
 }
 /** A test is over by itself. */
 const canFinish = (i: Item) => !i.test && !!i.when;
-const extendable = (i: Item) => !i.done && !!i.when && !i.clash.length && !i.ask && !i.open && i.when.day < span().last && soonest() <= span().last;
+/** Nobody gives extensions on her own things. She just moves them. */
+const extendable = (i: Item) => !category(i.course) && !i.done && !!i.when && !i.clash.length && !i.ask && !i.open && i.when.day < span().last && soonest() <= span().last;
 function origin(i: Item) {
   const w = i.was;
   // Both dates, and whose they are, are right below.
   if (!w && i.open) return html``;
-  if (!w) return html`${fact("From", i.added ? "You added it" : i.picked && !i.two.length ? html`You chose the date<br><button class="link" data-do="unanswer">Undo</button>` : i.from ?? "You added it")}`;
+  if (!w) return html`${fact("From", i.added ? "You" : i.picked && !i.two.length ? html`You chose the date<br><button class="link" data-do="unanswer">Undo</button>` : i.from ?? "You")}`;
   const base = i.ext ?? i.when;
   const said = [
     w.title !== i.title && w.title,
@@ -120,6 +121,7 @@ export function list(typing: boolean) {
   const past = dated().filter((i) => mine(i) && !i.done && !all.includes(i)).reverse();
   const done = app.items.filter((i) => i.done && !i.gone && mine(i));
   const gone = app.items.filter((i) => i.gone && mine(i));
+  const dropped = app.only ? [] : app.saved.categories.filter((c) => c.gone && c.holds > 0);
   const groups = GROUPS.map((name) => {
     const here = all.filter((i) => group(i, app.now) === name);
     return here.length > 0 && html`<h2>${name}</h2><ul class="rows${name === "Today" ? " hot" : ""}">${here.map(row)}</ul>`;
@@ -128,7 +130,8 @@ export function list(typing: boolean) {
     ${done.length > 0 && html`<details class="bin done-list"${app.doneOpen ? html` open` : ""}><summary>${done.length} done</summary><ul class="rows">${byDate(done).reverse().map(row)}${done.filter((i) => !i.at).map((i) =>
       html`<li>${box(i)}<div class="dateless"><span class="day">No date</span>${tag(i.course)}<strong>${nameOf(i)}</strong></div></li>`)}</ul></details>`}
     ${past.length > 0 && html`<details class="bin past-list"${app.pastOpen ? html` open` : ""}><summary>${past.length} past</summary><ul class="rows">${past.map(row)}</ul></details>`}
-    ${gone.length > 0 && html`<details class="bin gone-list"${app.binOpen ? html` open` : ""}><summary>${gone.length} deleted</summary><ul>${gone.map((i) =>
+    ${gone.length + dropped.length > 0 && html`<details class="bin gone-list"${app.binOpen ? html` open` : ""}><summary>${gone.length + dropped.length} deleted</summary><ul>${dropped.map((c) =>
+      html`<li><span>Category</span><span class="course c${c.colour}" title="${c.name}">${c.name}</span><b>${count(c.holds, "thing")}</b><button class="link" data-put-category="${c.id}" aria-label="Put back ${c.name}">Put back</button></li>`)}${gone.map((i) =>
       html`<li><span>${i.at ? dayName(i.at.day) : "No date"}</span>${tag(i.course)}<b>${nameOf(i)}</b><button class="link" data-put="${i.id}" aria-label="Put back ${nameOf(i)}">Put back</button></li>`)}</ul></details>`}`;
 }
 
@@ -196,7 +199,7 @@ function calendarWeek() {
       <div class="hours" data-css="height: ${px((close - open) * 60)}px">${Array.from({ length: close - open }, (_, n) =>
         html`<span data-css="top: ${px(n * 60)}px">${((open + n + 11) % 12) + 1} ${open + n < 12 ? "a.m." : "p.m."}</span>`)}</div>
       ${days.map((day, n) => html`<div class="hold${day === now.day && " today"}${free(day) && " free"}" data-day="${day}" data-open="${open}" data-css="--hour: ${px(60)}px">${
-        !n && !events.flat().length && html`<p class="none">${app.only ? `No ${app.only} classes this week` : "No classes this week"}</p>`}${events[n].map((e) =>
+        !n && !events.flat().length && !category(app.only) && html`<p class="none">${app.only ? `No ${app.only} classes this week` : "No classes this week"}</p>`}${events[n].map((e) =>
         html`<button data-id="${e.id}" class="${e.of > 1 && "shared "}${e.test && "test"}${colour(e.course)}${e.done && " done"}" aria-pressed="${e.id === app.chosen}"
           data-css="top: ${px(e.from - open * 60)}px; height: ${px(e.to - e.from)}px${e.of > 1 ? `; left: calc(${(e.lane / e.of) * 100}% + 3px); right: calc(${(1 - (e.lane + 1) / e.of) * 100}% + ${e.lane + 1 < e.of ? 0 : 3}px)` : ""}"
           aria-label="${e.name}, ${weekday(day)} ${oclock(e.from)}"><b>${e.course}</b><span>${e.small}</span></button>`)}${
@@ -367,16 +370,21 @@ export function attention(busy: string | undefined) {
     all.map((i) => line(i.id, tag(i.course), nameOf(i), i.need?.later ? "Waiting for a date" : pending(i) ? reason(i) : i.at ? full(i.at) : "No date", !!i.need?.later || !pending(i), links(i)))}</ul>${also}</div>${!under && page}</div>`;
 }
 
-export const filters = () => html`<button data-class="" aria-pressed="${!app.only}">All classes</button>${app.saved.courses.map((c) =>
-  html`<button data-class="${c}" class="${colour(c)}" aria-pressed="${c === app.only}">${c}</button>`)}<button class="link replay" data-tour>Tutorial</button>`;
+export const filters = () => html`<button data-class="" aria-pressed="${!app.only}">${categories().length ? "Everything" : "All classes"}</button>
+  <div class="shelf">${[...app.saved.courses, ...categories().map((c) => c.name)].map((c) => {
+    const mark = html`<button data-class="${c}" class="${colour(c)}" aria-pressed="${c === app.only}" title="${c}">${c}</button>`;
+    return c === app.only && category(c) ? html`<div class="open${colour(c)}">${mark}<button class="pen" data-rename="${c}" aria-label="Change ${c}">${pen}</button></div>` : mark;
+  })}</div><button class="link" data-new-category>+ Category</button><button class="link replay" data-tour>Tutorial</button>`;
 
+/** What the thing is called that an entry belongs to. */
+export const belongs = () => (categories().length ? "Class or category" : "Class");
 /** Adding from the calendar: a form where the details are. */
 export function addForm() {
   const a = app.adding!, common = a.course && !a.test ? usual(app.items, a.course) : undefined;
   return html`<form class="edit new" novalidate>
     <label class="wide">Name<input name="title" value="${a.title}" autocomplete="off" maxlength="200"></label>
-    <fieldset class="wide"><legend>Class</legend>${app.saved.courses.map((c) => html`<label class="${colour(c)}"><input type="radio" name="course" value="${c}"${c === a.course ? html` checked` : ""}><span>${c}</span></label>`)}</fieldset>
-    <fieldset class="wide kinds"><legend>Type</legend>${([["", "Work"], ["1", "Test"]] as const).map(([v, n]) => html`<label><input type="radio" name="test" value="${v}"${!!v === !!a.test ? html` checked` : ""}><span>${n}</span></label>`)}</fieldset>
+    <fieldset class="wide"><legend>${belongs()}</legend>${[...app.saved.courses, ...categories().map((c) => c.name)].map((c) => html`<label class="${colour(c)}"><input type="radio" name="course" value="${c}"${c === a.course ? html` checked` : ""}><span title="${c}">${c}</span></label>`)}<button type="button" class="link" data-new-category>+ Category</button></fieldset>
+    ${!category(a.course) && html`<fieldset class="wide kinds"><legend>Type</legend>${([["", "Work"], ["1", "Test"]] as const).map(([v, n]) => html`<label><input type="radio" name="test" value="${v}"${!!v === !!a.test ? html` checked` : ""}><span>${n}</span></label>`)}</fieldset>`}
     <div class="label">Date<button type="button" class="box" data-pick>${a.day ? dayName(a.day) : "Pick a date"}</button></div>
     ${clocks(a.from ?? "", a.to ?? "", !!a.test)}
     ${a.test && html`<label>Room<input name="room" value="${a.room ?? ""}" autocomplete="off"></label><label>Seat<input name="seat" value="${a.seat ?? ""}" autocomplete="off"></label>`}

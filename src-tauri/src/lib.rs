@@ -1,4 +1,5 @@
 pub mod access;
+pub mod category;
 pub mod check;
 pub mod courses;
 pub mod crowdmark;
@@ -31,6 +32,7 @@ use tauri::{AppHandle, Emitter, Manager, State, Url, WindowEvent};
 use tokio::sync::{Mutex, MutexGuard};
 
 use access::Access;
+use category::Category;
 use check::{Check, CourseReport, OutlineState, Part, Sites, Trouble};
 use courses::{Choices, Course, CourseList, Semesters};
 use learn::Learn;
@@ -55,6 +57,8 @@ pub enum Failure {
     /// Not a day of the semester, or not a time that makes sense there.
     BadDate,
     NoName,
+    /// A class or another category is called that.
+    NameTaken,
     /// What she answered has changed since. Nothing was saved.
     Changed,
     /// A fault in the app or on this computer.
@@ -67,6 +71,16 @@ impl From<Refused> for Failure {
             Refused::BadDate => Failure::BadDate,
             Refused::NoName => Failure::NoName,
             Refused::Changed => Failure::Changed,
+        }
+    }
+}
+
+impl From<category::Refused> for Failure {
+    fn from(why: category::Refused) -> Self {
+        match why {
+            category::Refused::NoName => Failure::NoName,
+            category::Refused::NameTaken => Failure::NameTaken,
+            category::Refused::Changed => Failure::Changed,
         }
     }
 }
@@ -112,6 +126,8 @@ struct Saved {
     span: Option<Span>,
     /// Codes of the courses that are shown.
     courses: Vec<String>,
+    /// Her own, also those she deleted.
+    categories: Vec<Category>,
     entries: Vec<Entry>,
     lessons: Vec<Lesson>,
     /// Courses with more than one section.
@@ -163,6 +179,8 @@ const SEMESTER: &str = "semester";
 const HIDDEN: &str = "hidden";
 const LINES: &str = "unclear_lines";
 const COURSES: &str = "courses";
+/// Hers in every semester. What is in them belongs to one.
+const CATEGORIES: &str = "categories";
 const MEETINGS: &str = "meetings";
 const SECTIONS: &str = "sections";
 const REPORTS: &str = "reports";
@@ -231,6 +249,7 @@ fn read_saved(db: &Connection) -> Result<Saved, Failure> {
         semester,
         span: semester.map(|t| Span { first: t.first(), last: t.last() }),
         courses: vec![],
+        categories: vec![],
         entries: vec![],
         lessons: vec![],
         sections: vec![],
@@ -256,9 +275,21 @@ fn read_saved(db: &Connection) -> Result<Saved, Failure> {
     saved.unread = unread(db, term)?;
 
     let listed = ticked(db, term)?.into_iter().map(|c| c.code);
-    let dated = saved.entries.iter().filter(|e| !e.gone).map(|e| e.course.clone());
+    let dated = saved.entries.iter().filter(|e| !e.gone && !category::is_key(&e.course)).map(|e| e.course.clone());
     let all: BTreeSet<String> = listed.chain(dated).chain(saved.lessons.iter().map(|l| l.course.clone())).filter(shown).collect();
     saved.courses = all.into_iter().collect();
+
+    saved.categories = json_setting(db, CATEGORIES)?;
+    for c in &mut saved.categories {
+        c.name = c.label(&saved.courses);
+        let key = c.key();
+        c.holds = saved.entries.iter().filter(|e| e.course == key && !e.gone).count();
+        if !c.gone {
+            saved.entries.iter_mut().filter(|e| e.course == key).for_each(|e| e.course.clone_from(&c.name));
+        }
+    }
+    // What is left is in one that she deleted.
+    saved.entries.retain(|e| !category::is_key(&e.course));
     Ok(saved)
 }
 
@@ -309,7 +340,24 @@ fn add_one(db: &Connection, new: &New) -> Result<Done, Failure> {
     let term = semester(db)?.ok_or(Failure::NoSemester)?;
     store::atomically(db, || {
         let id = store::next_id(db, &term.code())?;
-        put(db, term, id, Some(&own::add(new, id, term)?), None)
+        let mut new = new.clone();
+        let known = read_saved(db)?;
+        if let Some(c) = known.categories.iter().find(|c| !c.gone && c.name == new.course) {
+            // Tests are of classes.
+            (new.course, new.test) = (c.key(), false);
+        } else if !known.courses.contains(&new.course) {
+            return Err(Failure::Changed);
+        }
+        put(db, term, id, Some(&own::add(&new, id, term)?), None)
+    })
+}
+
+fn change_category(db: &Connection, action: &category::Change) -> Result<Saved, Failure> {
+    store::atomically(db, || {
+        let mut all: Vec<Category> = json_setting(db, CATEGORIES)?;
+        category::change(&mut all, &read_saved(db)?.courses, action)?;
+        set_json(db, CATEGORIES, &all)?;
+        read_saved(db)
     })
 }
 
@@ -390,6 +438,12 @@ fn add(app: AppHandle, new: New, practice: bool) -> Result<Done, Failure> {
 #[tauri::command]
 fn undo(app: AppHandle, what: Undo, practice: bool) -> Result<Saved, Failure> {
     undo_one(&desk(&folder(&app)?, practice)?, what)
+}
+
+/// Adds, renames or deletes one of her categories.
+#[tauri::command]
+fn category(app: AppHandle, action: category::Change, practice: bool) -> Result<Saved, Failure> {
+    change_category(&desk(&folder(&app)?, practice)?, &action)
 }
 
 /// Remembers which section of a course she is in, by kind, such as "LEC".
@@ -672,6 +726,7 @@ pub fn run() {
             change,
             add,
             undo,
+            category,
             choose_section,
             practise,
             open_site,
@@ -759,6 +814,65 @@ mod tests {
     fn check_all(db: &Connection, due: &str) -> Checked {
         let now = "2027-02-01T12:00:00Z".parse().unwrap();
         keep(db, term("1271"), &user("1"), result(vec![learn("1", "A3", due)]), Some(now)).unwrap()
+    }
+
+    fn in_category(name: &str, title: &str) -> New {
+        let when = own::When { day: "2027-02-05".parse().unwrap(), time: Some("17:00".into()), until: None };
+        New { course: name.into(), title: title.into(), when, test: true, room: Some("5".into()), seat: None }
+    }
+
+    #[test]
+    fn a_category_holds_things_that_no_check_touches() {
+        let db = winter();
+        check_all(&db, "2027-02-03T04:59:00Z");
+        assert!(matches!(add_one(&db, &in_category("Gym", "Buy shoes")), Err(Failure::Changed)));
+        change_category(&db, &category::Change::Add("Gym".into())).unwrap();
+        let added = add_one(&db, &in_category("Gym", "A3")).unwrap();
+        let e = added.saved.entries.iter().find(|e| e.id == *added.id.as_ref().unwrap()).unwrap().clone();
+        assert_eq!((e.course.as_str(), e.test, &e.room, e.added), ("Gym", false, &None, true));
+        assert_eq!(added.saved.courses, ["CS 136", "STAT 230"]);
+        // The class has an A3 on that very day now, which is not hers.
+        let after = check_all(&db, "2027-02-05T22:00:00Z");
+        assert_eq!(after.news.len(), 1);
+        assert_eq!(after.saved.entries.iter().filter(|e| e.title == "A3").count(), 2);
+        assert!(after.saved.entries.contains(&e));
+        let done = change_one(&db, &e.id, &e.mark, &Action::Done(true)).unwrap();
+        assert!(done.saved.entries.iter().any(|x| x.id == e.id && x.done));
+    }
+
+    #[test]
+    fn a_renamed_or_deleted_category_keeps_what_is_in_it() {
+        use category::Change;
+        let db = winter();
+        check_all(&db, "2027-02-03T04:59:00Z");
+        change_category(&db, &Change::Add("Gym".into())).unwrap();
+        add_one(&db, &in_category("Gym", "Buy shoes")).unwrap();
+        let saved = change_category(&db, &Change::Rename { id: 1, name: "Sport".into() }).unwrap();
+        assert!(saved.entries.iter().any(|e| e.title == "Buy shoes" && e.course == "Sport"));
+        let gone = change_category(&db, &Change::Delete(1)).unwrap();
+        assert!(!gone.entries.iter().any(|e| e.title == "Buy shoes"));
+        assert_eq!((gone.categories[0].gone, gone.categories[0].holds, gone.courses.len()), (true, 1, 2));
+        // One of the same name starts empty.
+        let again = change_category(&db, &Change::Add("Sport".into())).unwrap();
+        assert_eq!((again.entries.len(), again.categories[1].holds), (1, 0));
+        assert!(matches!(change_category(&db, &Change::PutBack(1)), Err(Failure::NameTaken)));
+        change_category(&db, &Change::Delete(2)).unwrap();
+        assert_eq!(change_category(&db, &Change::PutBack(1)).unwrap().entries.len(), 2);
+        // They are hers in every semester. What is in them is not.
+        choose(&db, term("1275"), Choices::new()).unwrap();
+        let spring = read_saved(&db).unwrap();
+        assert_eq!((spring.entries.len(), spring.categories[0].name.as_str(), spring.categories[0].holds), (0, "Sport", 0));
+    }
+
+    #[test]
+    fn a_class_that_gets_the_name_of_a_category_stays_apart() {
+        let db = winter();
+        change_category(&db, &category::Change::Add("Cs 136".into())).unwrap();
+        add_one(&db, &in_category("Cs 136", "Buy shoes")).unwrap();
+        let saved = check_all(&db, "2027-02-03T04:59:00Z").saved;
+        assert_eq!(saved.categories[0].name, "Cs 136 (yours)");
+        assert_eq!(saved.entries.iter().map(|e| e.course.as_str()).collect::<BTreeSet<_>>(), ["CS 136", "Cs 136 (yours)"].into());
+        assert!(add_one(&db, &in_category("Cs 136 (yours)", "Socks")).unwrap().saved.categories[0].holds == 2);
     }
 
     fn act(db: &Connection, action: Action) -> Result<Done, Failure> {

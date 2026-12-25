@@ -164,6 +164,7 @@ impl Bench {
             "saved" => json!(read_saved(&db(&Value::Null)?)?),
             "change" => json!(change_one(&db(&args["practice"])?, &read::<String>(&args["id"])?, &read::<String>(&args["mark"])?, &read(&args["action"])?)?),
             "add" => json!(add_one(&db(&args["practice"])?, &read(&args["new"])?)?),
+            "category" => json!(change_category(&db(&args["practice"])?, &read(&args["action"])?)?),
             "undo" => json!(undo_one(&db(&args["practice"])?, read(&args["what"])?)?),
             "choose_section" => {
                 let db = db(&Value::Null)?;

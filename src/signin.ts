@@ -7,7 +7,7 @@ export const TODO: Record<SiteName, { todo: string; skip: string }> = {
   LEARN: { todo: "In the other window, sign in with your Waterloo account. Approve it on your phone if it asks.", skip: "Cancel" },
   Outline: { todo: "If the other window asks, sign in the same way.", skip: "Skip Outline" },
   Crowdmark: { todo: "In the other window, press “Sign in with LEARN”.", skip: "Skip Crowdmark" },
-  Odyssey: { todo: "If the other window asks, sign in the same way.", skip: "Skip rooms and seats" },
+  Odyssey: { todo: "If the other window asks, sign in the same way.", skip: "Skip exams and seats" },
 };
 export const DUO_HINT = "Didn't get a Duo request? Open Duo Mobile on your phone, or choose another way to approve on Waterloo's page.";
 export const DUO_HINT_AFTER = 3 * 60 * 1000;

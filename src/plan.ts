@@ -49,10 +49,13 @@ export type Meeting = {
   room: string | null;
 };
 export type Choice = { course: string; kind: string; sections: [string, Meeting[]][]; chosen: string | null };
+/** Something of her own besides the classes. Its entries have its name as their course. */
+export type Category = { id: number; name: string; colour: number; gone: boolean; holds: number };
 export type Saved = {
   semester: Term | null;
   span: { first: string; last: string } | null;
   courses: string[];
+  categories: Category[];
   entries: Entry[];
   lessons: ({ course: string } & Meeting)[];
   sections: Choice[];

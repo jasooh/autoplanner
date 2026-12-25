@@ -170,8 +170,8 @@ table.cal { width: 100%; table-layout: fixed; border-collapse: collapse; }
 .cal td b, .cal .ev span { display: block; font-weight: 600; }
 .cal .ev span { font-weight: 400; }
 
-.cal .ev:is(.c0, .c1, .c2, .c3, .c4) { background: var(--soft); }
-.cal .ev.test:is(.c0, .c1, .c2, .c3, .c4) { background: var(--deep); }
+.cal .ev:is(.c0, .c1, .c2, .c3, .c4, .c5, .c6, .c7) { background: var(--soft); }
+.cal .ev.test:is(.c0, .c1, .c2, .c3, .c4, .c5, .c6, .c7) { background: var(--deep); }
 
 .two { margin-top: 10px; color: var(--ink); }
 .two p + p { margin-top: 6px; }
@@ -281,15 +281,15 @@ button.add[data-add] { height: 28px; padding: 0 12px; border: 1px solid; border-
 #list > .add + h2, #list > h2:first-child { display: flex; align-items: center; height: 34px; margin: 0; padding: 0; }
 .marks { display: grid; grid-template-columns: auto minmax(0, 1fr); }
 .marks > .filter { position: sticky; top: 0; align-self: start; flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 4px; padding-top: 14px; }
-.marks > .filter { width: 96px; padding-inline: 0; } .marks > .filter button { width: 88px; height: 34px; padding: 0 0 0 10px; white-space: nowrap; border: 0; border-radius: 0 6px 6px 0; font-size: 13px; line-height: 16px; text-align: left; transition: width .15s, background-color .15s; } .marks > .filter button:is(:hover, [aria-pressed=true]) { width: 96px; } .marks > .filter [data-class=""]:not([aria-pressed=true]) { background: #ece9f1; }
+.marks > .filter { z-index: 2; width: 96px; padding-inline: 0; } .marks > .filter button { width: 88px; height: 34px; padding: 0 0 0 10px; white-space: nowrap; border: 0; border-radius: 0 6px 6px 0; font-size: 13px; line-height: 16px; text-align: left; transition: width .15s, background-color .15s; } .marks > .filter button:is(:hover, [aria-pressed=true]) { width: 96px; } .marks > .filter [data-class=""]:not([aria-pressed=true]) { background: #ece9f1; }
 .marks .what .place { white-space: normal; }
 .marks > main { grid-template-columns: minmax(0, 1fr) 224px; gap: 18px; padding-left: 14px; }
 /* On a wide screen the tabs leave the edge, and stay beside the page. */
-@media (min-width: 1341px) { .marks { padding-left: calc((100vw - 1120px) / 2 - 110px); } .marks > .filter button:not(.replay) { border-radius: 6px; } }
+@media (min-width: 1341px) { .marks { padding-left: calc((100vw - 1120px) / 2 - 110px); } .marks > .filter button:not(.link) { border-radius: 6px; } }
 
 /* The tutorial. */
-.page > .filter .replay, .page > .filter .replay:hover { width: auto; height: auto; margin-left: 6px; padding: 4px 0; border: 0; background: none; color: var(--quiet); font-weight: 400; font-size: 14px; }
-.marks > .filter .replay { align-self: flex-start; margin: 10px 0 0 10px; }
+.page > .filter .link, .page > .filter .link:hover { width: auto; height: auto; margin-left: 6px; padding: 4px 0; border: 0; background: none; color: var(--quiet); font-weight: 400; font-size: 14px; }
+.marks > .filter .link { align-self: flex-start; margin: 2px 0 0 10px; }
 .ring { position: fixed; z-index: 5; border-radius: 8px; box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--plum), 0 0 0 200vmax #1e1a2666; pointer-events: none; transition: left .24s, top .24s, width .24s, height .24s, box-shadow .2s; } .ring.stuck { transition: box-shadow .2s; } .tour.stuck { transition: opacity .15s; } .ring.rest { box-shadow: 0 0 0 2px #fff0, 0 0 0 4px #54329b00, 0 0 0 200vmax #1e1a2600; }
 .tour { position: fixed; z-index: 6; width: 312px; overflow: hidden; border-radius: 8px; background: #fff; box-shadow: 0 8px 30px #1e1a2640; transition: left .24s, top .24s, opacity .15s; } .ring.rest + .tour, .tour.helping { opacity: 0; pointer-events: none; }
 .tour .leaf { display: flex; flex-direction: column; min-height: 158px; padding: 18px 18px 16px; background: #fff; } .tour h2 { font: 600 20px/1.25 var(--book); } .tour p { margin: 6px 0 14px; }
@@ -393,12 +393,12 @@ body.setup .top > :not(.term, .window) { display: none; }
 #list > .rows > li, .done-list .rows > li { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 0; padding: 0; border-bottom: 0; align-items: start; }
 #list > .rows [data-id], .done-list [data-id], .dateless { grid-column: 2; }
 .rows > li > .inside { grid-column: 1 / -1; }
-.box { grid-area: 1 / 1; width: 22px; padding: 6px 0 0; border: 0; background: none; text-align: left; line-height: 0; }
-.box svg { box-sizing: border-box; width: 20px; height: 20px; padding: 2px; border: 1.5px solid #8f8a99; border-radius: 4px; color: transparent; }
-.box:hover svg { border-color: var(--plum); color: var(--lilac); }
-.box[aria-checked=true] svg { border-color: var(--plum); background: var(--plum); color: #fff; }
-.hot .box { width: 32px; padding-left: 10px; --focus: #fff; outline-offset: -4px; }
-.hot .box svg { border-color: #cdbdf5; } .hot .box:hover svg { border-color: #fff; color: #cdbdf5; } .hot .box[aria-checked=true] svg { border-color: #fff; background: #fff; color: var(--plum); }
+.box[data-tick] { grid-area: 1 / 1; width: 22px; padding: 6px 0 0; border: 0; background: none; text-align: left; line-height: 0; }
+.box[data-tick] svg { box-sizing: border-box; width: 20px; height: 20px; padding: 2px; border: 1.5px solid #8f8a99; border-radius: 4px; color: transparent; }
+.box[data-tick]:hover svg { border-color: var(--plum); color: var(--lilac); }
+.box[data-tick][aria-checked=true] svg { border-color: var(--plum); background: var(--plum); color: #fff; }
+.hot .box[data-tick] { width: 32px; padding-left: 10px; --focus: #fff; outline-offset: -4px; }
+.hot .box[data-tick] svg { border-color: #cdbdf5; } .hot .box[data-tick]:hover svg { border-color: #fff; color: #cdbdf5; } .hot .box[data-tick][aria-checked=true] svg { border-color: #fff; background: #fff; color: var(--plum); }
 .dateless { display: grid; grid-template-columns: 90px 92px minmax(0, 1fr); gap: 8px; align-items: baseline; padding: 6px 0; }
 .done-list { color: inherit; } .done-list strong { color: var(--quiet); text-decoration: line-through; } .dateless strong { font: 600 17px/1.35 var(--book); }
 :is(.week, .cal) .done:not(:hover, [aria-pressed=true]) { opacity: .6; } :is(.week, .cal) .done span { text-decoration: line-through; }
@@ -456,3 +456,23 @@ body { overflow-wrap: break-word; } .ghost, .what, .look, .bin b, .waiting b, .l
 .card em { margin-left: 6px; color: #8a3a12; font-style: normal; font-weight: 600; }
 .card summary { cursor: pointer; } .card details li { display: grid; grid-template-columns: 190px 1fr; gap: 12px; padding: 4px 0; font-weight: 400; } .card details ul { margin-top: 6px; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+/* Her own categories stand under the classes. Only those scroll if there are
+   many, so that adding one and the tutorial are always in the same place. */
+.shelf { display: contents; }
+.filter .open { position: relative; }
+.filter .open > [data-class] { padding-right: 34px; }
+.page > .filter .pen { position: absolute; right: 0; top: 0; display: grid; place-items: center; width: 30px; height: 100%; padding: 0; border: 0; border-radius: 5px; background: var(--deep); color: #fff; }
+.page > .filter .pen:hover { background: var(--ink); }
+.filter [data-class] { max-width: 200px; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.marks .shelf { display: flex; flex-direction: column; gap: 4px; flex: none; width: 100px; max-height: max(148px, calc(100vh - 340px)); overflow: hidden auto; }
+.shelf::-webkit-scrollbar { width: 4px; } .shelf::-webkit-scrollbar-thumb { border-radius: 2px; background: #a39cb3; } .shelf::-webkit-scrollbar-thumb:hover { background: var(--plum); }
+.marks .shelf :is(button, .open) { flex: none; } .marks .shelf :focus-visible { outline-offset: -3px; }
+.marks > .filter .open { width: 96px; } .marks > .filter .open > .pen { width: 28px; height: 34px; padding: 0; border-radius: 0 6px 6px 0; } .marks > .filter .open > [data-class] { padding-right: 28px; }
+@media (max-width: 919px) { .page > .filter { max-height: 126px; overflow-y: auto; padding-bottom: 4px; scrollbar-width: thin; } .filter :focus-visible { outline-offset: -3px; } }
+:is(.rows, .bin, .leaf, .waiting, .next, .load, .gap) .course { max-width: 100%; overflow: hidden; text-overflow: ellipsis; } .next .course { display: inline-block; max-width: 120px; vertical-align: bottom; }
+:is(.week button, .cal td .ev) b { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; }
+.category { width: 260px; } .quick button { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; } .one button { white-space: normal; }
+.timer:has([data-c]) .quick { max-height: 300px; overflow-y: auto; } .timer > .link { margin-top: 10px; }
+.edit fieldset label { max-width: 100%; } .edit fieldset span { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; } .edit fieldset .link { padding: 4px 6px; font-size: 14px; }
+.parts > * { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }

@@ -163,7 +163,7 @@ export async function checkAll(how: How = {}): Promise<boolean> {
     mark(0, !failed);
     mark(1, !failed && !silent.some((p) => siteOf(p) === "Outline"));
     if (!failed) {
-      put($(`${root} .read`), html`${courses.map((c) => html`<span class="course${colour(c)}" data-read="${c}">${c}</span>`)}${how.setup && html`<span class="course" data-read="">Rooms and seats</span>`}`);
+      put($(`${root} .read`), html`${courses.map((c) => html`<span class="course${colour(c)}" data-read="${c}">${c}</span>`)}${how.setup && html`<span class="course" data-read="">Exams and seats</span>`}`);
       await pause(300);
     }
     for (const course of failed ? [] : courses) {
@@ -186,7 +186,7 @@ export async function checkAll(how: How = {}): Promise<boolean> {
     }
     if (!failed && !only) {
       say("Reading Odyssey");
-      page(html`<h2${how.setup ? html` class="long"` : ""}>Rooms and seats</h2>${steps(["Odyssey"])}`);
+      page(html`<h2${how.setup ? html` class="long"` : ""}>Exams and seats</h2>${steps(["Odyssey"])}`);
       reads("");
       lineAt(0)?.classList.add("going");
       await until(() => rest.has("Odyssey"));

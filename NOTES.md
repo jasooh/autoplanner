@@ -6,8 +6,8 @@ Work is on the branch `claude/deadline-poc`. The app signs in to LEARN, outline.
 
 **Passed**
 
-- 232 Rust tests, 3 more that need private files.
-- 124 frontend tests. Most open the built pages in Chromium, with the app's real security rules, and click through them against the real Rust code and a real SQLite file. Only the sites and the sign-in windows are made up.
+- 239 Rust tests, 3 more that need private files.
+- 132 frontend tests. Most open the built pages in Chromium, with the app's real security rules, and click through them against the real Rust code and a real SQLite file. Only the sites and the sign-in windows are made up.
 - A random test: 1,160 made-up semesters of 25 steps each, with sites changing dates or failing while extensions are asked for, approved, refused and undone. After every step it checks that her date is never lost, that every new date is announced, and that Undo restores everything. Two faults put into the code on purpose were both caught.
 - A whole made-up term with five first-year planning classes, from signing in to June: extensions, changed dates, sites that disagree or fail. The list, the calendar and Needs attention are compared with the database along the way.
 - A random user on the built pages (`test/monkey.test.ts`): clicks, typing, resizing, sites changing and days passing. After each step nothing may be cut off, covered or outside the window, and the pages must match the database.
@@ -50,6 +50,8 @@ The rules are in `src-tauri/src/own.rs` and, for what is shown, `src/plan.ts`.
 - **Setting a date equal to the only published one means "follow the site"**, so later moves are followed.
 - **Done is hers alone.** No check ticks or unticks anything, and a moved date is still told. If done work joins something that was still to do, or turns out to be a test, it shows as not done, so that nothing left to do is hidden. LEARN's own "submitted" is not read.
 - **Once her new date ends a question, all that the sites say then counts as seen.** Before, a date from an earlier question could come back later without her being told.
+- **Finals come from Odyssey, not from the Registrar's page.** The Final Examination Schedule needs a sign-in and gives sections, not her seat. Waterloo says that Odyssey includes every final on it, with room and seat (uwaterloo.ca/odyssey/current-students). So a check finds them once Odyssey has them, and the undated "Final" of an outline gets that date. Cost if wrong: a final that Odyssey lacks stays in Needs attention until she gives it a date.
+- **Her categories are kept by number** (`src-tauri/src/category.rs`), so renaming one, or a class with the same name, never mixes entries up. They stay from one semester to the next; what is in them belongs to its semester. No check touches them.
 - **Work that a site stops listing stays.** It could be a failed page. Cost: cancelled work has to be deleted by hand.
 
 ## Test it on Windows
@@ -84,7 +86,7 @@ This needs `nsis`, `gcc-mingw-w64-x86-64` and the Rust target `x86_64-pc-windows
    cd autoplanner && npm install
    ```
 
-3. Check that the tests pass on a Mac. Expect 232 passed and 3 ignored.
+3. Check that the tests pass on a Mac. Expect 239 passed and 3 ignored.
 
    ```bash
    (cd src-tauri && cargo test)

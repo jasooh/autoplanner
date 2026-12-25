@@ -13,6 +13,7 @@
     "allow-change",
     "allow-add",
     "allow-undo",
+    "allow-category",
     "allow-choose-section",
     "allow-practise",
     "allow-open-site",

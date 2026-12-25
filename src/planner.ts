@@ -48,7 +48,7 @@ export function draw() {
   put($("#list"), list(line.open));
   put($("#calendar"), calendar());
   put($("#attention"), attention(reading.again));
-  put($(".filter"), filters());
+  shelve();
   $(".filter").hidden = app.tab === "attention";
   $(".line").hidden = !(app.tab === "list" && line.open);
   $(".page").classList.toggle("marks", !narrow.matches && app.tab !== "attention");
@@ -74,6 +74,19 @@ export function draw() {
   const again = $<HTMLInputElement>(".typing input");
   if (again && typing?.name === again.name) { again.value = typed!; again.focus({ preventScroll: true }); }
   if (last && document.activeElement === document.body) focus(last);
+}
+/** The bookmarks. If there are many they scroll, and stay where they were. */
+let opened = "";
+function shelve() {
+  const at = $(".shelf")?.scrollTop ?? 0;
+  put($(".filter"), filters());
+  const shelf = $(".shelf"), mark = shelf.querySelector<HTMLElement>("[aria-pressed=true]");
+  shelf.scrollTop = at;
+  if (mark && app.only !== opened) {
+    const r = mark.getBoundingClientRect(), box = shelf.getBoundingClientRect();
+    if (box.height) shelf.scrollTop += Math.min(0, r.top - box.top) + Math.max(0, r.bottom - box.bottom);
+  }
+  opened = app.only;
 }
 function underline() {
   const on = $("[role=tab][aria-selected=true]"), under = $(".tabs i");

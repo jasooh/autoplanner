@@ -6,6 +6,7 @@ fn main() {
         "change",
         "add",
         "undo",
+        "category",
         "choose_section",
         "practise",
         "open_site",

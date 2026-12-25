@@ -67,6 +67,8 @@ It reads the places where Waterloo deadlines really are: LEARN, the course outli
 - LEARN, Odyssey and Crowdmark open in her own browser. The app needs permission for only those three addresses.
 - Dates she picks, and the calendar's pages, stay inside the chosen term.
 - Each class has one colour, on its badge everywhere. Picking a class shows only that class.
+- She can make her own categories, such as "Writing" or "Errands", with "+ Category" under the class tabs, on the form and while adding on the list. They work like a class: a colour, a tab, a badge. What is in them has no type, room, seat or extension. Names are used once. The pencil on an open one renames or deletes it. Deleting one hides what is in it, and Undo or "Put back" under deleted brings back both.
+- What she added herself is from "You".
 - In lists, the badge comes right after the date, before the title. The columns have no headers. The classes are coloured tabs on the left edge of the window.
 - An extension is not a correction: the app keeps the day it was due before. One she only asked for changes nothing until she marks it approved. Every day offered says what else is due then. If a new date is published later, hers stays until she picks one. Say "extension", never why she has one.
 - The next class sits beside the tabs, as one short line.

@@ -70,7 +70,14 @@ for (let run = 0; run < RUNS; run++) {
       if (await page.evaluate(() => document.body.classList.contains("setup"))) return void await page.locator('#setup [data-does="back"], #setup [data-does="open"], #setup [data-does="later"]').first().click({ timeout: 500 }).catch(() => {});
       if (await page.locator(".tour:not([hidden])").count()) return void await page.locator(".tour [data-end]").click({ timeout: 700 }).catch(() => {});
       await page.keyboard.press("Escape");
-      const kind = one(["extend", "extend", "answer", "add", "form", "settle", "finish"]);
+      const kind = one(["extend", "extend", "answer", "add", "form", "settle", "finish", "category"]);
+      if (kind === "category") {
+        const old = next() < 0.4 && await press(".filter .open [data-class], .filter [data-class]") && await press("[data-rename]");
+        if (!old && !(await press(".filter [data-new-category]"))) return;
+        if (old && next() < 0.4) return void (await press("[data-drop]"));
+        await page.locator(".category input").fill(one(["Work", "Gym", "Family", "My own writing projects!", "Errands", "<i>Book</i> club & co"]), { timeout: 500 }).catch(() => {});
+        return void (await press(".category .check"));
+      }
       if (kind === "answer") {
         await page.locator("#tab-attention").click({ timeout: 700 }).catch(() => {});
         await press("[data-at]");
@@ -82,7 +89,7 @@ for (let run = 0; run < RUNS; run++) {
       if (kind === "add" || kind === "form") {
         if (!(await press(kind === "add" ? "#list > .add" : "#calendar .month .add"))) return;
         const name = `${one(["Poster", "Reading", "Midterm", "Essay"])} ${++named}`;
-        if (kind === "add") await page.locator(".line input").fill(`${one(sites.courses)} ${name} ${one(["apr 14", "apr 20 5pm", "april 29", "apr 9 2-3pm"])}`, { timeout: 500 }).catch(() => {});
+        if (kind === "add") await page.locator(".line input").fill(`${one([...sites.courses, "", ""])} ${name} ${one(["apr 14", "apr 20 5pm", "april 29", "apr 9 2-3pm"])}`, { timeout: 500 }).catch(() => {});
         else {
           await page.locator(".new [name=title]").fill(name, { timeout: 500 }).catch(() => {});
           await press(".new fieldset label");

@@ -720,6 +720,25 @@ mod tests {
         assert_eq!(c.problems, []);
     }
 
+    /// Odyssey lists every final of the Registrar's schedule, so a check finds
+    /// them once they are posted there. Until then the outline has no date.
+    #[tokio::test]
+    async fn finals_of_the_registrars_schedule_get_their_date_and_room() {
+        let c = with_odyssey(
+            "200 OK",
+            "<tr><td>CS 136 Final Examination</td><td>2027-04-14 16:00–18:30</td><td>PAC 7</td><td>-</td></tr>\
+             <tr><td>STAT 230 Final Examination</td><td>2027-04-21 19:30–22:00</td><td>TBA</td><td></td></tr>",
+        )
+        .await;
+        let all = crate::merge::merge(c.deadlines, c.outlines);
+        let finals: Vec<_> = all.iter().filter(|m| m.deadline.title.contains("Final")).map(|m| &m.deadline).collect();
+        let short = |d: &Deadline| (d.course.clone(), d.due_at.unwrap().to_rfc3339(), d.sitting.as_ref().and_then(|s| s.room.clone()), d.weight.clone());
+        assert_eq!(finals.into_iter().map(short).collect::<Vec<_>>(), [
+            ("CS 136".into(), "2027-04-14T20:00:00+00:00".into(), Some("PAC 7".into()), Some("44% (in-person)".into())),
+            ("STAT 230".into(), "2027-04-21T23:30:00+00:00".into(), None, None),
+        ]);
+    }
+
     #[tokio::test]
     async fn a_failed_odyssey_is_reported_and_the_rest_is_kept() {
         let c = with_odyssey("403 Forbidden", "").await;

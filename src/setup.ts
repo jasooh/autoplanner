@@ -18,7 +18,7 @@ const GIVES: Record<SiteName, string> = {
   LEARN: "Your assignments and quizzes",
   Outline: "The dates your instructors wrote",
   Crowdmark: "Work you hand in on Crowdmark",
-  Odyssey: "Test times, rooms and seats",
+  Odyssey: "Midterm and final exam times, rooms and seats",
 };
 
 let clicks: Record<string, () => unknown> = {};

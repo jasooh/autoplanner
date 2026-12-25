@@ -57,6 +57,7 @@ Small corners on controls. Lines separate rows; rows are not cards. Class tabs a
 - **Details:** one row per fact, label on the left, a pencil to change it in place. Extension and Delete are equal buttons, under a wide "Mark done". Without Extension, "Mark done" stands beside Delete.
 - **Box:** in front of work on the list, 20px, in a column of its own so that every date lines up. Tests leave the column empty. Ticked is plum with a white tick, and the row leaves a moment later.
 - **Month calendar:** one, shared by Calendar and Needs attention. A day that answers the open question has a 3px plum outline that flashes (1.1s), still with reduced motion. It is the only thing that moves by itself.
+- **Her categories:** below the classes, in the same shape. With many, only that list scrolls, with a 4px bar beside it; "Everything", "+ Category" and "Tutorial" keep their place. Long names end in dots and show whole when she points at them.
 - **Class cards:** only on the page before the planner opens. The class's deep colour on the left edge, a tint behind it, facts in two columns.
 - **Getting her deadlines the first time:** one class to a page, filling the window in its light colour with its name at 84px. The title above and the tabs below keep their place while the pages turn. Later checks use the small pop-up.
 - **Undo message:** after every change she makes.

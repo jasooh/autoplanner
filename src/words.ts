@@ -7,7 +7,7 @@ export type SiteName = "LEARN" | "Outline" | "Odyssey" | "Crowdmark";
 
 export type Failure =
   | { reason: "Problem"; detail: Problem }
-  | { reason: "NoSemester" | "Busy" | "BadDate" | "NoName" | "Changed" }
+  | { reason: "NoSemester" | "Busy" | "BadDate" | "NoName" | "NameTaken" | "Changed" }
   | { reason: "DifferentStudent" | "Internal"; detail: string };
 
 export type OnLearn = "Open" | "Closed" | "Missing" | { OpensLater: string | null };
@@ -78,7 +78,7 @@ export function gaps(reports: CourseReport[], problems: Trouble[], unread: strin
     if (!reports.some((r) => r.course === course)) found.push({ course, sites: [], retry: true, text: "This class hasn't been read yet." });
   }
   const WHAT: Partial<Record<Part, string>> = {
-    Calendar: "The LEARN calendar", Content: "Dates inside LEARN's course content", Odyssey: "Test times and seats", Crowdmark: "Crowdmark", Outline: "Outline",
+    Calendar: "The LEARN calendar", Content: "Dates inside LEARN's course content", Odyssey: "Exam times and seats", Crowdmark: "Crowdmark", Outline: "Outline",
   };
   for (const t of problems) {
     const site = siteOf(t.part);
@@ -87,12 +87,14 @@ export function gaps(reports: CourseReport[], problems: Trouble[], unread: strin
   return found;
 }
 
+export const TAKEN = "You already use that name.";
 /** Why something she did was not done. */
 export function refused(f: Failure): string {
   switch (f.reason) {
     case "Changed": return "This just changed. Have another look.";
     case "BadDate": return "That date doesn't fit in this semester.";
     case "NoName": return "It needs a name.";
+    case "NameTaken": return TAKEN;
     case "NoSemester": return "Choose your semester first.";
     case "Busy": return "Something is still running. Try again in a moment.";
     case "Problem": return why(f.detail, "LEARN");

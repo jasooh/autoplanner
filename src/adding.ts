@@ -1,12 +1,13 @@
 // Adding something: a line of shorthand on the list, a form on the calendar.
+import { edit } from "./categories.ts";
 import { compact, dated as dayName, field, minutes } from "./days.ts";
 import { html, put } from "./html.ts";
-import { $, $$, beside, by, move, places, slide, still } from "./motion.ts";
+import { $, $$, beside, by, move, pin, places, slide, still } from "./motion.ts";
 import { choose, clockFor } from "./pickers.ts";
 import { appear, draw, land, reveal } from "./planner.ts";
 import { understand } from "./shorthand.ts";
-import { app, colour, create, free, span, type Adding } from "./state.ts";
-import { addForm, narrow } from "./views.ts";
+import { app, categories, category, colour, create, free, known, span, type Adding } from "./state.ts";
+import { addForm, belongs, narrow } from "./views.ts";
 
 type Parts = Pick<Adding, "course" | "day" | "from" | "to">;
 type Part = "title" | "course" | "day" | "from";
@@ -19,7 +20,12 @@ const input = $<HTMLInputElement>(".line input");
 const read = () => understand(input.value, { courses: app.saved.courses, first: span().first, now: app.now });
 const typed = (): Adding => {
   const { name: _, ...got } = read();
-  return { ...got, course: got.course ?? app.only, ...line.fixed };
+  if (line.fixed.course && !known(line.fixed.course)) delete line.fixed.course;
+  const words = ` ${got.title.toLowerCase()} `, named = categories().find((c) => words.includes(` ${c.name.toLowerCase()} `));
+  const a: Adding = { ...got, course: got.course ?? (app.only || named?.name || ""), ...line.fixed };
+  // Tests are of classes.
+  if (category(a.course)) delete a.test;
+  return a;
 };
 const backwards = (a: Parts) => !!a.to && (!a.from || a.to <= a.from);
 /** Only what it understood, or what she still has to give. */
@@ -29,7 +35,7 @@ function parts() {
   if (value.trim()) line.asked = line.asked.filter((p) => p !== "title" || !a.title);
   const all: [Part, string | undefined, string][] = [
     ["title", undefined, "Name"],
-    ["course", a.course, "Class"],
+    ["course", a.course, belongs()],
     ["day", a.day && dayName(a.day), "Date"],
     ["from", a.from && compact({ time: a.from, until: a.to || null }), "Time"],
   ];
@@ -105,10 +111,15 @@ function fix(part: Part) {
   if (part === "title") return input.focus();
   if (part === "course") {
     const pick = $(".timer");
-    put(pick, html`<div class="quick">${app.saved.courses.map((c) => html`<button class="${colour(c)}" data-c="${c}">${c}</button>`)}</div>`);
+    put(pick, html`<div class="quick">${[...app.saved.courses, ...categories().map((c) => c.name)].map((c) => html`<button class="${colour(c)}" data-c="${c}" title="${c}">${c}</button>`)}</div><button class="link" data-new-category>+ Category</button>`);
     pick.onsubmit = null;
     pick.onclick = ({ target }) => {
-      const { c } = (target as HTMLElement).dataset;
+      const { c, newCategory } = (target as HTMLElement).dataset;
+      if (newCategory !== undefined) {
+        const at = pin(link);
+        pick.hidePopover();
+        return edit(at, undefined, (name) => { draw(); line.fixed.course = name; back(); });
+      }
       if (c) { line.fixed.course = c; pick.hidePopover(); back(); }
     };
     beside(pick, link);
@@ -180,6 +191,7 @@ let from = "";
 export function start(link: string, seed: Partial<Adding> = {}) {
   app.editing = undefined;
   app.adding = { title: "", course: app.only, ...seed };
+  if (category(app.adding.course)) app.adding.test = false;
   from = link;
   draw();
   move(".new", { opacity: 0, transform: "translateY(-18px)" }, 240);
@@ -238,6 +250,7 @@ document.addEventListener("input", ({ target }) => {
   side().querySelector(".wrong")!.textContent = "";
   if (box.name === "test") { a.test = !!box.value; return refill("[name=test]:checked"); }
   a[box.name as "title"] = box.value;
+  if (category(a.course)) a.test = false;
   if (box.name === "course") return refill("[name=course]:checked");
   ghost();
 });
@@ -246,7 +259,7 @@ document.addEventListener("submit", (e) => {
   if (!a || !(e.target as HTMLElement).matches(".new")) return;
   e.preventDefault();
   if (!a.title.trim()) return wrong("Give it a name.", "[name=title]");
-  if (!a.course) return wrong("Pick a class.", "[name=course]");
+  if (!a.course) return wrong(`Pick a ${belongs().toLowerCase()}.`, "[name=course]");
   if (!a.day) return wrong("Pick a date.", "[data-pick]");
   if (!free(a.day)) return wrong("Pick a day that's still ahead.", "[data-pick]");
   if ((a.test || a.to) && !a.from) return wrong("Give it a start time.", "[name=from]");
@@ -258,6 +271,8 @@ document.addEventListener("click", ({ target, clientY }) => {
   if (node.closest(".new")) {
     if (node.closest("[data-stop]")) { stop(); return $(by("add", from))?.focus({ preventScroll: true }); }
     const now = node.closest<HTMLElement>("[data-usual]"), day = node.closest<HTMLElement>("[data-pick]");
+    const more = node.closest<HTMLElement>("[data-new-category]");
+    if (more) return edit(more, undefined, (name) => { Object.assign(app.adding ?? {}, { course: name, test: false }); draw(); side().querySelector<HTMLElement>("[name=course]:checked")?.focus({ preventScroll: true }); });
     if (now) { app.adding!.from = now.dataset.usual; return refill("[name=from]"); }
     if (day) return choose(day, app.adding!.day, (d) => { app.adding!.day = d; refill("[data-pick]"); });
     return;

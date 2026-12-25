@@ -67,14 +67,14 @@ test("while her first deadlines are read, each class fills the page", async () =
   await has(`${leaf} h2`, "CS 136");
   await has(leaf, "Elementary Algorithm Design");
   await has("#setup h1", "Getting your Winter 2027 deadlines");
-  await has(".getting .read", /CS 136.*EARTH 121.*ENGL 119.*STAT 230.*Rooms and seats/);
+  await has(".getting .read", /CS 136.*EARTH 121.*ENGL 119.*STAT 230.*Exams and seats/);
   assert.equal(await page.locator(".checking:popover-open").count(), 0, "no pop-up on top of it");
   const at = () => page.locator(".getting h1, .getting .read > *").evaluateAll((all) => all.map((n) => { const r = n.getBoundingClientRect(); return [r.left, r.top, r.width]; })), was = await at();
   await has(`${leaf} h2`, "EARTH 121");
   await has(leaf, "Couldn't be read");
   assert.deepEqual(await at(), was, "what stays on the page doesn't move");
   await page.waitForSelector('.getting [data-read="CS 136"].done');
-  await has(`${leaf} h2`, "Rooms and seats");
+  await has(`${leaf} h2`, "Exams and seats");
   await has("#setup h1", "Which STAT 230 lecture is yours?");
 });
 
