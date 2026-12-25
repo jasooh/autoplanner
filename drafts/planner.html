@@ -37,7 +37,6 @@
 <div class="picker extend" popover role="dialog" aria-label="Extension"></div>
 <div class="picker checking" popover role="dialog" aria-label="Checking for changes"></div>
 <div class="toast" role="status" hidden></div>
-<div class="tries" role="group" aria-label="Details, to compare"></div>
 <div class="ring" hidden></div>
 <div class="tour" role="dialog" aria-label="Tutorial" hidden></div>
 <script type="module">
@@ -113,7 +112,7 @@
   const piece = (i, name, label, value) => {
     const top = name === "title" && !(under() && tab === "list"), kind = `piece${top ? " name" : ""}`, above = top ? "" : `<span>${label}</span>`;
     return editing?.part === name
-      ? `<form class="${kind} typing" style="height: ${editing.high}px; --wide: ${editing.wide}px"><label>${above}<input name="${name}" aria-label="${label}" value="${clean(i[name])}" autocomplete="off"></label><button aria-label="Save">${tick}</button></form>`
+      ? `<form class="${kind} typing" style="height: ${editing.high}px"><label>${above}<input name="${name}" aria-label="${label}" value="${clean(i[name])}" autocomplete="off"></label><button aria-label="Save">${tick}</button></form>`
       : `<button class="${kind}" data-piece="${name}">${above}<b>${value}</b>${pen}</button>`;
   };
   // An extension is not a correction. `ext` keeps the day it was due before,
@@ -132,37 +131,13 @@
     i.was.room !== i.room && `room ${i.was.room ?? "not posted"}`, i.was.seat !== i.seat && `seat ${i.was.seat ?? "not posted"}`].filter(Boolean).join("<br>");
   const origin = (i) => i.was ? `<div><dt>${i.from === "you" ? "Before your changes" : `${i.from} says`}</dt><dd>${said(i)}<br><button class="link" data-restore="${i.id}">Undo my changes</button></dd></div>`
     : fact("From", i.added ? "You added it" : i.from === "you" ? "You added it" : i.picked ? "You chose it" : i.from);
-  // Three ways to show the details, to compare. 1: rows. 2: a card in the
-  // class's colour. 3: a sentence, with each fact in it a click away from
-  // changing. A narrow window always has the rows.
-  let look = +(query.get("look") ?? 1);
-  const style = () => under() ? 1 : look;
   const tools = (i) => `<div class="tools">${extendable(i) ? '<button data-deal="new">Extension</button>' : ""}<button class="delete" data-delete="${i.id}">Delete</button></div>`;
-  const full = (i) => {
-    const k = style(), day = dated(i.day), when = left(days(i.day)), time = timed(i) ? compact(i.time) : "No time given";
-    const title = piece(i, "title", "Name", clean(i.title)), room = clean(i.room) || "Not posted", seat = clean(i.seat) || "Not posted";
-    const rest = `${i.two && !i.was ? two(i) : ""}${extended(i)}${tools(i)}`;
-    if (k === 3) {
-      const at = piece(i, "time", "Time", timed(i) ? compact(i.time) : "add a time");
-      return `<div class="look look3">${title}<div class="story">
-        <div>${i.test ? "It's on" : "Due"} ${piece(i, "day", "Date", `${weekday(i.day)}, ${date(i.day)}`)}${i.time.includes(" to ") ? ", from" : timed(i) ? " at" : ","} ${at}${timed(i) ? "" : "."}</div>
-        ${i.test ? `<div>Room ${piece(i, "room", "Room", clean(i.room) || "not posted")}, seat ${piece(i, "seat", "Seat", clean(i.seat) || "not posted")}.</div>` : ""}
-        <div>${i.worth ? `Worth ${i.worth} of ${i.course}.` : `For ${i.course}.`}${i.was ? "" : ` ${i.added ? "You added this." : i.from === "you" || i.picked ? "You chose the date." : `The date is from ${i.from}.`}`}</div></div>
-        ${i.was ? `<dl>${origin(i)}</dl>` : ""}${rest}</div>`;
-    }
-    const facts = `${piece(i, "day", "Date", `${day}<br><small>${when}</small>`)}${piece(i, "time", "Time", time)}${i.test ? piece(i, "room", "Room", room) + piece(i, "seat", "Seat", seat) : ""}`;
-    const more = `<dl>${fact("Worth", i.worth)}${origin(i)}</dl>`;
-    return k === 2 ? `<div class="look look2"><div class="slip${colour(i)}">${title}<p>${i.course}</p><div class="pieces">${facts}</div></div>${more}${rest}</div>`
-      : `<div class="look look1">${title}<p>${i.course}</p><div class="pieces">${facts}</div>${more}${rest}</div>`;
-  };
-
+  const full = (i) => `<div class="look">${piece(i, "title", "Name", clean(i.title))}<p>${i.course}</p>
+    <div class="pieces">${piece(i, "day", "Date", `${dated(i.day)}<br><small>${left(days(i.day))}</small>`)}${piece(i, "time", "Time", timed(i) ? compact(i.time) : "No time given")}${i.test ? piece(i, "room", "Room", clean(i.room) || "Not posted") + piece(i, "seat", "Seat", clean(i.seat) || "Not posted") : ""}</div>
+    <dl>${fact("Worth", i.worth)}${origin(i)}</dl>${i.two && !i.was ? two(i) : ""}${extended(i)}${tools(i)}</div>`;
   const often = (l) => l.on.map((n) => ["Mon", "Tue", "Wed", "Thu", "Fri"][n - 1]).join(", ");
-  const fullLesson = (l) => {
-    const k = style(), hours = compact(`${oclock(l.from)} to ${oclock(l.to)}`), top = `<h2>${l.kind}</h2><p>${l.course}</p>`;
-    if (k === 3) return `<div class="look look3"><h2>${l.kind}</h2><div class="story"><p>${weekday(l.day)}, ${date(l.day)}, from ${hours}</p><p>Room ${l.room}.</p><p>${l.course} has this every ${often(l)}. The times are from Outline.</p></div></div>`;
-    const main = `${fact("Date", dated(l.day))}${fact("Time", hours)}${fact("Room", l.room)}`, more = `${fact("Every", often(l))}${fact("From", "Outline")}`;
-    return k === 2 ? `<div class="look look2"><div class="slip${colour(l)}">${top}<dl>${main}</dl></div><dl>${more}</dl></div>` : `<div class="look look1">${top}<dl>${main}${more}</dl></div>`;
-  };
+  const fullLesson = (l) => `<div class="look"><h2>${l.kind}</h2><p>${l.course}</p>
+    <dl>${fact("Date", dated(l.day))}${fact("Time", compact(`${oclock(l.from)} to ${oclock(l.to)}`))}${fact("Room", l.room)}${fact("Every", often(l))}${fact("From", "Outline")}</dl></div>`;
 
   const row = (i) => `<li><button data-id="${i.id}" data-course="${i.course}" aria-pressed="${i.id === chosen && !(under() && shut)}">
       <span class="day">${weekday(i.day, "short")}, ${date(i.day)}</span>
@@ -457,11 +432,8 @@
     $("main > .detail").hidden = tab === "attention" || (tab === "list" && under());
     $("main > .detail").classList.toggle("first", !!adding); ghost();
     $("main").className = tab;
-    $(".tries").hidden = tab === "attention" || narrow.matches;
-    $(".tries").innerHTML = `Details ${[1, 2, 3].map((k) => `<button data-look="${k}" aria-pressed="${k === look}">${k}</button>`).join("")}`;
     underline();
   }
-  $(".tries").onclick = ({ target }) => { if (target.dataset.look) { look = +target.dataset.look; draw(); $(`[data-look="${look}"]`).focus({ preventScroll: true }); } };
   const grid = "#calendar > :is(.week, table)";
   const show = (day) => { month = day.slice(0, 7); week = monday(day); };
   const open = (name) => {
@@ -629,8 +601,7 @@
   }
   function edit(id, part) {
     const spot = `${where()} [data-piece="${part}"]`;
-    const { width: wide, height: high } = $(spot).getBoundingClientRect();
-    editing = { id, part, high, wide }; draw();
+    editing = { id, part, high: $(spot).getBoundingClientRect().height }; draw();
     const input = $(`${where()} .typing input`);
     input.focus({ preventScroll: true }); input.select();
   }
