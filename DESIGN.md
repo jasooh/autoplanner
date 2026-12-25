@@ -42,7 +42,7 @@ Names of work and page headings are in Literata, a book serif. Dates, times and 
 
 ## Layout
 
-The top line is also the title bar. Under it are the lilac band, the tabs with the next class beside them, and the page: class tabs on the left edge, the list or calendar, then the details. Below 760px the details open inside the list. The smallest window is 420 by 480.
+The top line is also the title bar. Under it are the lilac band, the tabs with the next class beside them, and the page: class tabs on the left edge, the list or calendar, then the details. Below 760px the details open inside the list. The smallest window is 960 by 600, so the narrow layout only shows on a screen smaller than that.
 
 ## Elevation & Depth
 
@@ -55,7 +55,8 @@ Small corners on controls. Lines separate rows; rows are not cards. Class tabs a
 ## Components
 
 - **Details:** one row per fact, label on the left, a pencil to change it in place. Extension and Delete are equal buttons.
-- **Month calendar:** one, shared by Calendar and Needs attention.
+- **Month calendar:** one, shared by Calendar and Needs attention. A day that answers the open question has a 3px plum outline that flashes (1.1s), still with reduced motion. It is the only thing that moves by itself.
+- **Class cards:** only on the page before the planner opens. The class's deep colour on the left edge, a tint behind it, facts in two columns.
 - **Undo message:** after every change she makes.
 
 ## Do's and Don'ts

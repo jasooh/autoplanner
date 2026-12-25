@@ -34,7 +34,7 @@ export type Entry = {
   added: boolean;
   gone: boolean;
   closes: When | null;
-  need: { says: string | null; days: { day: string; time: string | null }[]; later: boolean; line: boolean } | null;
+  need: { says: string | null; days: { day: string; time: string | null }[]; later: boolean; line: boolean; noted: string[] } | null;
 };
 export type Meeting = {
   section: string;
@@ -87,7 +87,8 @@ export type Kind = "date" | "two" | "clash" | "differs";
 /** What only she can answer about it. */
 export function question(i: Item): Kind | null {
   if (i.gone || i.past) return null;
-  return i.need ? "date" : i.open ? "two" : i.clash.length ? "clash" : i.differs.length ? "differs" : null;
+  if (i.need) return i.need.noted.length ? null : "date";
+  return i.open ? "two" : i.clash.length ? "clash" : i.differs.length ? "differs" : null;
 }
 
 export type Lesson = {

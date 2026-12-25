@@ -33,6 +33,8 @@ export const app = {
   chosen: undefined as string | undefined,
   /** The one class shown, or all of them. */
   only: "",
+  /** The day that the keyboard is on. */
+  day: undefined as string | undefined,
   month: "",
   week: "",
   /** The question on the page of Needs attention, and the month beside it. */
@@ -43,6 +45,7 @@ export const app = {
   editing: undefined as { id: string; part: Fact; high: number } | undefined,
   adding: undefined as Adding | undefined,
   binOpen: false,
+  notedOpen: false,
   pastOpen: false,
   /** Later semester she could switch to. */
   newer: null as Term | null,

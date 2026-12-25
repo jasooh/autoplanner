@@ -123,6 +123,21 @@ fn span(first: NaiveDate, last: NaiveDate) -> Vec<NaiveDate> {
 
 /// What the line seems to be about, such as "Lab 3".
 pub fn title(line: &str) -> Option<String> {
+    let names = named_work(line);
+    let (_, name) = names.iter().find(|(numbered, _)| *numbered).or(names.first())?;
+    let name = name.replace("- ", "-");
+    let mut letters = name.chars();
+    let first = letters.next()?;
+    Some(first.to_uppercase().chain(letters).collect())
+}
+
+/// Every piece of work that the line names.
+pub fn names(line: &str) -> Vec<String> {
+    named_work(line).into_iter().map(|(_, name)| name).collect()
+}
+
+/// The same, and whether each has a number.
+fn named_work(line: &str) -> Vec<(bool, String)> {
     static NAME: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(&format!(r"(?i)\b(?:mini-\s?)?{TASK}\b(?P<n>\s*#?\s*\d{{1,2}}\b(?P<not>\s*(?:[:/%]\d?|am\b|pm\b))?)?")).unwrap()
     });
@@ -133,12 +148,7 @@ pub fn title(line: &str) -> Option<String> {
         });
         (number.is_some(), c[0][..end].to_owned())
     });
-    let names: Vec<_> = names.collect();
-    let (_, name) = names.iter().find(|(numbered, _)| *numbered).or(names.first())?;
-    let name = name.replace("- ", "-");
-    let mut letters = name.chars();
-    let first = letters.next()?;
-    Some(first.to_uppercase().chain(letters).collect())
+    names.collect()
 }
 
 #[cfg(test)]

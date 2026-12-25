@@ -865,3 +865,119 @@ fn no_date_is_ever_lost_silently() {
         }
     }
 }
+
+// What is on the calendar already
+
+/// What an item or line without a date is taken for, from these dated ones.
+/// `*` marks a test.
+fn noted(asked: &str, dated: &[&str]) -> String {
+    let site = |t: &&str| {
+        let (title, date) = t.split_once(" | ").unwrap();
+        match title.strip_prefix('*') {
+            Some(title) => Deadline { title: title.into(), source_id: title.into(), ..exam(date, None, None) },
+            None => from(Source::LearnDropbox, title, Some(date)),
+        }
+    };
+    let mut items: Vec<Deadline> = dated.iter().map(site).collect();
+    let mut app = App::default();
+    match asked.strip_prefix("> ") {
+        Some(line) => app = App::with_line(line),
+        None => items.extend(asked.split(" / ").map(|t| from(Source::Outline, t, None))),
+    }
+    app.saved = merge(items, vec![]);
+    let all = app.view();
+    let e = all.iter().find(|e| e.need.is_some()).unwrap_or_else(|| panic!("nothing is asked: {asked}"));
+    let title = |id: &String| all.iter().find(|x| x.id == *id && x.when.is_some()).unwrap().title.clone();
+    e.need.as_ref().unwrap().noted.iter().map(title).collect::<Vec<_>>().join(" + ")
+}
+
+#[test]
+fn what_has_a_date_under_another_name_is_not_asked_about() {
+    for (asked, dated, is) in [
+        ("Lab 2", &["Lab 2: Sensors | 02-05"][..], "Lab 2: Sensors"),
+        ("Assignment 3", &["A03 - Vectors | 02-05", "A04 - Matrices | 02-12"], "A03 - Vectors"),
+        ("Project 1 Video (Team)", &["Project 1 report, slides, and video | 02-05"], "Project 1 report, slides, and video"),
+        ("Project 1 Report", &["Project 1 report, slides, and video | 02-05"], "Project 1 report, slides, and video"),
+        ("Assignments", &["Assignment 1 | 02-05", "Assignment 2 | 02-12"], "Assignment 1 + Assignment 2"),
+        ("Weekly Assignments (best 8 of 10)", &["A1 | 02-05", "A2 | 02-12"], "A1 + A2"),
+        ("Assignments and Quizzes", &["A1 | 02-05", "A2 | 02-12", "Q1 | 02-05", "Q2 | 02-12"], "A1 + A2 + Q1 + Q2"),
+        ("Midterm", &["*Test in the class schedule | 02-05 19:00"], "Test in the class schedule"),
+        ("Midterm / Final Exam", &["*Test in the class schedule | 02-05 19:00"], "Test in the class schedule"),
+        ("Final", &["*Final Examination | 04-12 09:00", "*Midterm 2 | 02-05 19:00"], "Final Examination"),
+    ] {
+        assert_eq!(noted(asked, dated), is, "{asked}");
+    }
+}
+
+#[test]
+fn what_may_be_something_else_is_still_asked_about() {
+    for (asked, dated) in [
+        ("Project", &["Project proposal | 02-05"][..]),
+        ("Essay", &["Essay draft | 02-05"]),
+        ("Project 1", &["Project 1: Proposal | 02-05"]),
+        ("Project 1", &["Project 1 abstract | 02-05"]),
+        ("Essay 1", &["Essay 1 (draft) | 02-05"]),
+        ("Assignment 3", &["Assignment 30: Sets | 02-05", "Quiz 3: Sets | 02-05"]),
+        ("Lab 1 report", &["Lab 1: Sensors | 02-05"]),
+        ("Quiz 2", &["Lab 1 and quiz 2 prep | 02-05"]),
+        // Only one of them is there, so it may be the wrong one.
+        ("Assignments", &["Assignment 1 | 02-05"]),
+        ("Assignments and Quizzes", &["A1 | 02-05", "A2 | 02-12"]),
+        ("Lab reports", &["Lab 1 | 02-05", "Lab 2 | 02-12"]),
+        ("Python Assignments", &["Assignment 1 | 02-05", "Assignment 2 | 02-12"]),
+        ("Reflection (Week 1) / Reflection (Week 9)", &["Reflection | 02-05", "Reflections: more | 02-06"]),
+        ("Final Exam", &["*Test in the class schedule | 02-05 19:00"]),
+        ("Midterm", &["*Test in the class schedule | 02-05 19:00", "*Lab exam | 02-06 19:00"]),
+        ("Midterm / Term test", &["*Test in the class schedule | 02-05 19:00"]),
+        ("Lab exam", &["*Midterm | 02-05 19:00"]),
+    ] {
+        assert_eq!(noted(asked, dated), "", "{asked}");
+    }
+}
+
+#[test]
+fn a_line_about_something_on_the_calendar_is_not_asked_about() {
+    for (line, dated, is) in [
+        ("> Hand in the lab 1 report on Feb 5.", &["Lab 1 report | 02-05 23:59"][..], "Lab 1 report"),
+        ("> Submit assignment 3 by Feb 5 at 11:59 pm", &["A3 - Sets | 02-05 23:59"], "A3 - Sets"),
+        ("> Midterms are on Feb 5 and Mar 9", &["*Midterm 1 | 02-05 19:00", "*Midterm 2 | 03-09 19:00"], "Midterm 1 + Midterm 2"),
+        ("> Assignment 3 is due Feb 5, or late until Feb 8", &["Assignment 3 | 02-05"], "Assignment 3"),
+        ("> Assignment 3 is posted Jan 29 and due Feb 5", &["Assignment 3 | 02-05"], "Assignment 3"),
+        ("> Quiz 2 in the week of Feb 8 to 12", &["Quiz 2 | 02-10"], "Quiz 2"),
+        ("> The final exam is in the examination period, from April 9 to April 23", &["*Final Examination | 04-12 09:00"], "Final Examination"),
+    ] {
+        assert_eq!(noted(line, dated), is, "{line}");
+    }
+    for (line, dated) in [
+        ("> Hand in the lab 1 report on Feb 5.", &["Lab 1 report | 02-06"][..]),
+        ("> Hand in the lab 1 report on Feb 5.", &["Lab 2 report | 02-05"]),
+        ("> Quiz 3 and assignment 3 are due Feb 5", &["Quiz 3 | 02-05"]),
+        ("> Assignment 3 is due Feb 5 at 5:00 pm", &["Assignment 3 | 02-05 23:59"]),
+        ("> Assignment 3 is due Feb 5 at 5:00 pm", &["Assignment 3 | 02-05"]),
+        ("> Midterms are on Feb 5 and Mar 9", &["*Midterm | 02-05 19:00"]),
+        ("> Hand everything in by Feb 5", &["Assignment 3 | 02-05"]),
+        ("> Labs are due every Friday", &["Lab 1 | 02-05"]),
+        ("> The final exam is in the examination period, from April 9 to April 23", &["*Midterm | 02-05 19:00"]),
+    ] {
+        assert_eq!(noted(line, dated), "", "{line}");
+    }
+}
+
+#[test]
+fn an_extension_or_deletion_does_not_confuse_it() {
+    let mut app = App::with_line(LINE);
+    app.saved = merge(vec![from(Source::LearnDropbox, "Lab 1 report", Some("02-05 23:59"))], vec![]);
+    let asked = |app: &App| app.view().into_iter().find_map(|e| e.need).unwrap().noted.is_empty();
+    assert!(!asked(&app));
+    app.act("Lab 1 report", Action::Extend(day("02-12")));
+    assert!(!asked(&app), "the line still means the date before");
+    app.act("Lab 1 report", Action::Delete);
+    assert!(asked(&app), "nothing on the calendar has it now");
+}
+
+#[test]
+fn what_is_noted_is_no_news() {
+    let mut app = App::new(vec![learn("02-05"), from(Source::LearnDropbox, "Lab 2: Sensors", Some("02-06"))]);
+    let both = || vec![learn("02-05"), from(Source::LearnDropbox, "Lab 2: Sensors", Some("02-06")), from(Source::Outline, "Lab 2", None)];
+    assert_eq!(app.check(both()), Vec::<String>::new());
+}

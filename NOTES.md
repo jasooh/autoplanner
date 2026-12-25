@@ -38,6 +38,7 @@ The first builds the pages and runs the frontend tests. It needs Playwright's Ch
 
 The rules are in `src-tauri/src/own.rs` and, for what is shown, `src/plan.ts`.
 
+- **What is dated already isn't asked about.** `src-tauri/src/noted.rs` compares what has no date, and unclear lines of an outline, with what has one in the same class. A line needs the same work on the same days, and the same time if it gives one. An item needs the same name and number. A step such as "Project 1: Proposal" is never taken for "Project 1". Nothing is thrown away: it stays under "already on your calendar".
 - **Her date stays until she says otherwise.** If a site publishes another date later, both are shown, it is in Needs attention, and on the earlier of the two days the top of the window says it may be due.
 - **Two sites, two dates: the earlier one counts** until she picks one.
 - **Nothing is past until every date it might have is past.**
@@ -95,7 +96,7 @@ This needs `nsis`, `gcc-mingw-w64-x86-64` and the Rust target `x86_64-pc-windows
 7. The last page asks if these are your courses. **Pass:** it names the term at the top of outline.uwaterloo.ca and your courses. Press **Yes, get my deadlines**, then compare the list with LEARN and Crowdmark for two courses. Look for missing items, wrong times, duplicates and odd course names.
 8. Quit with Cmd+Q and run step 4 again. The saved list should appear at once. Note whether it checks by itself or asks you to sign in.
 9. Open any deadline, press **Extension**, choose **+2 days** and **It's approved**. Quit, open the app again and press **Check for changes**. **Pass:** the new date is still there, with the old one beside it.
-10. Open **Calendar**, week view. **Pass:** your classes show at the right times and rooms. If it asks for your section, pick it.
+10. Open **Calendar**, week view. **Pass:** your classes show at the right times and rooms. Your section was asked for after the first check. If it still says "Pick your sections", click that.
 
 If something fails, write down the exact sentence on screen:
 

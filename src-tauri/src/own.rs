@@ -13,6 +13,7 @@ use chrono_tz::America::Toronto;
 use serde::{Deserialize, Serialize};
 
 use crate::merge::{self, agree, Merged, SourceDate};
+use crate::noted;
 use crate::odyssey::alike;
 use crate::suggest;
 use crate::term::Term;
@@ -232,6 +233,8 @@ pub struct Need {
     pub later: bool,
     /// The app is not sure that this is a deadline at all.
     pub line: bool,
+    /// The IDs of what it is on the calendar as. It isn't asked about then.
+    pub noted: Vec<String>,
 }
 
 /// One thing in the main window.
@@ -401,7 +404,7 @@ fn need(text: Option<&str>, used: &[NaiveDate], term: Term, later: bool, line: b
     days.sort_by_key(|s| s.day);
     days.dedup_by_key(|s| s.day);
     days.retain(|s| !used.contains(&s.day));
-    Need { says: text.map(Into::into), days, later, line }
+    Need { says: text.map(Into::into), days, later, line, noted: vec![] }
 }
 
 fn entry(m: Option<&Merged>, mine: Option<&Mine>, term: Term) -> Entry {
@@ -567,6 +570,7 @@ pub fn view(saved: &[Merged], mine: &[Mine], lines: &Lines, term: Term) -> Vec<E
             });
         }
     }
+    noted::mark(&mut all, term);
     all
 }
 
@@ -999,7 +1003,11 @@ pub fn news(before: &[Entry], after: &[Entry]) -> Vec<News> {
         // Its main site may have changed, or it was two things before.
         let was = before.iter().filter(same).find(|b| b.id == e.id).or_else(|| before.iter().find(same));
         let news = |kind| Some(News { id: e.id.clone(), kind, was: None });
-        let waiting = |e: &Entry| e.need.as_ref().is_some_and(|n| !n.later);
+        let waiting = |e: &Entry| e.need.as_ref().is_some_and(|n| !n.later && n.noted.is_empty());
+        // It is on the calendar as something else, which is told on its own.
+        if e.need.as_ref().is_some_and(|n| !n.noted.is_empty()) {
+            return None;
+        }
         let Some(was) = was else {
             return news(if waiting(e) { Kind::Needs } else if e.open { Kind::Two } else { Kind::New });
         };

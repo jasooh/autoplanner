@@ -1,13 +1,13 @@
 // Her planner: draws the page, and does what she clicks.
 import { invoke } from "@tauri-apps/api/core";
-import { add, dated as dayName, earlier, later, monday, type When } from "./days.ts";
+import { add, addMonths, dated as dayName, earlier, later, monday, type When } from "./days.ts";
 import { html, put } from "./html.ts";
 import { $, $$, by, move, places, slide, still, turn } from "./motion.ts";
 import { apart, choose, clockFor, extend, pickOne } from "./pickers.ts";
 import type { Fact, Item } from "./plan.ts";
-import { act, app, dated, inList, item, onRefused, show, span, take, undo, type Action, type Done, type Tab, type Undo } from "./state.ts";
+import { act, app, dated, free, inList, item, onRefused, show, soonest, span, take, undo, type Action, type Done, type Tab, type Undo } from "./state.ts";
 import {
-  addForm, attention, band, calendar, details, filters, hints, lessonDetails, lessonOf, list, names, narrow, nameOf, order, pending, settled, unsure, upcoming, waiting, wanted,
+  addForm, asked, attention, band, calendar, cursor, details, filters, hints, lessonDetails, lessonOf, list, names, narrow, nameOf, order, pending, settled, tasks, upcoming, waiting, whole,
   type Hint,
 } from "./views.ts";
 import { ghost, line, stop } from "./adding.ts";
@@ -109,13 +109,20 @@ export function open(name: Tab) {
     const day = item(app.chosen)?.at?.day;
     if (name === "calendar" && day) show(day);
     if (name === "attention") {
-      const at = item(app.at), next = wanted().find(unsure);
-      if (next && !(at && unsure(at))) turnedTo(next.id);
+      if (!tasks().some((t) => t.id === app.at && t.open)) turnedTo(following());
     }
     app.tab = name;
     draw();
   });
+  if (name === "attention") toHints();
 }
+$(".term").onclick = () => {
+  if (document.body.classList.contains("setup")) return;
+  if (app.adding) stop();
+  app.only = "";
+  if (app.tab === "list") draw(); else open("list");
+  scrollTo({ top: 0 });
+};
 $(".tabs").onclick = ({ target }) => {
   const t = (target as HTMLElement).closest("[role=tab]");
   if (t) open(t.id.slice(4) as Tab);
@@ -306,7 +313,8 @@ $("main").addEventListener("click", ({ target }) => {
     if (fold.matches(".past-list")) app.pastOpen = opens; else app.binOpen = opens;
     return;
   }
-  if (node.closest("[data-sections]")) return open("attention");
+  if (node.closest("[data-sections]")) { app.at = undefined; return open("attention"); }
+  if (node.closest("[data-today]")) return goTo(app.now.day);
   const hit = node.closest<HTMLElement>("[data-id], [data-step], [data-view], [data-piece], [data-do], [data-use], [data-clash], [data-hers], [data-theirs], [data-extend]");
   if (!hit) return;
   const d = hit.dataset;
@@ -356,22 +364,32 @@ function turnedTo(id: string) {
   app.at = id;
   app.sheet = undefined;
 }
+/** What needs her next, after one thing or from the top. */
+function following(id?: string): string {
+  const all = tasks(), k = all.findIndex((t) => t.id === id);
+  return [...all.slice(k + 1), ...all.slice(0, Math.max(k, 0))].find((t) => t.open)?.id ?? "";
+}
 function turnTo(id: string) {
   const month = app.sheet, i = item(id), to = (i && !pending(i) ? i.at?.day : undefined)?.slice(0, 7);
   const change = () => { turnedTo(id); draw(); };
   if (narrow.matches || !$(".sheet table") || to === month) change();
   else turn("#attention .sheet:not(.leaving)", change);
+  toHints();
+}
+/** The days she can choose from are never below the edge of the window. */
+function toHints() {
+  const last = $$("#attention .sheet:not(.leaving) .hint").at(-1);
+  if (last && !narrow.matches) last.scrollIntoView({ block: "nearest", behavior: still.matches ? "auto" : "smooth" });
 }
 /** Once one is settled and she has seen it land, the next one comes up. */
 function onward(id: string) {
   setTimeout(() => {
-    const all = wanted(), k = all.findIndex((i) => i.id === id);
-    if (app.tab !== "attention" || app.at !== id || (k >= 0 && unsure(all[k])) || $(".picker:popover-open")) return;
-    const following = [...all.slice(k + 1), ...all.slice(0, Math.max(k, 0))].find(unsure);
-    if (!following) return;
-    turnTo(following.id);
-    if (narrow.matches) $(by("at", following.id)).scrollIntoView({ block: "start", behavior: still.matches ? "auto" : "smooth" });
-    if (!app.practice) focus(by("at", following.id));
+    if (app.tab !== "attention" || app.at !== id || tasks().some((t) => t.id === id && t.open) || $(".picker:popover-open")) return;
+    const next = following(id);
+    if (!next) return;
+    turnTo(next);
+    if (narrow.matches) $(by("at", next)).scrollIntoView({ block: "start", behavior: still.matches ? "auto" : "smooth" });
+    if (!app.practice) focus(by("at", next));
   }, 900);
 }
 /** An answer on this page. The entry keeps its place among the others. */
@@ -382,6 +400,7 @@ async function settle(i: Item, action: Action, kind: "date" | "two" | "clash" | 
   // A line can give several dates, so it may still be there to ask about.
   if (id !== i.id && k >= 0 && !order.includes(id)) order.splice(k, item(i.id) ? 0 : 1, id);
   settled.set(id, { kind, undo: done.undo });
+  asked.delete(i.id);
   names.delete(i.id);
   app.at = id;
   app.sheet = item(id)?.at?.day.slice(0, 7) ?? app.sheet;
@@ -390,16 +409,17 @@ async function settle(i: Item, action: Action, kind: "date" | "two" | "clash" | 
   focus(`${by("undo-answer", id)}, ${by("at", id)}`);
   return id;
 }
+/** Takes one of the dates that are given. */
+async function takeOne(i: Item, h: Hint) {
+  const id = await settle(i, h.hers ? "keep" : { use: { day: h.when.day, time: h.when.time } }, i.open ? "two" : "clash");
+  if (id) onward(id);
+}
 async function reply(i: Item, day: string) {
   const kind = pending(i) ? (i.need ? "date" : i.open ? "two" : "clash") : settled.get(i.id)?.kind ?? "date";
   const here: Hint[] = pending(i) ? hints(i).filter((h) => h.when.day === day) : [];
   const link = $(`#attention ${by("answer", day)}`);
-  const take_ = async (h: Hint) => {
-    const id = await settle(i, h.hers ? "keep" : { use: { day: h.when.day, time: h.when.time } }, kind);
-    if (id) onward(id);
-  };
-  if (kind !== "date" && here.length > 1) return pickOne(link, here.map((h) => ({ text: `${h.from}: ${apart(h.when as When, here.map((x) => x.when as When))}`, is: () => void take_(h) })));
-  if (kind !== "date" && here.length) return void take_(here[0]);
+  if (kind !== "date" && here.length > 1) return pickOne(link, here.map((h) => ({ text: `${h.from}: ${apart(h.when as When, here.map((x) => x.when as When))}`, is: () => void takeOne(i, h) })));
+  if (kind !== "date" && here.length) return void takeOne(i, here[0]);
 
   let title: string | undefined;
   if (i.need?.line) {
@@ -447,7 +467,7 @@ async function askAgain(i: Item) {
     if (k >= 0) order.splice(k, 1, ...(order.includes(id) ? [] : [id]));
   }
   const now = item(id);
-  turnedTo(now && pending(now) ? id : wanted().find(unsure)?.id ?? "");
+  turnedTo(now && pending(now) ? id : following());
   draw();
   focus(by("at", app.at ?? ""));
 }
@@ -457,9 +477,14 @@ $("#attention").addEventListener("input", ({ target }) => {
 });
 $("#attention").onclick = ({ target }) => {
   const hit = (target as HTMLElement).closest("button"), d = hit?.dataset;
+  const fold = (target as HTMLElement).closest("summary")?.parentElement;
+  if (fold) { app.notedOpen = !fold.hasAttribute("open"); return; }
   if (!hit || !d) return;
   const on = (id: string | undefined, f: (i: Item) => unknown) => { const i = item(id); if (i) void f(i); };
   if (d.answer) on(d.need, (i) => reply(i, d.answer!));
+  else if (d.pick) on(d.need, (i) => takeOne(i, hints(i)[+d.pick!]));
+  else if (d.all) { whole.add(d.all); draw(); focus(by("at", d.all)); }
+  else if (d.ask) { asked.add(d.ask); turnedTo(d.ask); draw(); focus(by("at", d.ask)); }
   else if (d.hers || d.theirs) on(d.need, async (i) => { const id = await settle(i, d.hers ? { keep_written: d.hers as Fact } : { use_written: d.theirs as Fact }, "differs"); if (id) onward(id); });
   else if (d.addTime) on(d.addTime, (i) => askTime(i.id, hit));
   else if (d.undoAnswer) on(d.undoAnswer, askAgain);
@@ -469,26 +494,100 @@ $("#attention").onclick = ({ target }) => {
   else if (d.not) on(d.not, async (i) => {
     const done = await act(i, "delete");
     if (!done) return;
-    turnedTo(wanted().find(unsure)?.id ?? "");
+    asked.delete(i.id);
+    turnedTo(following());
     draw();
     toast(`${nameOf(i)} deleted`, async () => { if (await undo(done.undo)) { turnedTo(i.id); draw(); } });
     focus(by("at", app.at ?? ""));
   });
   else if (d.sheet) {
     const n = +d.sheet;
-    turn(".sheet table:not(.leaving)", () => { app.sheet = add(`${app.sheet}-15`, 30 * n).slice(0, 7); draw(); }, n < 0);
+    turnSheet(n);
     const same = $<HTMLButtonElement>(`[data-sheet="${n}"]`);
     focus(same.disabled ? `[data-sheet="${-n}"]` : `[data-sheet="${n}"]`);
   }
 };
 document.addEventListener("click", async ({ target }) => {
   const d = (target as HTMLElement).closest<HTMLElement>("#planner [data-section]")?.dataset;
-  if (d) await pickSection(d.of!, d.kind!, d.section!);
+  if (!d) return;
+  await pickSection(d.of!, d.kind!, d.section!);
+  turnedTo(following());
+  draw();
+  focus(by("at", app.at ?? ""));
 });
 export async function pickSection(course: string, kind: string, section: string | null) {
   await invoke<typeof app.saved>("choose_section", { course, kind, section }).then(take, () => toast("That couldn't be saved."));
   if (!document.body.classList.contains("setup")) draw();
 }
+
+function turnSheet(n: number) {
+  turn(".sheet table:not(.leaving)", () => { app.sheet = addMonths(app.sheet!, n); draw(); }, n < 0);
+}
+
+// The keyboard. The arrows go from day to day, Page Up and Page Down by a week
+// or month, Home and End to the ends of a week, and T to today.
+const shown = (day: string) => (app.view === "week" ? day >= app.week && day <= add(app.week, 6) : day.slice(0, 7) === app.month);
+const dayCell = (day: string) => $(`#calendar :is(td, .due)[data-day="${day}"]`);
+/** Shows a day of the calendar, turning to its page if it is on another. */
+function goTo(day: string, back?: string) {
+  const { first, last } = span();
+  app.day = earlier(later(day, first), last);
+  const before = app.view === "week" ? app.week : `${app.month}-01`;
+  if (shown(app.day)) draw(); else turn(grid, () => { show(app.day!); draw(); }, app.day < before);
+  (back ? $(back) : dayCell(app.day) ?? $("[data-step]:not(:disabled)"))?.focus();
+}
+const NEAR: Record<string, number> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
+function toDay(key: string, from: string, month: boolean): string | undefined {
+  if (NEAR[key]) return add(from, NEAR[key]);
+  if (key === "Home") return monday(from);
+  if (key === "End") return add(monday(from), 6);
+  if (key === "t" || key === "T") return app.now.day;
+  const n = { PageUp: -1, PageDown: 1 }[key];
+  if (!n) return undefined;
+  if (!month) return add(from, 7 * n);
+  const to = addMonths(from.slice(0, 7), n), end = add(`${addMonths(to, 1)}-01`, -1);
+  return earlier(`${to}${from.slice(7)}`, end);
+}
+function onCalendar(e: KeyboardEvent, node: HTMLElement) {
+  const at = node.closest<HTMLElement>("#calendar [data-day]"), on = node === at;
+  if (at && !on && e.key === "Escape") return goTo(at.dataset.day!);
+  if (on && (e.key === "Enter" || e.key === " ")) {
+    const day = at.dataset.day!, first = $(`#calendar [data-day="${day}"] [data-id]`);
+    return first ? select(first.dataset.id!) : $(`#calendar [data-day="${day}"] [data-add]`)?.click();
+  }
+  // From outside, the first key only gets to the day.
+  const from = at?.dataset.day ?? cursor(), to = toDay(e.key, from, app.view === "month");
+  if (to) return goTo(at || !NEAR[e.key] ? to : from);
+  return false;
+}
+function onSheet(e: KeyboardEvent, node: HTMLElement) {
+  const at = node.closest<HTMLElement>("#attention .cover"), row = node.closest<HTMLElement>("[data-at]"), i = item(app.at);
+  if (row && (e.key === "ArrowUp" || e.key === "ArrowDown")) {
+    const all = tasks(), to = all[all.findIndex((t) => t.id === row.dataset.at) + Math.sign(NEAR[e.key])];
+    if (to) { turnTo(to.id); focus(by("at", to.id)); }
+    return;
+  }
+  if (at && e.key === "Escape") return focus(by("at", app.at ?? ""));
+  const first = $("#attention .cover[tabindex='0']");
+  if (!i || !(at ?? first)) return false;
+  const go_ = (day: string) => { app.day = day; const n = day.slice(0, 7).localeCompare(app.sheet!); if (n) turn(".sheet table:not(.leaving)", () => { app.sheet = day.slice(0, 7); draw(); }, n < 0); else draw(); $(`#attention ${by("answer", day)}`)?.focus(); };
+  if (!at) return NEAR[e.key] ? go_(first!.dataset.answer!) : false;
+  const from = at.dataset.answer!, days = pending(i) ? hints(i).map((h) => h.when.day) : [], can = (day: string) => free(day) || days.includes(day);
+  let to = toDay(e.key, from, true);
+  if (!to) return false;
+  // Over the days that can't be picked, to the next one that can.
+  const by_ = NEAR[e.key] ?? (to < from ? 1 : -1), edge = [soonest(), span().last, ...days].sort();
+  if (!NEAR[e.key]) to = earlier(later(to, edge[0]), edge.at(-1)!);
+  while (!can(to) && to >= edge[0] && to <= edge.at(-1)!) to = add(to, by_);
+  if (can(to)) go_(to);
+}
+document.addEventListener("keydown", (e) => {
+  const node = e.target as HTMLElement;
+  if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || app.practice || app.editing || app.adding || document.body.classList.contains("setup")) return;
+  if ($(".picker:popover-open") || node.closest(".top, .tabs, .filter, input, select, textarea") && !(node.closest(".tabs") && e.key === "ArrowDown")) return;
+  const done = app.tab === "calendar" ? onCalendar(e, node) : app.tab === "attention" ? onSheet(e, node) : false;
+  if (done !== false) e.preventDefault();
+});
 
 // Whatever came in while she was busy shows as soon as she is done.
 for (const box of $$(".picker")) box.addEventListener("toggle", (e) => {

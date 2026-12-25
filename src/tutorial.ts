@@ -79,14 +79,14 @@ const plan: Step[] = [
   { on: "#tab-attention", title: "Some dates need you", text: "The planner never guesses a date. If it isn't sure, it asks you in Needs attention. Click it to see.", done: () => app.tab === "attention", rest: 700 },
   {
     when: vague, on: "#attention .hint:has(.cover)", all: true, title: "Pick the day",
-    text: () => { const i = item(tour!.need)!; return `${i.from ?? "Outline"} only says “${i.need?.says}” for ${nameOf(i)}, so those days are purple. Click the one it's due.`; },
+    text: () => { const i = item(tour!.need)!; return `${i.from ?? "Outline"} doesn't give an exact date for ${nameOf(i)}, so the days it could be are flashing. Click the one it's due.`; },
     start: () => { tour!.need = app.at = vague()!.id; app.sheet = undefined; }, done: () => { const i = item(tour!.need); return i && !pending(i); }, help: cover,
   },
   { when: () => isOpen(".timer"), on: ".timer", title: "And what time?", text: "Pick one. If you don't know yet, No time is fine.", done: () => !isOpen(".timer"), rest: 700, help: () => $(".timer [data-time]").click() },
   { when: () => tour!.need, on: () => `#attention .row:has(${by("at", tour!.need!)})`, title: "Sorted!", text: "It's on your list and calendar now. Wrong day? Press Undo. And if you can't tell when something's due, press Don't know yet and it'll wait." },
   { when: split, on: () => `#attention ${by("at", tour!.two!)}`, title: "Two different dates?", text: () => `Sometimes two places disagree. Click ${nameOf(item(tour!.two)!)} to see both.`, start: () => { tour!.two = split()!.id; }, done: () => tour!.hit },
   { when: () => tour!.two, on: "#attention .hint:has(.cover)", all: true, title: "You pick the right one", text: () => { const [a, b] = hints(item(tour!.two)!); return `${a?.from} says one day and ${b?.from} says the other. Click the one you trust, and that's the date the planner keeps.`; }, done: () => { const i = item(tour!.two); return !i || !pending(i); }, rest: 1100, help: cover },
-  { when: () => $("#gaps"), on: "#gaps", title: "Couldn't get in?", text: "If a class couldn't be read, it says so here. Press Try again, or open the site and have a look yourself." },
+  { when: () => $(by("at", "gaps")), start: () => { app.at = "gaps"; }, on: "#gaps", title: "Couldn't get in?", text: "If a class couldn't be read, it says so here. Press Try again, or open the site and have a look yourself." },
   { on: ".replay", title: "That's it, you're all set!", text: "Everything we practised with is back the way it was. If you ever want to do this again, it's right here.", next: "Done", start: () => tidy() },
 ];
 const last = plan.length - 1;

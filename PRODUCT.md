@@ -34,7 +34,7 @@ It reads the places where Waterloo deadlines really are: LEARN, the course outli
 - When sources disagree on a date, both are shown.
 - Times are Waterloo time.
 - The app loads nothing from the internet for its own pages, so fonts and images must be in the app.
-- The main window can be as small as 420 by 480.
+- The main window opens at 1200 by 750 and can't be made smaller than 960 by 600, a laptop's shape.
 - Terms used: "deadline", "term" or "semester", "course outline", "room", "seat".
 
 ## Evidence on Hand
@@ -56,6 +56,11 @@ It reads the places where Waterloo deadlines really are: LEARN, the course outli
 - A tutorial starts by itself once and can be replayed from "Tutorial" under the class tabs (after them in a narrow window). It goes through Needs attention too: pick the day, the time, Undo, two dates that disagree, a class that could not be read. It greets her by name and sounds like a friend showing her around. The check she runs in it is only for practice. It highlights one thing at a time on her own page, she uses the real buttons, "Do it for me" is always there, and what she adds in it is removed at the end.
 - She can add an entry on any day of the calendar from today on, and delete any entry. Undo shows right away; after that, deleted entries wait at the bottom of the list. A later check must not bring one back.
 - Needs attention asks one question at a time ("When is Essay draft due?") above the calendar that answers it, then brings up the next one. "Don't know yet" stops something counting until a check finds a new date for it. "Try again" re-reads only the class that could not be read.
+- The list in Needs attention only names things ("Essay draft, No date"). What the outline says shows once one is open, cut to the part around the date with "Read all". The days to choose from have a flashing outline, which stands still if the computer asks for less motion. Two dates that disagree can also be answered with a button each.
+- Something that is on the calendar under another name is not asked about: "Lab 2" when LEARN has "Lab 2: Sensors", or "Assignments, 20%" when the assignments have dates. It is listed under "already on your calendar" with what it was taken for, and can still be given a date. If there is any doubt, it is asked about.
+- The first check of a semester ends with what only she knows, one page to a question ("Which STAT 230 lecture is yours?"), and then a page with everything found: when classes run, and for each class its lecture, tests with date, time, room and seat, and its deadlines. Her planner opens from there. A section left for later is first in Needs attention.
+- The name of the semester at the top left goes back to the whole list.
+- The calendar works from the keyboard: arrows for days, Page Up and Page Down for the week or month, Home and End for the ends of a week, T or the Today button for today, Enter to open or add, Escape to go back. Needs attention takes the same keys, and up and down move through its list.
 - There is one month calendar: Needs attention uses the same one as the Calendar tab. The week always shows the same hours, and changing view keeps the dates she is looking at.
 - A check shows its real progress, class by class, and ends with what changed. It can be closed and keeps running.
 - LEARN, Odyssey and Crowdmark open in her own browser. The app needs permission for only those three addresses.

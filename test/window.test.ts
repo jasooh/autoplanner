@@ -13,12 +13,121 @@ test("the first run goes from nothing to her deadlines and the tutorial", async 
   await click('[data-does="start"]');
   await has("#setup", "Are these your Winter 2027 classes?");
   await has("#setup .classes", "CS 136");
+  await has("#setup", "January to April 2027");
   await click('[data-does="yes"]');
-  await has(".checking", /deadlines found/);
-  await settled(page);
+  // Her section is asked for here, not later among the deadlines.
+  await has("#setup h1", "Which STAT 230 lecture is yours?");
+  await click('[data-section="002"]');
+  await has("#setup h1", "Here's your Winter 2027");
+  await has("#setup", "Classes run from Tue, Jan 5 to Tue, Apr 6");
+  const card = (c: string) => `#setup .card:nth-child(${semester().courses.indexOf(c) + 1})`;
+  await has(card("STAT 230"), "Lecture 002 Mon, Wed, Fri 2:30 to 3:20 p.m., QX 0350");
+  await has(card("STAT 230"), "Midterm Mon, Feb 8, 7:00 to 8:50 p.m., Room QX 204, seat not posted yet");
+  await has(card("CS 136"), "2 deadlines, next is Assignment 3 on Wed, Feb 3");
+  await page.click(`${card("CS 136")} summary`);
+  await has(card("CS 136"), "Wed, Feb 10, 11:59 p.m. Lab 5 Two dates found");
+  await has("#setup", "3 things need a date or an answer from you");
+  await click('[data-does="open"]');
   await has("#list", "Assignment 3");
-  await click(".checking [data-tour]");
   await has(".tour", "Hey Isabella!");
+  await has("#tab-attention", "3");
+});
+
+test("a section can be left for later, and changed before the planner opens", async () => {
+  await first(semester());
+  await click('[data-does="start"]');
+  await click('[data-does="yes"]');
+  await click('[data-does="later"]');
+  await has("#setup .card", "Not picked yet");
+  await page.locator('#setup [data-pick-section]').click();
+  await click('[data-section="001"]');
+  await has("#setup .card", "Lecture 001 Mon, Wed, Fri 11:30 a.m. to 12:20 p.m.");
+  await click('[data-does="change"]');
+  await has("#setup h1", "Semester and classes");
+});
+
+test("a first check that fails says so, with the planner behind it", async () => {
+  await first(semester());
+  await click('[data-does="start"]');
+  await page.evaluate(() => { (window as any).fake.fail = { check: { reason: "Problem", detail: "Offline" } }; });
+  await click('[data-does="yes"]');
+  await has(".checking", "Couldn't check");
+  assert.ok(await page.isVisible("#planner"));
+  await page.evaluate(() => { (window as any).fake.fail = {}; });
+  await click(".checking [data-again]");
+  await has("#setup h1", "Which STAT 230 lecture is yours?");
+});
+
+test("a class that couldn't be read is named before the planner opens", async () => {
+  await first({ ...semester(), failing: { "CS 136": [{ part: "Assignments", problem: "Down" }] } });
+  await click('[data-does="start"]');
+  await click('[data-does="yes"]');
+  await click('[data-section="001"]');
+  await has("#setup .card:first-child", "LEARN couldn't be read");
+});
+
+test("the name of the semester goes back to the list", async () => {
+  await start(semester());
+  await click('[data-class="CS 136"]');
+  await click("#tab-calendar");
+  await click(".term");
+  assert.ok(await page.isVisible("#list"));
+  await has("#list", "Lab report 1");
+  await click("#tab-attention");
+  await click(".term");
+  assert.ok(await page.isVisible("#list"));
+});
+
+test("the calendar can be used with the keyboard", async () => {
+  await start(semester());
+  await click("#tab-calendar");
+  await click('[data-view="month"]');
+  const at = () => page.evaluate(() => (document.activeElement as HTMLElement).closest<HTMLElement>("[data-day]")?.dataset.day);
+  const press = async (...keys: string[]) => { for (const k of keys) await page.keyboard.press(k); return at(); };
+  assert.equal(await press("ArrowRight"), "2027-02-03", "starts at today");
+  assert.equal(await press("ArrowRight"), "2027-02-04");
+  assert.equal(await press("ArrowDown"), "2027-02-11");
+  assert.equal(await press("Home"), "2027-02-08");
+  assert.equal(await press("End"), "2027-02-14");
+  assert.equal(await press("PageDown"), "2027-03-14");
+  await has("#calendar h2", "March 2027");
+  assert.equal(await press("t"), "2027-02-03");
+  await has("#calendar h2", "February 2027");
+  assert.equal(await press("ArrowUp", "ArrowUp", "ArrowUp", "ArrowUp", "ArrowUp", "ArrowUp"), "2027-01-01", "stops at the semester");
+  assert.equal(await press("t", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight", "Enter"), "2027-02-09");
+  await has("main > .detail", "Lab report 1");
+  assert.equal(await press("Escape"), "2027-02-09");
+  assert.ok(await page.evaluate(() => document.activeElement!.matches("td")));
+  // A free day opens the form to add something on it.
+  await press("ArrowLeft", "ArrowLeft", "ArrowLeft", "ArrowLeft", "Enter");
+  await has(".new", "Fri, Feb 5");
+  await page.keyboard.press("t");
+  assert.equal(await page.inputValue(".new [name=title]"), "t", "typing is typing");
+});
+
+test("the week answers to the same keys, and Today comes back", async () => {
+  await start(semester());
+  await click("#tab-calendar");
+  const at = () => page.evaluate(() => (document.activeElement as HTMLElement).closest<HTMLElement>("[data-day]")?.dataset.day);
+  assert.ok(await page.isDisabled("[data-today]"));
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  assert.equal(await at(), "2027-02-10");
+  await has("#calendar h2", "Feb 8 to 12");
+  await page.keyboard.press("PageUp");
+  await page.keyboard.press("PageUp");
+  assert.equal(await at(), "2027-01-27");
+  await click("[data-today]");
+  await has("#calendar h2", "Feb 1 to 5");
+});
+
+test("the window can't be made smaller than its pages need", async () => {
+  const { readFile } = await import("node:fs/promises");
+  const [w] = JSON.parse(await readFile(new URL("../src-tauri/tauri.conf.json", import.meta.url), "utf8")).app.windows;
+  assert.ok(w.minWidth >= 960 && w.minHeight >= 600 && w.minWidth / w.minHeight >= 1.5);
+  await start(semester(), { width: w.minWidth, height: w.minHeight });
+  await click("#tab-calendar");
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
 });
 
 test("closing the window on the first run says that nothing changed", async () => {

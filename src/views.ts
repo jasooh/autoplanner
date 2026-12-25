@@ -1,12 +1,12 @@
 // The three pages and the details, as they stand. Nothing here changes
 // anything.
 import {
-  add, between, compact, date, dated as dayName, field, full, long, minutes, monday, monthName, oclock, short, starts, weekday, type When,
+  add, between, compact, date, dated as dayName, field, full, later, long, minutes, monday, monthName, oclock, short, starts, weekday, type When,
 } from "./days.ts";
 import { html, type Html } from "./html.ts";
 import { abreast, group, GROUPS, hasHours, kindName, lessonsOn, mayBeDue, nextLesson, question, usual, type Choice, type Fact, type Item, type Lesson, type Said } from "./plan.ts";
 import { apart, clocks, others } from "./pickers.ts";
-import { app, colour, dated, free, inList, soonest, span } from "./state.ts";
+import { app, colour, dated, free, inList, item, soonest, span } from "./state.ts";
 import { and, count, gaps, sentences, type SiteName } from "./words.ts";
 
 export const narrow = matchMedia("(max-width: 919px)");
@@ -15,8 +15,10 @@ const tick = html`<svg viewBox="0 0 16 16" width="16" height="16" fill="none" st
 const out = html`<svg viewBox="0 0 10 10" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 1h6v6M9 1L1 9"/></svg>`;
 export const site = (name: SiteName) => html`<button data-site="${name}">${name}${out}</button>`;
 export const tag = (course: string) => html`<span class="course${colour(course)}">${course}</span>`;
-/** Something without a name of its own goes by the words of Outline. */
-export const nameOf = (i: Item) => i.title || (i.need?.says ? `“${i.need.says}”` : "No name");
+/** Something without a name of its own goes by the first words of Outline. */
+export const nameOf = (i: Item) => i.title || (i.need?.says ? `“${clip(i.need.says, 26)}”` : "No name");
+/** The start of a text, cut between two words. */
+const clip = (text: string, most: number) => (text.length <= most ? text : `${text.slice(0, most + 1).replace(/[\s,;:.(]+\S*$/, "")}…`);
 
 const away = (n: number) => ["Today", "Tomorrow"][n] ?? (n < 0 ? "Past" : `${n} days`);
 const left = (n: number) => (n < 0 ? "Past" : n < 2 ? away(n) : `In ${n} days`);
@@ -125,14 +127,28 @@ export function list(typing: boolean) {
 // The calendar. Whole weeks from Monday, so a week here is the same week as in
 // the list.
 type Cell = { kind?: string; inside: Html | Html[]; note?: Html | string | false };
-function monthOf(name: string, cell: (day: string) => Cell) {
+function monthOf(name: string, cell: (day: string) => Cell, keys = false) {
   const cells: Html[] = [], today = app.now.day;
   for (let day = monday(`${name}-01`); day.slice(0, 7) <= name || cells.length % 7; day = add(day, 1)) {
     const { kind = "", inside, note } = cell(day);
-    cells.push(html`<td data-day="${day}" class="${day === today ? "today" : day < today ? "past" : ""}${day.slice(0, 7) !== name && " other"}${free(day) && " free"} ${kind}"><span class="n">${+day.slice(8)}</span>${note}${inside}</td>`);
+    const label = keys && dayLabel(day);
+    cells.push(html`<td data-day="${day}" ${label} class="${day === today ? "today" : day < today ? "past" : ""}${day.slice(0, 7) !== name && " other"}${free(day) && " free"} ${kind}"><span class="n">${+day.slice(8)}</span>${note}${inside}</td>`);
   }
   return html`<table class="cal"><thead><tr>${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((w) => html`<th scope="col">${w}</th>`)}</tr></thead><tbody>${
     Array.from({ length: cells.length / 7 }, (_, k) => html`<tr>${cells.slice(k * 7, k * 7 + 7)}</tr>`)}</tbody></table>`;
+}
+/** The day that the keyboard is on. Tab gets to one day of a page, and the
+ * arrows to the others. */
+export function cursor(): string {
+  const { first, last } = span(), week = app.view === "week", from = week ? app.week : `${app.month}-01`, to = week ? add(app.week, 6) : `${app.month}-31`;
+  const here = (day: string | undefined) => !!day && day >= from && day <= to && day >= first && day <= last;
+  return [app.day, item(app.chosen)?.at?.day, lessonOf(app.chosen)?.day, app.now.day].find(here) ?? later(from, first);
+}
+function dayLabel(day: string) {
+  const { first, last } = span();
+  if (day < first || day > last) return html``;
+  const n = on(day).length;
+  return html`tabindex="${day === cursor() ? 0 : -1}" aria-label="${weekday(day)}, ${date(day)}, ${n ? `${n} due` : "nothing due"}"`;
 }
 /** What is on a day, and what may be, while its dates are in question. */
 function on(day: string): { i: Item; sure: boolean }[] {
@@ -145,9 +161,9 @@ function on(day: string): { i: Item; sure: boolean }[] {
 const chip = ({ i, sure }: { i: Item; sure: boolean }, day: string, kind = "") => html`<button data-id="${i.id}" class="${kind}${i.test ? " test" : ""}${colour(i.course)}${sure ? "" : " maybe"}" aria-pressed="${i.id === app.chosen}"
   aria-label="${i.title}, ${i.course}${i.test ? ", test" : ""}, ${sure ? "" : "may be due "}${weekday(day)}, ${date(day)}"><b>${i.course}</b><span>${sure ? "" : "? "}${i.title}</span></button>`;
 const plusHere = (day: string) => free(day) && html`<button class="plus" data-add="${day}" tabindex="-1" aria-label="Add to ${weekday(day)}, ${date(day)}">+</button>`;
-const heading = (name: string, first: boolean, last: boolean) => html`<div class="month"><h2>${name}</h2>
+const heading = (name: string, first: boolean, last: boolean, now: boolean) => html`<div class="month"><h2>${name}</h2>
   <div class="views" role="group" aria-label="Show">${(["week", "month"] as const).map((v) => html`<button data-view="${v}" aria-pressed="${v === app.view}">${v === "week" ? "Week" : "Month"}</button>`)}</div>
-  <button data-step="-1"${first ? html` disabled` : ""}>Previous</button><button data-step="1"${last ? html` disabled` : ""}>Next</button>${plus}</div>`;
+  <button data-step="-1"${first ? html` disabled` : ""}>Previous</button><button data-today${now || app.now.day < span().first || app.now.day > span().last ? html` disabled` : ""}>Today</button><button data-step="1"${last ? html` disabled` : ""}>Next</button>${plus}</div>`;
 
 function calendarWeek() {
   const { first, last } = span(), week = Array.from({ length: 7 }, (_, n) => add(app.week, n)), { lessons } = app.saved;
@@ -164,11 +180,11 @@ function calendarWeek() {
   const hours = [...lessons.map((l) => ({ from: minutes(l.from), to: minutes(l.until) })), ...dated().filter((i) => onHours({ i, sure: !i.open })).map((i) => spanOf(i.when!))];
   const open = Math.floor(Math.min(...hours.map((e) => e.from), 9 * 60) / 60), close = Math.ceil(Math.max(...hours.map((e) => e.to), 17 * 60) / 60);
   const px = (m: number) => Math.round(m * 0.85), end = days.at(-1)!, { now } = app;
-  return html`${heading(`${date(app.week)} to ${app.week.slice(5, 7) === end.slice(5, 7) ? +end.slice(8) : date(end)}`, app.week <= monday(first), app.week >= monday(last))}
+  return html`${heading(`${date(app.week)} to ${app.week.slice(5, 7) === end.slice(5, 7) ? +end.slice(8) : date(end)}`, app.week <= monday(first), app.week >= monday(last), app.week === monday(now.day))}
     ${unsettled().length > 0 && html`<p class="pick-section"><button class="link" data-sections>Pick your sections</button> to see all your classes.</p>`}
     <div class="week" data-css="--days: ${days.length}">
       <span></span>${days.map((day) => html`<h3 class="${day === now.day ? "today" : ""}">${short(day)} <span class="n">${+day.slice(8)}</span></h3>`)}
-      <span class="hour">Due</span>${days.map((day) => html`<div class="due${free(day) && " free"}" data-day="${day}">${plusHere(day)}${on(day).filter((x) => !onHours(x)).map((x) => chip(x, day))}</div>`)}
+      <span class="hour">Due</span>${days.map((day) => html`<div class="due${free(day) && " free"}" data-day="${day}" role="group" ${dayLabel(day)}>${plusHere(day)}${on(day).filter((x) => !onHours(x)).map((x) => chip(x, day))}</div>`)}
       <div class="hours" data-css="height: ${px((close - open) * 60)}px">${Array.from({ length: close - open }, (_, n) =>
         html`<span data-css="top: ${px(n * 60)}px">${((open + n + 11) % 12) + 1} ${open + n < 12 ? "a.m." : "p.m."}</span>`)}</div>
       ${days.map((day, n) => html`<div class="hold${day === now.day && " today"}${free(day) && " free"}" data-day="${day}" data-open="${open}" data-css="--hour: ${px(60)}px">${
@@ -179,8 +195,8 @@ function calendarWeek() {
         day === now.day && now.minute > open * 60 && now.minute < close * 60 && html`<i data-css="top: ${px(now.minute - open * 60)}px"></i>`}</div>`)}
     </div>`;
 }
-const calendarMonth = () => html`${heading(monthName(app.month), app.month <= span().first.slice(0, 7), app.month >= span().last.slice(0, 7))}
-  ${monthOf(app.month, (day) => ({ inside: on(day).map((x) => chip(x, day, "ev")), note: plusHere(day) }))}`;
+const calendarMonth = () => html`${heading(monthName(app.month), app.month <= span().first.slice(0, 7), app.month >= span().last.slice(0, 7), app.month === app.now.day.slice(0, 7))}
+  ${monthOf(app.month, (day) => ({ inside: on(day).map((x) => chip(x, day, "ev")), note: plusHere(day) }), true)}`;
 export const calendar = () => (app.view === "week" ? calendarWeek() : calendarMonth());
 
 // The band: everything due today, then the next test after today.
@@ -219,22 +235,32 @@ export function upcoming() {
 }
 
 // Needs attention: pick the work on the left, then its day on the same
-// calendar as the Calendar tab. The days a source suggests are marked.
+// calendar as the Calendar tab. The list only names things. What is known
+// about one shows once it is open.
 /** What she settled just now stays in its place, with a way back. */
 export const settled = new Map<string, { kind: "date" | "two" | "clash" | "differs"; undo?: { id: number; rev: number } }>();
 /** The order things came in, so that nothing jumps when one is settled. */
 export const order: string[] = [];
+/** On the calendar as something else, but she wants to give it a date. */
+export const asked = new Set<string>();
 export function wanted(): Item[] {
-  const all = app.items.filter((i) => !i.gone && (question(i) || settled.has(i.id)));
+  const all = app.items.filter((i) => !i.gone && (pending(i) || settled.has(i.id)));
   for (const i of all) if (!order.includes(i.id)) order.push(i.id);
   return all.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
 }
-export const pending = (i: Item) => question(i) !== null;
+export const pending = (i: Item) => question(i) !== null || (asked.has(i.id) && !!i.need && !i.gone && !i.past);
 /** Still up to her. What she doesn't know yet waits, and stops counting. */
 export const unsure = (i: Item) => pending(i) && !i.need?.later;
 export const unsettled = (): Choice[] => app.saved.sections.filter((c) => !c.chosen);
 const missing = () => gaps(app.saved.reports, app.saved.problems, app.saved.unread);
 export const waiting = () => wanted().filter(unsure).length + unsettled().length + (missing().length ? 1 : 0);
+export const sectionId = (c: Choice) => `section/${c.course}/${c.kind}`;
+/** Everything on the page, from top to bottom, and whether it needs her. */
+export const tasks = (): { id: string; open: boolean }[] => [
+  ...unsettled().map((c) => ({ id: sectionId(c), open: true })),
+  ...(missing().length ? [{ id: "gaps", open: true }] : []),
+  ...wanted().map((i) => ({ id: i.id, open: unsure(i) })),
+];
 
 export type Hint = { when: { day: string; time: string | null }; from: string; hers?: true; n?: number };
 export function hints(i: Item): Hint[] {
@@ -242,22 +268,39 @@ export function hints(i: Item): Hint[] {
   if (i.open) return i.two.map((s) => ({ when: s.when, from: s.from }));
   return i.clash.length ? [{ when: i.when!, from: "Yours", hers: true }, ...i.clash.map((s, n) => ({ when: s.when, from: s.from, n }))] : [];
 }
-const source = (i: Item) => {
-  if (i.open) return `${and(i.two.map((s) => s.from))} give different dates`;
-  if (i.clash.length) return sentences([`${i.clash[0].from} now says ${full(i.clash[0].when)}`, `Yours is ${full(i.when!)}`]);
-  if (i.differs.length) return `${i.differs[0].from} gives another ${i.differs[0].what}`;
-  return i.need?.says ? (i.title ? `${i.from ?? "Outline"} says “${i.need.says}”` : "Is this a deadline?") : `${i.from ?? "It"} gives no date`;
-};
+/** Why it is here, in a word or two. */
+function reason(i: Item): string {
+  if (i.need) return i.need.line ? "Is this a deadline?" : "No date";
+  return i.open ? "Two dates" : i.clash.length ? "New date" : `New ${i.differs[0]?.what ?? "room"}`;
+}
+/** Outlines can have a whole paragraph in one place. Only the part around the
+ * date shows at first. */
+const DATE = /\b(?:jan|feb|mar|apr|may|june?|july?|aug|sept?|oct|nov|dec)[a-z]*\.? \d{1,2}(?:st|nd|rd|th)?\b(?:(?: ?[-–] ?| to )(?:[a-z]{3,9}\.? )?\d{1,2}(?:st|nd|rd|th)?\b)?|\b\d{1,2} (?:jan|feb|mar|apr|may|june?|july?|aug|sept?|oct|nov|dec)[a-z]*\b/gi;
+export const whole = new Set<string>();
+function quote(i: Item): Html | string {
+  const says = i.need?.says;
+  if (!says) return "";
+  const long = says.length > 150 && !whole.has(i.id), at = says.search(DATE);
+  const from = long && at > 90 ? says.indexOf(" ", at - 50) + 1 : 0;
+  const text = long ? clip(says.slice(from), 130) : says;
+  const parts: (Html | string)[] = [];
+  let end = 0;
+  for (const m of text.matchAll(DATE)) { parts.push(text.slice(end, m.index), html`<mark>${m[0]}</mark>`); end = m.index + m[0].length; }
+  return html`<p>${from > 0 && "…"}${parts}${text.slice(end)}${long && html` <button class="link" data-all="${i.id}">Read all</button>`}</p>`;
+}
 export const names = new Map<string, string>();
+const SITES = ["LEARN", "Outline", "Odyssey", "Crowdmark"];
 function sheet(i: Item) {
-  const kind = question(i), good = hints(i), held = kind ? "" : i.at?.day ?? "";
-  const from = [...new Set(good.length ? good.map((h) => h.from) : [i.from ?? ""])].filter((f): f is SiteName => ["LEARN", "Outline", "Odyssey", "Crowdmark"].includes(f));
+  const waits = pending(i), kind = question(i) ?? (waits ? "date" : null), good = waits ? hints(i) : [], held = waits ? "" : i.at?.day ?? "";
+  const from = [...new Set(good.length ? good.map((h) => h.from) : [i.from ?? ""])].filter((f): f is SiteName => SITES.includes(f));
   if (kind === "differs") {
     return html`<div class="sheet"><div class="ask"><h2>Which ${i.differs[0].what} is right for ${i.title}?</h2><div class="sites">${from.map(site)}</div></div>
-      ${i.differs.map((d) => html`<div class="deal"><button data-hers="${d.what}" data-need="${i.id}">Keep ${i[d.what] ?? "none"}</button><button data-theirs="${d.what}" data-need="${i.id}">Use ${d.value}</button></div>`)}</div>`;
+      ${i.differs.map((d) => html`<div class="picks"><button data-hers="${d.what}" data-need="${i.id}">Yours<b>${i[d.what] ?? "None"}</b></button><button data-theirs="${d.what}" data-need="${i.id}">${d.from}<b>${d.value}</b></button></div>`)}</div>`;
   }
   app.sheet ??= (held || good.map((h) => h.when.day).find((d) => d >= app.now.day) || good[0]?.when.day || soonest()).slice(0, 7);
   const { sheet: month } = app, earliest = [soonest(), ...good.map((h) => h.when.day)].sort()[0].slice(0, 7);
+  const days = good.map((h) => h.when.day), inMonth = (d: string | undefined) => d?.startsWith(month) && (free(d) || days.includes(d));
+  const key = [app.day, held, ...days, soonest()].find(inMonth) ?? `${month}-01`;
   const cell = (day: string): Cell => {
     const here = good.filter((h) => h.when.day === day), due = others(day, i.id), mine = day === held;
     return {
@@ -265,39 +308,55 @@ function sheet(i: Item) {
       note: !!kind && !i.need && here.length > 0 && html`<em>${and([...new Set(here.map((h) => h.from))])}</em>`,
       inside: html`${mine && html`<span class="ev mine${i.test && " test"}${colour(i.course)}"><b>${i.course}</b><span>${i.title}</span></span>`}${due.map((x) =>
         html`<span class="ev${x.test && " test"}${colour(x.course)}"><b>${x.course}</b><span>${x.title}</span></span>`)}
-        ${(free(day) || here.length > 0) && html`<button class="cover" data-answer="${day}" data-need="${i.id}" aria-pressed="${mine}" aria-label="${weekday(day)}, ${date(day)}${here.length > 0 && `, from ${and(here.map((h) => h.from))}`}, ${due.length} due"></button>`}`,
+        ${(free(day) || here.length > 0) && html`<button class="cover" data-answer="${day}" data-need="${i.id}" tabindex="${day === key ? 0 : -1}" aria-pressed="${mine}" aria-label="${weekday(day)}, ${date(day)}${here.length > 0 && `, from ${and(here.map((h) => h.from))}`}, ${due.length} due"></button>`}`,
     };
   };
   const line = kind === "date" && i.need!.line, name = nameOf(i);
-  return html`<div class="sheet"><div class="ask"><h2>${line && !i.title ? "Is this a deadline?" : kind === "clash" ? `Which date is right for ${name}?` : kind ? `When is ${name} due?` : `${name} is due ${dayName(held)}`}</h2>
+  return html`<div class="sheet${kind && !good.length ? " anywhere" : ""}"><div class="ask"><h2>${line && !i.title ? "Is this a deadline?" : kind === "clash" || kind === "two" ? `Which date is right for ${name}?` : kind ? `When is ${name} due?` : `${name} is due ${dayName(held)}`}</h2>
       <div class="sites">${kind === "date" && html`${unsure(i) && html`<button class="plain" data-later="${i.id}">Don't know yet</button>`}<button class="plain" data-not="${i.id}">Not a deadline</button>`}${from.map(site)}</div></div>
-    ${line && html`<div class="says"><p>${i.need!.says}</p><label>Name<input name="called" data-called="${i.id}" value="${names.get(i.id) ?? i.title}" autocomplete="off" maxlength="200"></label></div>`}
+    ${kind === "date" && (i.need!.says || line) && html`<div class="says">${quote(i)}${line && html`<label>Name<input name="called" data-called="${i.id}" value="${names.get(i.id) ?? i.title}" autocomplete="off" maxlength="200"></label>`}</div>`}
+    ${(kind === "two" || kind === "clash") && html`<div class="picks">${good.map((h, n) => html`<button data-pick="${n}" data-need="${i.id}">${h.from}<b>${full(h.when as When)}</b></button>`)}</div>`}
     <div class="month"><h3>${monthName(month)}</h3>
       <button data-sheet="-1"${month <= earliest ? html` disabled` : ""}>Previous</button><button data-sheet="1"${month >= span().last.slice(0, 7) ? html` disabled` : ""}>Next</button></div>
     ${monthOf(month, cell)}</div>`;
 }
-const often = (m: Choice["sections"][number][1]) =>
-  m.map((x) => `${x.days.map((n) => short(add("2027-01-03", n))).join(", ") || date(x.dates[0]?.[0] ?? span().first)} ${compact({ time: x.from, until: x.until })}`);
-export const sectionPicker = (c: Choice) => html`<div class="notice"><h2>${tag(c.course)} Which ${kindName(c.kind).toLowerCase()} is yours?</h2>
-  <div class="sections">${c.sections.map(([name, m]) => html`<button data-section="${name}" data-of="${c.course}" data-kind="${c.kind}" aria-pressed="${name === c.chosen}"><b>${name}</b>${[...new Set(often(m))].map((t) => html`<span>${t}</span>`)}</button>`)}</div></div>`;
+/** "Mon, Wed, Fri 11:30 a.m. to 12:20 p.m." */
+export const meets = (m: Pick<Choice["sections"][number][1][number], "days" | "dates" | "from" | "until">) =>
+  `${m.days.map((n) => short(add("2027-01-03", n))).join(", ") || date(m.dates[0]?.[0] ?? span().first)} ${compact({ time: m.from, until: m.until })}`;
+export const sectionPicker = (c: Choice) => html`<div class="sections">${c.sections.map(([name, m]) =>
+  html`<button data-section="${name}" data-of="${c.course}" data-kind="${c.kind}" aria-pressed="${name === c.chosen}"><b>${name}</b>${[...new Set(m.map(meets))].map((t) => html`<span>${t}</span>`)}</button>`)}</div>`;
+export const kindOf = (c: Choice) => kindName(c.kind).toLowerCase();
+
 export function attention(busy: string | undefined) {
-  const all = wanted(), open = all.filter(unsure), gap = missing();
+  const all = wanted(), gap = missing(), choices = unsettled(), rows = tasks();
   const n = waiting(), title = n > 1 ? `${n} things need you` : n ? "One thing needs you" : "Nothing needs a date";
-  const notes = html`${unsettled().map(sectionPicker)}${gap.length > 0 && html`<div class="notice" id="gaps"><h2>Something may be missing</h2>${gap.map((g) => html`<div class="gap"><p>${g.course && tag(g.course)} ${g.text}</p>
-    <div class="sites">${g.retry && html`<button class="plain" data-retry="${g.course ?? ""}"${busy === undefined ? "" : html` disabled`}>${busy === (g.course ?? "") ? "Trying" : "Try again"}</button>`}${g.sites.map(site)}</div></div>`)}</div>`}${
-    app.newer && html`<div class="notice"><h2>${app.newer.name} is listed now</h2><div class="sites"><button class="plain" data-change>Switch semester</button></div></div>`}`;
-  if (!all.length) return html`<h2>${title}</h2><div class="alone">${notes}</div>`;
-  const now = all.find((i) => i.id === app.at) ?? open[0] ?? all[0];
+  const noted = app.items.filter((i) => i.need?.noted.length && !i.gone && !i.past && !asked.has(i.id));
+  const also = html`${app.newer && html`<div class="notice"><h2>${app.newer.name} is listed now</h2><div class="sites"><button class="plain" data-change>Switch semester</button></div></div>`}${
+    noted.length > 0 && html`<details class="bin noted-list"${app.notedOpen ? html` open` : ""}><summary>${noted.length} already on your calendar</summary><ul>${noted.map((i) => {
+      const as = i.need!.noted.map(item).filter((x) => !!x);
+      return html`<li>${tag(i.course)}<b>${nameOf(i)}</b><span>${as.length === 1 ? `${as[0].title}, ${dayName(as[0].at!.day)}` : `${as.length} with dates`}</span><button class="link" data-ask="${i.id}" aria-label="Give ${nameOf(i)} its own date">Give it a date</button></li>`;
+    })}</ul></details>`}`;
+  if (!rows.length) return html`<h2>${title}</h2><div class="alone">${also}</div>`;
+  const now = rows.find((r) => r.id === app.at) ?? rows.find((r) => r.open) ?? rows[0];
   app.at = now.id;
   const links = (i: Item) => {
     if (i.need?.later) return html`<button class="link" data-back="${i.id}" aria-label="Undo waiting for ${nameOf(i)}">Undo</button>`;
     if (pending(i)) return "";
     return html`${!i.at?.time && !i.test && html`<button class="link" data-add-time="${i.id}" aria-label="Add a time for ${i.title}">Add time</button> `}<button class="link" data-undo-answer="${i.id}" aria-label="Undo the answer for ${i.title}">Undo</button>`;
   };
-  const page = sheet(now), under = narrow.matches;
-  return html`<h2>${title}</h2><div class="desk"><div class="waiting"><ul>${all.map((i) => html`<li><div class="row"><button data-at="${i.id}" aria-pressed="${i.id === app.at}">${tag(i.course)}<b>${nameOf(i)}</b><span>${
-    i.need?.later ? html`<strong>Waiting for a date</strong>` : pending(i) ? source(i) : html`<strong>${i.at ? full(i.at) : "No date"}</strong>`}</span></button>${links(i) && html`<span class="more-links">${links(i)}</span>`}</div>${
-    under && i.id === app.at && page}</li>`)}</ul>${notes}</div>${!under && page}</div>`;
+  const choice = choices.find((c) => sectionId(c) === now.id), i = item(now.id);
+  const page = choice
+    ? html`<div class="sheet"><div class="ask"><h2>Which ${kindOf(choice)} is yours?</h2></div>${sectionPicker(choice)}</div>`
+    : now.id === "gaps"
+      ? html`<div class="sheet" id="gaps"><div class="ask"><h2>Something may be missing</h2></div>${gap.map((g) => html`<div class="gap"><p>${g.course && tag(g.course)} ${g.text}</p>
+        <div class="sites">${g.retry && html`<button class="plain" data-retry="${g.course ?? ""}"${busy === undefined ? "" : html` disabled`}>${busy === (g.course ?? "") ? "Trying" : "Try again"}</button>`}${g.sites.map(site)}</div></div>`)}</div>`
+      : i ? sheet(i) : "";
+  const under = narrow.matches;
+  const line = (id: string, badge: Html | string | null, name: string, why: string, sure = false, more: Html | string = "") => html`<li><div class="row"><button data-at="${id}" aria-pressed="${id === app.at}">${
+    badge}<b>${name}</b><span>${sure ? html`<strong>${why}</strong>` : why}</span></button>${more && html`<span class="more-links">${more}</span>`}</div>${under && id === app.at && page}</li>`;
+  return html`<h2>${title}</h2><div class="desk"><div class="waiting"><ul>${choices.map((c) => line(sectionId(c), tag(c.course), `Which ${kindOf(c)}?`, "Pick yours"))}${
+    gap.length > 0 && line("gaps", null, "Something may be missing", gap.length === 1 && gap[0].course ? gap[0].course : `${gap.length} not read`)}${
+    all.map((i) => line(i.id, tag(i.course), nameOf(i), i.need?.later ? "Waiting for a date" : pending(i) ? reason(i) : i.at ? full(i.at) : "No date", !!i.need?.later || !pending(i), links(i)))}</ul>${also}</div>${!under && page}</div>`;
 }
 
 export const filters = () => html`<button data-class="" aria-pressed="${!app.only}">All classes</button>${app.saved.courses.map((c) =>

@@ -94,7 +94,7 @@ test("groups of the list", () => {
 });
 
 test("without a date it is a question until it has closed", () => {
-  const need = { says: null, days: [], later: false, line: false };
+  const need = { says: null, days: [], later: false, line: false, noted: [] };
   assert.equal(question(stand(entry(null, { need }), now)), "date");
   assert.equal(question(stand(entry(null, { need, closes: when("02-09") }), now)), "date");
   assert.equal(question(stand(entry(null, { need, closes: when("02-01") }), now)), null);

@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { on, semester, settled, type Item, type Sites } from "./bench.ts";
-import { b, check, click, entry, has, lacks, one, page, row, shut, start } from "./tools.ts";
+import { b, check, click, entry, has, lacks, one, page, reopen, row, shut, start } from "./tools.ts";
 
 // Needs attention
 
@@ -32,6 +32,97 @@ test("a chosen date is asked about again when a site moves it", async () => {
   await shut();
   await has("#list", "Fri, Feb 12 CS 136 Lab 5 LEARN now says Feb 6");
   await has("#tab-attention", "4");
+});
+
+test("the list of questions stays short, and the words show once one is open", async () => {
+  const says = "Week 6 (Feb 8 to 12), bring two copies of your draft to class and give one to your partner, who reads it before the next class and writes a page about it. Drafts are not graded, but they count for taking part.";
+  const sites = semester();
+  sites.items.find((i) => i.title === "Essay draft")!.says = says;
+  await start(sites);
+  await click("#tab-attention");
+  await lacks("#attention .waiting", /says|bring two copies|Field trip form due the week/);
+  await has("#attention .waiting", "Essay draft No date");
+  await has("#attention .waiting", "Lab 5 Two dates");
+  for (const h of await page.locator("#attention .waiting li").evaluateAll((all) => all.map((n) => n.getBoundingClientRect().height))) assert.ok(h < 72, `${h}px high`);
+  await page.locator("[data-at]", { hasText: "Essay draft" }).click();
+  await has("#attention .says", "Week 6 (Feb 8 to 12)");
+  await has("#attention .says mark", "Feb 8 to 12");
+  await lacks("#attention .says", /taking part/);
+  await click("#attention [data-all]");
+  await has("#attention .says", "taking part");
+});
+
+test("two dates can be answered with a button as well as on the calendar", async () => {
+  await start(semester());
+  await click("#tab-attention");
+  await page.locator("[data-at]", { hasText: "Lab 5" }).click();
+  await has("#attention .picks", "LEARN Wed, Feb 10, 11:59 p.m. Outline Fri, Feb 12");
+  await click('#attention .picks [data-pick="1"]');
+  await has("#attention .waiting", "Lab 5 Fri, Feb 12");
+  assert.equal((await entry("Lab 5")).when!.day, "2027-02-12");
+});
+
+test("the days to choose from flash, and stand out without motion too", async () => {
+  await start(semester(), { motion: true });
+  await click("#tab-attention");
+  await settled(page);
+  await page.locator("[data-at]", { hasText: "Essay draft" }).click();
+  await settled(page);
+  const look = (what: string) => page.locator(what).first().evaluate((n) => { const s = getComputedStyle(n); return [s.animationName, s.outlineStyle, s.outlineWidth]; });
+  assert.deepEqual(await look("#attention .hint .cover"), ["flash", "solid", "3px"]);
+  assert.equal((await look("#attention td:not(.hint) .cover"))[0], "none");
+  await click('[data-answer="2027-02-10"]');
+  await has(".timer", "No time");
+  assert.equal(await page.locator("#attention .hint").count(), 0, "it stops once it is answered");
+  await page.context().close();
+  await reopen();
+  await click("#tab-attention");
+  await page.locator("[data-at]", { hasText: "Lab 5" }).click();
+  assert.deepEqual(await look("#attention .hint .cover"), ["none", "solid", "3px"]);
+});
+
+test("the days to choose from are on the screen, even in the smallest window", async () => {
+  await start(semester(), { width: 960, height: 600 });
+  await click("#tab-attention");
+  await page.locator("[data-at]", { hasText: "Essay draft" }).click();
+  const all = await page.locator("#attention .hint").evaluateAll((n) => n.map((x) => x.getBoundingClientRect().bottom <= innerHeight));
+  assert.deepEqual(all, [true, true, true, true, true]);
+});
+
+test("a day can be chosen with the keyboard", async () => {
+  await start(semester());
+  await click("#tab-attention");
+  await page.locator("[data-at]", { hasText: "Essay draft" }).click();
+  await page.keyboard.press("ArrowRight");
+  const at = () => page.evaluate(() => (document.activeElement as HTMLElement).dataset.answer);
+  assert.equal(await at(), "2027-02-08", "the first day it may be");
+  await page.keyboard.press("ArrowRight");
+  await page.keyboard.press("ArrowDown"); await page.keyboard.press("ArrowDown"); await page.keyboard.press("ArrowDown");
+  assert.equal(await at(), "2027-03-02");
+  await has("#attention .month", "March 2027");
+  await page.keyboard.press("PageUp");
+  assert.equal(await at(), "2027-02-03", "days that are over can't be picked");
+  for (const k of ["ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight"]) await page.keyboard.press(k);
+  await page.keyboard.press("Enter");
+  await has(".timer", "No time");
+  await page.keyboard.press("Escape");
+  assert.equal((await entry("Essay draft")).when!.day, "2027-02-09");
+});
+
+test("what is on the calendar already isn't asked about, but can be", async () => {
+  await start({ courses: ["CS 136"], items: [
+    { source: "LearnDropbox", course: "CS 136", title: "Lab 2: Sensors", when: on("02-05 23:59") },
+    { source: "Outline", course: "CS 136", title: "Lab 2" }], lines: { "CS 136": ["Hand in lab 2 on Feb 5"] } });
+  assert.ok(await page.locator("#tab-attention b").isHidden());
+  await click("#tab-attention");
+  await has("#attention h2", "Nothing needs a date");
+  await click("#attention .noted-list summary");
+  await has("#attention .noted-list", "Lab 2 Lab 2: Sensors, Fri, Feb 5");
+  await page.locator("#attention .noted-list [data-ask]").first().click();
+  await has("#attention .ask", "When is Lab 2 due?");
+  await click('[data-answer="2027-02-10"]');
+  await click('.timer [data-time=""]');
+  assert.equal((await entry("Lab 2")).when!.day, "2027-02-10");
 });
 
 test("something with no date gets a day, then a time", async () => {
@@ -106,7 +197,11 @@ test("picking her section settles the classes on the calendar", async () => {
   await click("#tab-calendar");
   await lacks("#calendar", /QX 0350/);
   await click("[data-sections]");
+  await has("#attention .waiting li:first-child", "STAT 230 Which lecture?");
+  await has("#attention .sheet h2", "Which lecture is yours?");
   await click('[data-section="002"]');
+  await page.waitForSelector("[data-section]", { state: "detached" });
+  await lacks("#attention .waiting", /Which lecture/);
   await click("#tab-calendar");
   await has("#calendar .hold", "QX 0350");
   assert.equal((await b.call("saved")).sections[0].chosen, "002");
@@ -139,6 +234,7 @@ test("a class that fails is named, keeps its work, and can be tried again", asyn
   await shut();
   await has("#list", "Assignment 3");
   await click("#tab-attention");
+  await page.locator("[data-at=gaps]").click();
   await has("#gaps", "CS 136 LEARN couldn't be read. LEARN isn't responding. Try again later.");
   await b.call("bench_sites", semester());
   await click('[data-retry="CS 136"]');

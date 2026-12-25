@@ -1,15 +1,16 @@
 // The pages before and around the planner: signing in the first time, and
 // choosing the semester and classes. One thing at a time.
 import { invoke } from "@tauri-apps/api/core";
-import { inWaterloo, dated as dayName, oclock } from "./days.ts";
+import { compact, inWaterloo, dated as dayName, full, later, earlier, monthName, oclock } from "./days.ts";
 import { html, put, type Html } from "./html.ts";
 import { $, turn } from "./motion.ts";
-import { checkAll, idle, state } from "./checking.ts";
+import { checkAll, idle, openBook, state } from "./checking.ts";
+import { kindName, type Choice as Sections } from "./plan.ts";
 import { draw, pickSection } from "./planner.ts";
 import { cancelWindow, DUO_HINT, DUO_HINT_AFTER, showWindow, signInAll, sites, TODO } from "./signin.ts";
-import { app, take } from "./state.ts";
-import { sectionPicker } from "./views.ts";
-import { choiceNote, refused, why, type Choice, type Failure, type Semesters, type SiteName } from "./words.ts";
+import { app, colour, dated, take } from "./state.ts";
+import { kindOf, meets, sectionId, sectionPicker, tag, unsettled, waiting } from "./views.ts";
+import { choiceNote, count, gaps, refused, why, type Choice, type Failure, type Semesters, type SiteName } from "./words.ts";
 
 /** Saved deadlines older than this are checked again when they are opened. */
 export const FRESH_FOR = 24 * 60 * 60 * 1000;
@@ -26,6 +27,7 @@ let shown = "";
  * one with something else on it. */
 function show(name: string, body: Html, does: Record<string, () => unknown> = {}) {
   clicks = does;
+  sectionClick = undefined;
   const change = () => put($("#setup .step:not(.leaving)"), body);
   const first = !document.body.classList.contains("setup") || !shown;
   document.body.classList.add("setup");
@@ -124,18 +126,84 @@ function confirm(found: Semesters) {
   const { term, courses } = found.semesters.find((s) => s.term.code === found.suggested.code) ?? { term: found.suggested, courses: [] };
   const ticked = [...courses, ...found.other].filter((c) => c.checked);
   if (!ticked.length) return choose(found, true);
-  show("confirm", html`<h1>Are these your ${term.name} classes?</h1>${problems(found)}
-    <ul class="classes">${ticked.map((c) => html`<li>${nameOf(c)}</li>`)}</ul>
+  // The same colours that they have from then on.
+  const codes = [...new Set(ticked.map((c) => c.code))].sort();
+  show("confirm", html`<h1>Are these your ${term.name} classes?</h1><p>${months(term.code)}</p>${problems(found)}
+    <ul class="classes">${ticked.map((c) => html`<li><span class="course c${codes.indexOf(c.code) % 8}">${c.code}</span><b>${nameOf(c).slice(c.code.length).replace(/^[\s-]+/, "")}</b>${choiceNote(c) && html`<small>${choiceNote(c)}</small>`}</li>`)}</ul>
     <div class="acts">${does("yes", "Yes, get my deadlines", "check")}${does("no", "No, change them")}</div>`, {
     yes: () => run(() => pick(term.code, {}, true)),
     no: () => choose(found, true),
   });
 }
 
+/** "January to April 2027", of "1271". */
+function months(code: string) {
+  const year = 1900 + Math.floor(+code / 10), from = +code % 10, name = (m: number) => monthName(`${year}-${String(m).padStart(2, "0")}`);
+  return `${name(from).split(" ")[0]} to ${name(from + 3)}`;
+}
+
+/** The first check of a semester. What only she knows is asked right after,
+ * and then she sees what was found before her planner opens. */
+async function firstCheck(signedIn = false) {
+  show("first check", html`<h1>Getting your ${app.saved.semester!.name} deadlines</h1><div class="slot">${does("watch", "Show how it's going")}</div>`, { watch: openBook });
+  const fine = await checkAll({ setup: true, signedIn });
+  const book = $(".checking");
+  if (!document.body.classList.contains("setup") || shown !== "first check") return;
+  if (!fine) { planner(); if (book.childElementCount) openBook(); return; }
+  if (book.matches(":popover-open")) book.hidePopover();
+  askSections(unsettled());
+}
+state.first = () => run(() => firstCheck());
+
+/** One question to a page. A click is the answer. */
+function askSections(all: Sections[]) {
+  const [now, ...rest] = all;
+  if (!now) return ready();
+  const next = () => askSections(rest);
+  show(sectionId(now), html`<h1>Which ${now.course} ${kindOf(now)} is yours?</h1>${sectionPicker(now)}
+    <div class="acts">${does("later", now.chosen ? "Keep it" : "I don't know yet")}</div>`, { later: next });
+  sectionClick = async (d) => { await pickSection(d.of!, d.kind!, d.section!); next(); };
+}
+
+/** Everything that was found, to look over once. */
+function ready() {
+  const { saved } = app, { reports, problems: trouble, unread, sections } = saved, all = dated(), missing = gaps(reports, trouble, unread);
+  const days = saved.lessons.flatMap((l) => l.dates.flat()), first = days.reduce(earlier, days[0]), last = days.reduce(later, days[0]);
+  const line = (name: string, body: Html | string) => html`<div><dt>${name}</dt><dd>${body}</dd></div>`;
+  const card = (course: string) => {
+    const lessons = saved.lessons.filter((l) => l.course === course), mine = all.filter((i) => i.course === course);
+    const tests = mine.filter((i) => i.test), work = mine.filter((i) => !i.test), ahead = work.find((i) => !i.past);
+    const kinds = new Map<string, Set<string>>();
+    for (const l of lessons) {
+      const name = `${kindName(l.kind)} ${l.section}`, at = `${meets(l)}${l.room ? `, ${l.room}` : ""}`;
+      kinds.set(name, (kinds.get(name) ?? new Set()).add(at));
+    }
+    const choices = sections.filter((c) => c.course === course);
+    const change = (c: Sections, words: string) => html`<button class="link" data-pick-section="${sectionId(c)}" aria-label="${words} ${kindOf(c)} of ${course}">${words}</button>`;
+    return html`<li class="card${colour(course)}"><h2>${tag(course)}</h2><dl>
+      ${[...kinds].map(([name, times]) => { const c = choices.find((x) => x.chosen && name === `${kindName(x.kind)} ${x.chosen}`); return line(name, html`${[...times].map((t) => html`<span>${t}</span> `)}${c && change(c, "Change")}`); })}
+      ${choices.filter((c) => !c.chosen).map((c) => line(kindName(c.kind), html`Not picked yet ${change(c, "Pick")}`))}
+      ${tests.map((i) => line(i.title, html`<span>${dayName(i.at!.day)}, ${i.at!.time ? compact(i.at!) : "no time given"}${i.room || i.seat ? `, ${i.room ? `Room ${i.room}` : "room not posted yet"}, ${i.seat ? `seat ${i.seat}` : "seat not posted yet"}` : ""}${i.open && html` <em>Two dates found</em>`}</span>`))}
+      ${line("Work", work.length ? html`<details><summary>${count(work.length, "deadline")}, ${ahead ? `${work.length > 1 ? "next is " : ""}${ahead.title} on ${dayName(ahead.at!.day)}` : "all past"}</summary><ul>${work.map((i) => html`<li><span>${full(i.at!)}</span> <span>${i.title}${i.open && html` <em>Two dates found</em>`}</span></li>`)}</ul></details>` : "No deadlines posted yet")}
+      ${missing.filter((g) => g.course === course).map((g) => line("Missing", g.text))}</dl></li>`;
+  };
+  const n = waiting();
+  show("ready", html`<h1>Here's your ${saved.semester!.name}</h1><p>${first ? `Classes run from ${dayName(first)} to ${dayName(last)}` : months(saved.semester!.code)}</p>
+    <ul class="cards">${saved.courses.map(card)}</ul>
+    ${missing.filter((g) => !g.course).map((g) => html`<p class="wrong">${g.text}</p>`)}
+    ${n > 0 && html`<p>${n === 1 ? "One thing needs" : `${n} things need`} a date or an answer from you. ${n === 1 ? "It's" : "They're"} under Needs attention.</p>`}
+    <div class="acts">${does("open", "Open my planner", "check")}${does("change", "Change my classes")}</div>`, {
+    open: () => { planner(); state.finished(); },
+    change: () => change(),
+  });
+  sectionClick = (d) => { const c = sections.find((x) => sectionId(x) === d.pickSection); if (c) askSections([c]); };
+}
+
 async function pick(term: string, courses: Record<string, boolean>, signedIn: boolean) {
   const other = term !== app.saved.semester?.code;
   take(await invoke("choose_semester", { term, courses }));
   if (other) Object.assign(app, { week: "", month: "", chosen: undefined, at: undefined, sheet: undefined, newer: null, tab: "list" });
+  if (!app.saved.last_checked && app.saved.unread.length) return firstCheck(signedIn);
   planner();
   if (app.saved.unread.length) void checkAll({ missing: true, signedIn });
   else if (!fresh()) void checkAll({ quiet: true });
@@ -170,7 +238,7 @@ function choose(found: Semesters, signedIn: boolean) {
       <fieldset><legend>Classes</legend>${courses.length ? courses.map(box) : html`<p class="quiet">There are none for this semester yet.</p>`}</fieldset>
       ${found.other.length > 0 && html`<fieldset><legend>Other pages in LEARN</legend>${found.other.map(box)}</fieldset>`}
       ${app.saved.semester && html`<fieldset><legend>Sites</legend><label class="tick"><input type="checkbox" data-crowdmark${app.saved.crowdmark ? html` checked` : ""}> <span>Crowdmark</span></label></fieldset>`}
-      ${sections.map(sectionPicker)}
+      ${sections.map((c) => html`<fieldset><legend>${tag(c.course)} Which ${kindOf(c)} is yours?</legend>${sectionPicker(c)}</fieldset>`)}
       <div class="acts">${does("save", app.saved.semester ? "Save" : "Get my deadlines", "check")}${app.saved.semester && does("back", "Cancel")}</div>
       ${app.saved.semester && html`<div class="more"><p class="quiet">Class list read ${dayName(read.day)}, ${oclock(read.minute)}</p>
         ${does("again", "Read the class list again", "link")}${does("out", "Sign out of every site", "link")}${import.meta.env.DEV && does("debug", "Debug outlines", "link")}</div>`}`, {
@@ -185,6 +253,7 @@ function choose(found: Semesters, signedIn: boolean) {
         show("report", html`<h1>The report is ready</h1><p>${report}</p><div class="acts">${does("back", "Back to my planner", "check")}</div>`, { back: planner });
       }),
     });
+    sectionClick = async (d) => { await pickSection(d.of!, d.kind!, d.section!); paint(); };
   };
   paint();
   $("#setup").onchange = ({ target }) => {
@@ -196,11 +265,10 @@ function choose(found: Semesters, signedIn: boolean) {
       void invoke("include_crowdmark", { include: node.checked });
     }
   };
-  sectionClick = async (d) => { await pickSection(d.of!, d.kind!, d.section!); paint(); };
 }
 let sectionClick: ((d: DOMStringMap) => unknown) | undefined;
 $("#setup").addEventListener("click", ({ target }) => {
-  const d = (target as HTMLElement).closest<HTMLElement>("[data-section]")?.dataset;
+  const d = (target as HTMLElement).closest<HTMLElement>("[data-section], [data-pick-section]")?.dataset;
   if (d) void sectionClick?.(d);
 });
 
