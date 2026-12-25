@@ -11,7 +11,7 @@ export type Action =
   | { extend: string } | { ask: string }
   | { use: { day: string; time: string | null } }
   | { keep_written: Fact } | { use_written: Fact }
-  | { later: boolean };
+  | { later: boolean } | { done: boolean };
 export type New = { course: string; title: string; when: When; test: boolean; room?: string; seat?: string };
 export type Undo = { id: number; rev: number };
 export type Done = { id: string | null; undo: Undo; saved: Saved };
@@ -47,6 +47,7 @@ export const app = {
   binOpen: false,
   notedOpen: false,
   pastOpen: false,
+  doneOpen: false,
   /** Later semester she could switch to. */
   newer: null as Term | null,
 };

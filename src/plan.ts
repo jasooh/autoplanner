@@ -33,6 +33,8 @@ export type Entry = {
   differs: { what: Fact; from: string; value: string }[];
   added: boolean;
   gone: boolean;
+  /** She has finished it. Never a test. */
+  done: boolean;
   closes: When | null;
   need: { says: string | null; days: { day: string; time: string | null }[]; later: boolean; line: boolean; noted: string[] } | null;
 };
@@ -78,7 +80,7 @@ export function stand(e: Entry, now: Now): Item {
 
 /** Whether it is due on a day, or a site says that it is. */
 export const mayBeDue = (i: Item, day: string, now: Now) =>
-  !i.gone && !i.past && [i.at, ...(i.open ? i.two : i.clash).map((s) => s.when)].some((w) => w?.day === day && !passed(w, now));
+  !i.gone && !i.done && !i.past && [i.at, ...(i.open ? i.two : i.clash).map((s) => s.when)].some((w) => w?.day === day && !passed(w, now));
 
 export const byDate = (items: Item[]) =>
   items.filter((i) => i.at).sort((a, b) => compare(a.at!, b.at!) || a.course.localeCompare(b.course) || a.title.localeCompare(b.title));
@@ -86,7 +88,7 @@ export const byDate = (items: Item[]) =>
 export type Kind = "date" | "two" | "clash" | "differs";
 /** What only she can answer about it. */
 export function question(i: Item): Kind | null {
-  if (i.gone || i.past) return null;
+  if (i.gone || i.done || i.past) return null;
   if (i.need) return i.need.noted.length ? null : "date";
   return i.open ? "two" : i.clash.length ? "clash" : i.differs.length ? "differs" : null;
 }
@@ -166,5 +168,5 @@ export function group(i: Item, now: Now): string {
   return n < 1 ? "Today" : n < 7 ? "This week" : n < 14 ? "Next week" : "Later";
 }
 export const GROUPS = ["Today", "Waiting to hear", "This week", "Next week", "Later"];
-/** Whether it belongs in the list, and not under what is over. */
-export const listed = (i: Item) => !i.gone && !!i.at && (!i.past || !!i.ask);
+/** Whether it belongs in the list, and not under what is done or over. */
+export const listed = (i: Item) => !i.gone && !i.done && !!i.at && (!i.past || !!i.ask);

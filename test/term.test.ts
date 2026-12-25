@@ -111,6 +111,19 @@ test("a Planning student's term, from signing in to the last exam", { timeout: 1
   await has("main > .detail", "Fri, Feb 5");
   await right("after undoing it");
 
+  // One is finished on the list, one in the details, and one was not after all.
+  await click("#tab-list");
+  await page.locator("#list > .rows [data-tick]").first().click();
+  await has(".done-list summary", "1 done");
+  await right("after finishing one");
+  await open("GEOG 101", "Reading quiz 2");
+  await side().locator('[data-do="done"]').click();
+  await has(".done-list summary", "2 done");
+  await right("after finishing two");
+  await click(".toast button");
+  await has(".done-list summary", "1 done");
+  await right("after taking one back");
+
   // Deleting, putting back, renaming, a new time.
   await open("GEOG 101", "Reading quiz 2");
   await side().locator('[data-do="delete"]').click();

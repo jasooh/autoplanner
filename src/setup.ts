@@ -174,7 +174,7 @@ function ready() {
   const line = (name: string, body: Html | string) => html`<div><dt>${name}</dt><dd>${body}</dd></div>`;
   const card = (course: string) => {
     const lessons = saved.lessons.filter((l) => l.course === course), mine = all.filter((i) => i.course === course);
-    const tests = mine.filter((i) => i.test), work = mine.filter((i) => !i.test), ahead = work.find((i) => !i.past);
+    const tests = mine.filter((i) => i.test), work = mine.filter((i) => !i.test), ahead = work.find((i) => !i.past && !i.done);
     const kinds = new Map<string, Set<string>>();
     for (const l of lessons) {
       const name = `${kindName(l.kind)} ${l.section}`, at = `${meets(l)}${l.room ? `, ${l.room}` : ""}`;
@@ -186,7 +186,7 @@ function ready() {
       ${[...kinds].map(([name, times]) => { const c = choices.find((x) => x.chosen && name === `${kindName(x.kind)} ${x.chosen}`); return line(name, html`${[...times].map((t) => html`<span>${t}</span> `)}${c && change(c, "Change")}`); })}
       ${choices.filter((c) => !c.chosen).map((c) => line(kindName(c.kind), html`Not picked yet ${change(c, "Pick")}`))}
       ${tests.map((i) => line(i.title, html`<span>${dayName(i.at!.day)}, ${i.at!.time ? compact(i.at!) : "no time given"}${i.room || i.seat ? `, ${i.room ? `Room ${i.room}` : "room not posted yet"}, ${i.seat ? `seat ${i.seat}` : "seat not posted yet"}` : ""}${i.open && html` <em>Two dates found</em>`}</span>`))}
-      ${line("Work", work.length ? html`<details><summary>${count(work.length, "deadline")}, ${ahead ? `${work.length > 1 ? "next is " : ""}${ahead.title} on ${dayName(ahead.at!.day)}` : "all past"}</summary><ul>${work.map((i) => html`<li><span>${full(i.at!)}</span> <span>${i.title}${i.open && html` <em>Two dates found</em>`}</span></li>`)}</ul></details>` : "No deadlines posted yet")}
+      ${line("Work", work.length ? html`<details><summary>${count(work.length, "deadline")}, ${ahead ? `${work.length > 1 ? "next is " : ""}${ahead.title} on ${dayName(ahead.at!.day)}` : work.some((i) => i.done) ? "nothing left" : "all past"}</summary><ul>${work.map((i) => html`<li><span>${full(i.at!)}</span> <span>${i.title}${i.open && html` <em>Two dates found</em>`}</span></li>`)}</ul></details>` : "No deadlines posted yet")}
       ${missing.filter((g) => g.course === course).map((g) => line("Missing", g.text))}</dl></li>`;
   };
   const n = waiting();

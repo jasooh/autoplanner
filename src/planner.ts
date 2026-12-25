@@ -2,7 +2,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { add, addMonths, dated as dayName, earlier, later, monday, type When } from "./days.ts";
 import { html, put } from "./html.ts";
-import { $, $$, by, move, places, slide, still, turn } from "./motion.ts";
+import { $, $$, by, move, places, slide, still, turn, wait } from "./motion.ts";
 import { apart, choose, clockFor, extend, pickOne } from "./pickers.ts";
 import type { Fact, Item } from "./plan.ts";
 import { act, app, dated, free, inList, item, onRefused, show, soonest, span, take, undo, type Action, type Done, type Tab, type Undo } from "./state.ts";
@@ -156,9 +156,10 @@ export function visit(id: string) {
   const i = item(id);
   if (!i) return;
   if (app.adding) stop();
-  if (!i.when) { go("attention", () => { app.tab = "attention"; turnedTo(id); draw(); }); return focus(by("at", id)); }
+  if (!i.when && !i.done) { go("attention", () => { app.tab = "attention"; turnedTo(id); draw(); }); return focus(by("at", id)); }
   if (app.only !== i.course) app.only = "";
-  if (i.past && !i.ask) app.pastOpen = true;
+  if (i.done) app.doneOpen = true;
+  else if (i.past && !i.ask) app.pastOpen = true;
   go("list", () => { app.tab = "list"; app.chosen = id; app.shut = false; draw(); });
   appear();
   const at = $(`#list ${by("id", id)}`);
@@ -174,7 +175,7 @@ async function answer(i: Item, action: Action, back?: string): Promise<Done | un
   // Unless she has gone on to something else.
   if (now?.gone === false && app.chosen === i.id) app.chosen = id;
   if (app.tab === "calendar" && moved) show(now!.at!.day);
-  if (now?.past && !now.ask) app.pastOpen = true;
+  if (now?.past && !now.done && !now.ask) app.pastOpen = true;
   draw();
   if (moved) {
     if (app.tab === "list") slide(before, 0, id);
@@ -219,6 +220,25 @@ async function putBack(i: Item) {
   reveal(id);
   appear();
   land(id);
+}
+
+/** Finishes something, or not after all. On the list it goes under what is
+ * done, and the focus to the next one. */
+async function finish(i: Item, yes: boolean, back = false) {
+  const boxes = $$("#list [data-tick]").filter((n) => n.checkVisibility()).map((n) => n.dataset.tick), at = boxes.indexOf(i.id);
+  const near = boxes[at + 1] ?? boxes[at - 1], fromBox = !!document.activeElement?.closest("[data-tick]");
+  // It is ticked at once, and leaves when she has seen that.
+  $(`#list ${by("tick", i.id)}`)?.setAttribute("aria-checked", String(yes));
+  const [done] = await Promise.all([act(i, { done: yes }), app.tab === "list" && wait(160)]);
+  if (!done) return;
+  hush();
+  const before = places(), now = item(i.id);
+  if (now?.past && !now.done && !now.ask) app.pastOpen = true;
+  draw();
+  slide(before, 0, i.id);
+  if (!back) toast(yes ? `${nameOf(i)} is done` : `${nameOf(i)} isn't done yet`, () => finish(item(i.id) ?? i, !yes, true));
+  if (app.tab !== "list" || !(fromBox || back)) focus(`${where()} .finish`);
+  else focus(back ? `#list ${by("tick", i.id)}` : near ? `#list ${by("tick", near)}` : ".filter button");
 }
 
 // Editing where a fact stands. Clicking anywhere else keeps what she typed,
@@ -305,12 +325,14 @@ function step(n: number) {
 $("main").addEventListener("click", ({ target }) => {
   const node = target as HTMLElement;
   if (node.closest("#attention, .new, .typing")) return;
+  const box = item(node.closest<HTMLElement>("[data-tick]")?.dataset.tick);
+  if (box) return void finish(box, !box.done);
   const put_ = node.closest<HTMLElement>("[data-put]")?.dataset.put;
   if (put_) { app.binOpen = true; return void putBack(item(put_)!); }
   const fold = node.closest("summary")?.parentElement;
   if (fold) {
     const opens = !fold.hasAttribute("open");
-    if (fold.matches(".past-list")) app.pastOpen = opens; else app.binOpen = opens;
+    if (fold.matches(".past-list")) app.pastOpen = opens; else if (fold.matches(".done-list")) app.doneOpen = opens; else app.binOpen = opens;
     return;
   }
   if (node.closest("[data-sections]")) { app.at = undefined; return open("attention"); }
@@ -333,6 +355,7 @@ $("main").addEventListener("click", ({ target }) => {
   if (d.theirs) return void answer(i, { use_written: d.theirs as Fact });
   if ("extend" in d) return askExtension(hit, i);
   if (d.do === "delete") return void remove(i);
+  if (d.do === "done" || d.do === "undone") return void finish(i, d.do === "done");
   if (d.do === "restore" || d.do === "unanswer") return void answer(i, d.do, "[data-piece]");
   if (d.do) return void agree(i, d.do as Action);
 });

@@ -671,6 +671,103 @@ fn something_she_added_joins_the_published_one() {
     assert_eq!(app.check(vec![learn("02-06 23:59")]), ["Clash A3"]);
 }
 
+#[test]
+fn a_date_that_ends_a_question_answers_what_is_said_now() {
+    let mark = |d| from(Source::Crowdmark, "A3", Some(d));
+    let mut app = App::new(vec![outline("02-07 17:00"), mark("02-09 23:59")]);
+    app.act("A3", Action::Use(when("02-07 17:00")));
+    assert_eq!(app.check(vec![outline("02-07 17:00"), mark("02-08 23:59")]), ["Clash A3"]);
+    app.act("A3", to("02-08 23:59"));
+    // Crowdmark no longer said Feb 9 when she decided, so it is news again.
+    assert_eq!(app.check(vec![outline("02-07 17:00"), mark("02-08 23:59"), learn("02-09 23:59")]), ["Clash A3"]);
+}
+
+// Done
+
+/// The names of what she has ticked off.
+fn ticked(app: &App) -> Vec<String> {
+    app.view().iter().filter(|e| e.done).map(|e| e.title.clone()).collect()
+}
+
+#[test]
+fn done_things_stay_done_and_keep_their_dates() {
+    let mut app = App::new(vec![learn("02-05 23:59")]);
+    app.act("A3", Action::Extend(day("02-08"))).act("A3", Action::Done(true));
+    assert_eq!((ticked(&app), app.a3().as_str()), (vec!["A3".to_owned()], "02-08 23:59 ext from 02-05 23:59"));
+    // Also with another date, which is still told, or when another site has it too.
+    assert_eq!(app.check(vec![learn("02-10 23:59")]), ["Clash A3"]);
+    assert_eq!(app.check(vec![learn("02-10 23:59"), outline("02-10")]), Vec::<String>::new());
+    assert_eq!(ticked(&app), ["A3"]);
+    app.act("A3", Action::Done(false));
+    assert_eq!((ticked(&app), app.a3().as_str()), (vec![], "02-08 23:59 ext from 02-05 23:59 clash[LEARN 02-10 23:59]"));
+}
+
+#[test]
+fn done_and_not_done_again_leaves_nothing_behind() {
+    let mut app = App::new(vec![learn("02-05 23:59")]);
+    app.act("A3", Action::Done(true)).act("A3", Action::Done(true)).act("A3", Action::Done(false));
+    assert_eq!((ticked(&app), app.mine.len()), (vec![], 0));
+}
+
+#[test]
+fn done_can_be_said_although_the_date_has_changed_since() {
+    let mut app = App::new(vec![learn("02-05 23:59")]);
+    let old = app.entry("A3");
+    app.check(vec![learn("02-07 23:59")]);
+    app.try_to(&old, Action::Done(true)).unwrap();
+    assert_eq!(ticked(&app), ["A3"]);
+}
+
+#[test]
+fn only_work_with_a_date_can_be_done() {
+    let mut app = App::new(vec![exam("02-08 19:00-20:50", None, None), from(Source::Outline, "Essay", None)]);
+    assert_eq!(app.refuse("Midterm", Action::Done(true)), Refused::Changed);
+    assert_eq!(app.refuse("Essay", Action::Done(true)), Refused::Changed);
+    let mut app = App::with_line(LINE);
+    let e = app.view().remove(0);
+    assert_eq!(app.try_to(&e, Action::Done(true)), Err(Refused::Changed));
+}
+
+#[test]
+fn work_that_turns_out_to_be_a_test_is_never_hidden_as_done() {
+    let mut app = App::new(vec![Deadline { source_id: "m".into(), ..from(Source::Outline, "Midterm", Some("02-08")) }]);
+    app.saved[0].deadline.title = "Reading check".into();
+    app.act("Reading check", Action::Done(true));
+    app.check(vec![Deadline { source_id: "m".into(), ..from(Source::Outline, "Midterm", Some("02-08")) }]);
+    assert_eq!((ticked(&app), app.all()), (vec![], vec!["Midterm 02-08".to_owned()]));
+}
+
+#[test]
+fn finishing_a_copy_never_finishes_the_other() {
+    let other = |title: &str| Deadline { source_id: "o1".into(), ..from(Source::Outline, title, Some("02-05")) };
+    let mut app = App::new(vec![learn("02-05 23:59"), other("Asst 3")]);
+    app.act("Asst 3", Action::Done(true));
+    for _ in 0..2 {
+        // The outline uses LEARN's name now, so they are one.
+        app.check(vec![learn("02-05 23:59"), other("A3")]);
+        assert_eq!((app.all(), ticked(&app)), (vec!["A3 02-05 23:59".to_owned()], vec![]));
+    }
+}
+
+#[test]
+fn what_she_wrote_herself_can_be_done_and_stays_so_once_published() {
+    let mut app = App::new(vec![]);
+    app.add("Read chapter 4", "02-05");
+    app.act("Read chapter 4", Action::Done(true));
+    assert_eq!(ticked(&app), ["Read chapter 4"]);
+    app.check(vec![from(Source::Outline, "Read chapter 4", Some("02-05"))]);
+    assert_eq!((app.all().len(), ticked(&app)), (1, vec!["Read chapter 4".to_owned()]));
+}
+
+#[test]
+fn deleting_and_putting_back_keeps_it_done() {
+    let mut app = App::new(vec![learn("02-05 23:59")]);
+    app.act("A3", Action::Done(true)).act("A3", Action::Delete);
+    let e = app.view().remove(0);
+    app.try_to(&e, Action::PutBack).unwrap();
+    assert_eq!(ticked(&app), ["A3"]);
+}
+
 // Deleting
 
 #[test]
@@ -792,7 +889,7 @@ fn no_date_is_ever_lost_silently() {
         // What each site said when she last decided about the date, and about
         // the extension on top of it.
         let mut decided: [Option<Vec<SourceDate>>; 2] = [None, None];
-        let mut gone = false;
+        let (mut gone, mut done) = (false, false);
         let mut story = vec![];
         for _ in 0..14 {
             if dice.roll(2) == 0 {
@@ -814,7 +911,7 @@ fn no_date_is_ever_lost_silently() {
                 let e = all[0].clone();
                 let options = |e: &Entry| e.two.iter().chain(&e.clash).map(|s| s.when.clone()).collect::<Vec<_>>();
                 let day = day(&date(&mut dice)) + chrono::Days::new(dice.roll(5) as u64);
-                let action = match dice.roll(10) {
+                let action = match dice.roll(11) {
                     0 | 1 => Action::Extend(day),
                     2 => Action::Ask(day),
                     3 => Action::Approve,
@@ -823,6 +920,7 @@ fn no_date_is_ever_lost_silently() {
                     7 => Action::EndExtension,
                     8 => Action::Date { when: when(&date(&mut dice)), title: None, settle: dice.roll(2) == 0 },
                     9 => if gone { Action::PutBack } else { Action::Delete },
+                    10 => Action::Done(!done),
                     _ => Action::Refuse,
                 };
                 story.push(format!("{action:?} on {}", line(&e)));
@@ -835,6 +933,7 @@ fn no_date_is_ever_lost_silently() {
                 match action {
                     Action::Delete => gone = true,
                     Action::PutBack => gone = false,
+                    Action::Done(yes) => done = yes,
                     // A new date while a question is open leaves it open.
                     Action::Date { settle: false, .. } if !e.clash.is_empty() => {
                         if e.ext.is_some() && !extended {
@@ -850,7 +949,7 @@ fn no_date_is_ever_lost_silently() {
             let all = app.view();
             assert_eq!(all.len(), 1, "seed {seed}: {story:#?}");
             let e = &all[0];
-            assert_eq!(e.gone, gone, "seed {seed}: {story:#?}");
+            assert_eq!((e.gone, e.done), (gone, done), "seed {seed}: {story:#?}");
             let shown = |d: &SourceDate| {
                 let said = At { due_at: d.due_at, all_day: d.all_day, ends_at: None }.show();
                 let same = |w: &When| w.day == said.day && (w.time == said.time || said.time.is_none() || w.time.is_none());

@@ -277,7 +277,7 @@ mod random {
     }
 
     fn brief(entries: &[&Value]) -> String {
-        let facts = ["id", "when", "two", "open", "picked", "was", "ext", "ask", "clash", "gone"];
+        let facts = ["id", "when", "two", "open", "picked", "was", "ext", "ask", "clash", "gone", "done"];
         entries.iter().map(|e| facts.map(|f| format!("{f} {}", e[f])).join(", ")).collect::<Vec<_>>().join("\n    ")
     }
 
@@ -342,6 +342,11 @@ mod random {
                         let asks = !e["clash"].as_array().unwrap().is_empty() && !was.iter().any(|b| b["clash"] == e["clash"]);
                         assert!(told(e) || !(news || asks), "{}", say("it changed, and the check doesn't say so"));
                     }
+                    // A check never says that something is or isn't done.
+                    for e in &now {
+                        let was = of(&before, title).into_iter().find(|b| b["id"] == e["id"]);
+                        assert!(was.is_none_or(|b| b["done"] == e["done"]), "{}", say("a check changed what is done"));
+                    }
                     if let Some(w) = hers.get(title) {
                         assert!(now.iter().any(|e| same(&e["when"], w)), "{}", say("her date is gone"));
                     }
@@ -361,11 +366,13 @@ mod random {
                 continue;
             }
 
+            // Every site may have taken everything down.
+            if before.is_empty() { continue }
             let e = before[dice.roll(before.len())].clone();
             let title = *TITLES.iter().find(|t| e["title"] == **t).expect("a known title");
             let t = TITLES.iter().position(|x| *x == title).unwrap();
             let day = format!("2027-02-{:02}", 10 + dice.roll(12));
-            let action = match dice.roll(12) {
+            let action = match dice.roll(13) {
                 0 | 1 => json!({ "extend": day }),
                 2 | 3 => json!({ "ask": day }),
                 4 => json!("approve"),
@@ -375,6 +382,7 @@ mod random {
                 8 => json!({ "date": { "when": dice.when(), "settle": dice.one_in(2) } }),
                 9 => json!("unanswer"),
                 10 => json!("restore"),
+                11 => json!({ "done": e["done"] == false }),
                 _ => {
                     let all: Vec<&Value> = [&e["clash"], &e["two"]].into_iter().flat_map(|l| l.as_array().unwrap()).collect();
                     if all.is_empty() { continue }
@@ -382,9 +390,11 @@ mod random {
                     json!({ "use": { "day": w["day"], "time": w["time"] } })
                 }
             };
-            // One she saw before a check is never taken.
-            let old = run(&mut bench, "change", json!({ "id": e["id"], "mark": "old", "action": action, "practice": false }));
-            assert!(old.is_err(), "seed {seed}: an old answer was taken: {action}");
+            // One she saw before a check is never taken, unless it isn't about the date.
+            if action["done"].is_null() {
+                let old = run(&mut bench, "change", json!({ "id": e["id"], "mark": "old", "action": action, "practice": false }));
+                assert!(old.is_err(), "seed {seed}: an old answer was taken: {action}");
+            }
             let done = run(&mut bench, "change", json!({ "id": e["id"], "mark": e["mark"], "action": action, "practice": false }));
             let after = entries(&mut bench);
             let done = match done {
@@ -401,6 +411,7 @@ mod random {
             let kind = action.as_object().map_or_else(|| action.as_str().unwrap().to_owned(), |o| o.keys().next().unwrap().clone());
             match kind.as_str() {
                 "extend" => assert_eq!((&changed["when"]["day"], &changed["when"]["time"]), (&json!(day), &e["when"]["time"]), "{}", say("not extended")),
+                "done" => assert_eq!((&changed["when"], &changed["done"]), (&e["when"], &action["done"]), "{}", say("not ticked, or the date moved")),
                 "ask" | "refuse" | "keep" => assert_eq!(changed["when"], e["when"], "{}", say("the date moved")),
                 "approve" => assert_eq!(changed["when"]["day"], e["ask"]["day"], "{}", say("not approved")),
                 "date" => assert!(same(&changed["when"], &action["date"]["when"]), "{}", say("not her date")),

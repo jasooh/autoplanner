@@ -11,7 +11,7 @@ const when = (text: string): When => {
 };
 const entry = (text: string | null, more: Partial<Entry> = {}): Entry => ({
   id: "x", mark: "", course: "CS 136", title: "A3", test: false, when: text ? when(text) : null, room: null, seat: null, sequence: null, directions: [], worth: null,
-  from: "LEARN", two: [], open: false, picked: false, was: null, ext: null, ask: null, clash: [], differs: [], added: false, gone: false, closes: null, need: null, ...more,
+  from: "LEARN", two: [], open: false, picked: false, was: null, ext: null, ask: null, clash: [], differs: [], added: false, gone: false, done: false, closes: null, need: null, ...more,
 });
 const said = (...dates: string[]) => dates.map((d, n) => ({ from: ["LEARN", "Outline", "Crowdmark"][n], when: when(d) }));
 const now = { day: "2027-02-05", minute: 600 };
@@ -68,6 +68,14 @@ test("a new date keeps something from being over", () => {
   assert.equal(at(entry("02-04", { clash: said("02-03") })), "02-04 past");
   assert.equal(question(stand(entry("02-04", { clash: said("02-09") }), now)), "clash");
   assert.equal(question(stand(entry("02-04", { clash: said("02-03") }), now)), null);
+});
+
+test("what is done asks nothing, isn't due and isn't in the list", () => {
+  const done = (text: string | null, more: Partial<Entry> = {}) => stand(entry(text, { done: true, ...more }), now);
+  assert.ok(!mayBeDue(done("02-05 23:59"), "2027-02-05", now));
+  assert.ok(!listed(done("02-08")) && !listed(done("02-04", { ask: when("02-09") })));
+  for (const more of [{ clash: said("02-09") }, { open: true, two: said("02-08", "02-09") }]) assert.equal(question(done("02-08", more)), null);
+  assert.equal(question(done(null, { need: { says: null, days: [], later: false, line: false, noted: [] } })), null);
 });
 
 test("something that may be due today shows today", () => {

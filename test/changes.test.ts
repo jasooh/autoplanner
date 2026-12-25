@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { on, semester, settled } from "./bench.ts";
-import { b, check, click, entry, extend, has, lacks, one, page, pick, reopen, row, shut, side, start } from "./tools.ts";
+import { b, check, click, entry, extend, has, lacks, one, page, pick, reopen, row, shut, side, start, text } from "./tools.ts";
 
 // Her own changes
 
@@ -131,6 +131,102 @@ test("a time can't end before it starts, and a test always has one", async () =>
   await click(".timer .check");
   assert.ok(await page.isVisible(".timer"));
   assert.equal((await entry("Midterm")).when!.time, "19:00");
+});
+
+const box = (title: string) => page.getByRole("checkbox", { name: `${title}, done`, exact: true });
+
+test("one click on the list finishes something, and it can be undone", async () => {
+  await start(semester());
+  const badge = await text("#tab-attention b");
+  await box("Lab report 1").click();
+  await has(".toast", "Lab report 1 is done");
+  await has(".done-list summary", "1 done");
+  assert.equal((await entry("Lab report 1")).done, true);
+  assert.equal(await page.locator(".done-list").getAttribute("open"), null);
+  assert.equal(await page.locator("#list > ul.rows", { hasText: "Lab report 1" }).count(), 0);
+  await click(".toast button");
+  await page.locator("#list > ul.rows", { hasText: "Lab report 1" }).waitFor();
+  assert.equal((await entry("Lab report 1")).done, false);
+  assert.equal(await page.locator(".done-list").count(), 0);
+  assert.equal(await text("#tab-attention b"), badge);
+});
+
+test("what is done stays so after a check and a restart, until she unticks it", async () => {
+  await start(semester());
+  await box("Lab report 1").click();
+  await has(".done-list summary", "1 done");
+  await check();
+  await shut();
+  await reopen();
+  await click(".done-list summary");
+  assert.equal(await box("Lab report 1").getAttribute("aria-checked"), "true");
+  await box("Lab report 1").click();
+  await page.locator("#list > ul.rows", { hasText: "Lab report 1" }).waitFor();
+  assert.equal(await page.locator(".done-list").count(), 0);
+});
+
+test("finishing what is due today clears the top of the page", async () => {
+  await start(one("02-03 23:59"));
+  await has(".now", "Essay is due today");
+  await side().locator('[data-do="done"]').click();
+  await has(".now", "Nothing is due today");
+  await has("#list", "Nothing left");
+  await has("main > .detail", "Not done");
+  await lacks("main > .detail", /Extension/);
+  await side().locator('[data-do="undone"]').click();
+  await has(".now", "Essay is due today");
+});
+
+test("on the calendar it stays where it is, crossed out", async () => {
+  await start(one("02-05 23:59"));
+  await click("#tab-calendar");
+  await click('[data-view="month"]');
+  await page.locator('td[data-day="2027-02-05"] [data-id]').click();
+  await side().locator('[data-do="done"]').click();
+  await has(".toast", "Essay is done");
+  assert.match(await page.locator('td[data-day="2027-02-05"] [data-id]').getAttribute("aria-label") ?? "", /, done/);
+  assert.match(await page.locator('td[data-day="2027-02-05"]').getAttribute("aria-label") ?? "", /nothing due/);
+});
+
+test("a test has no box, and what is done doesn't count as crowding", async () => {
+  await start({ courses: ["CS 136"], items: [
+    { source: "Odyssey", course: "CS 136", title: "Midterm", when: on("02-08 19:00-20:50"), test: true },
+    { source: "LearnDropbox", course: "CS 136", title: "Essay", when: on("02-05 23:59") },
+    { source: "LearnDropbox", course: "CS 136", title: "Lab", when: on("02-06 23:59") },
+  ] });
+  assert.equal(await box("Midterm").count(), 0);
+  await row("Midterm").click();
+  assert.equal(await side().locator('[data-do="done"]').count(), 0);
+  await box("Lab").click();
+  await has(".done-list summary", "1 done");
+  await row("Essay").click();
+  await side().locator("[data-extend]").click();
+  await has('.extend [data-to="2027-02-06"]', "Nothing else due");
+});
+
+test("a new date for what is done is told, but nothing is asked", async () => {
+  await start(one("02-05 23:59"));
+  await extend("2027-02-06");
+  await box("Essay").click();
+  await has(".done-list summary", "1 done");
+  await check(one("02-10 23:59"));
+  await has(".checking", "LEARN now says Wed, Feb 10");
+  await click(".checking [data-news]");
+  await page.waitForSelector(".done-list[open]");
+  assert.equal(await text("#tab-attention b"), "");
+  await box("Essay").click();
+  await has("#tab-attention b", "1");
+});
+
+test("the box works from the keyboard, and goes on to the next one", async () => {
+  await start(semester());
+  const names = () => page.locator("#list > ul.rows [role=checkbox]").evaluateAll((n) => n.map((x) => x.getAttribute("aria-label")));
+  const [first_, second] = await names();
+  await page.locator("#list > ul.rows [role=checkbox]").first().focus();
+  await page.keyboard.press("Space");
+  await has(".done-list summary", "1 done");
+  await page.waitForFunction((x) => document.activeElement?.getAttribute("aria-label") === x, second);
+  assert.ok(!(await names()).includes(first_));
 });
 
 test("deleting can be undone, and stays through a check", async () => {

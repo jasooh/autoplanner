@@ -874,6 +874,7 @@ mod tests {
         assert_eq!(read(r#"{"later":true}"#), Action::Later(true));
         assert_eq!(read(r#"{"keep_written":"seat"}"#), Action::KeepWritten(own::Fact::Seat));
         assert_eq!(read(r#""put_back""#), Action::PutBack);
+        assert_eq!(read(r#"{"done":true}"#), Action::Done(true));
     }
 
     #[test]

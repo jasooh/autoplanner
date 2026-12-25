@@ -163,6 +163,9 @@ pub struct Mine {
     pub ask: Option<At>,
     #[serde(default)]
     pub gone: bool,
+    /// She has finished it. No check changes that.
+    #[serde(default)]
+    pub done: bool,
     /// She doesn't know the date yet. Holds what the outline said then.
     #[serde(default)]
     pub later: Option<String>,
@@ -170,7 +173,7 @@ pub struct Mine {
 
 impl Mine {
     fn new(id: i64, course: &str, about: About, facts: Facts) -> Mine {
-        Mine { id, course: course.into(), about, facts, title: None, room: None, seat: None, date: None, ext: None, ask: None, gone: false, later: None }
+        Mine { id, course: course.into(), about, facts, title: None, room: None, seat: None, date: None, ext: None, ask: None, gone: false, done: false, later: None }
     }
 
     fn is_item(&self) -> bool {
@@ -271,6 +274,8 @@ pub struct Entry {
     pub differs: Vec<Differs>,
     pub added: bool,
     pub gone: bool,
+    /// She has finished it. Never a test, which is over by itself.
+    pub done: bool,
     pub closes: Option<When>,
     pub need: Option<Need>,
     #[serde(skip)]
@@ -475,6 +480,7 @@ fn entry(m: Option<&Merged>, mine: Option<&Mine>, term: Term) -> Entry {
         differs: news,
         added: !item,
         gone: false,
+        done: !published.test && mine.is_some_and(|r| r.done),
         closes: deadline.and_then(|d| d.closes_at).map(|t| At { due_at: t, all_day: false, ends_at: None }.show()),
         need,
         sources: m.map(|m| m.sources.clone()).unwrap_or_default(),
@@ -608,6 +614,8 @@ pub enum Action {
     Later(bool),
     Delete,
     PutBack,
+    /// She has finished it, or not after all.
+    Done(bool),
     /// Back to what the sites say. An extension stays.
     Restore,
     /// Asks for the date again.
@@ -673,7 +681,7 @@ pub fn change(
     let all = view(saved, mine, lines, term);
     let e = all.iter().find(|e| e.id == id).ok_or(Refused::Changed)?;
     // Whatever is about a date is an answer to what she saw.
-    let whenever = matches!(action, Action::Write { .. } | Action::Delete | Action::PutBack | Action::KeepWritten(_) | Action::UseWritten(_));
+    let whenever = matches!(action, Action::Write { .. } | Action::Delete | Action::PutBack | Action::Done(_) | Action::KeepWritten(_) | Action::UseWritten(_));
     if !whenever && e.mark != seen_mark {
         return Err(Refused::Changed);
     }
@@ -724,7 +732,11 @@ pub fn change(
                 }
             }
             let now = dates(m, Some(&r));
-            if *settle && !now.clash.is_empty() {
+            if now.clash.is_empty() {
+                // Nothing is left to ask, so she has seen all that is said now.
+                let seen = r.ext.as_mut().map(|x| &mut x.seen).or(r.date.as_mut().map(|d| &mut d.seen));
+                seen.into_iter().for_each(|s| s.clone_from(&said));
+            } else if *settle {
                 keep(&mut r, m, &now, said);
             }
         }
@@ -793,6 +805,13 @@ pub fn change(
             }
         }
         Action::PutBack => r.gone = false,
+        Action::Done(yes) => {
+            // Without a date it is a question first.
+            if *yes && (e.test || e.when.is_none()) {
+                return Err(Refused::Changed);
+            }
+            r.done = *yes;
+        }
         Action::Restore => {
             if !item {
                 return Err(Refused::Changed);
@@ -920,6 +939,8 @@ pub fn follow(before: &[Merged], saved: &[Merged], mine: &mut [Mine]) {
         if r.gone && m.sources.iter().any(|s| !known.contains(s) && shown_before(s)) {
             continue;
         }
+        // Nor is one that was still to do finished with it.
+        r.done &= !m.sources.iter().any(|s| !known.contains(s) && shown_before(s));
         r.about = About::Item(with(known, m));
         r.facts = facts(m);
     }
@@ -1003,7 +1024,7 @@ pub fn news(before: &[Entry], after: &[Entry]) -> Vec<News> {
         // Its main site may have changed, or it was two things before.
         let was = before.iter().filter(same).find(|b| b.id == e.id).or_else(|| before.iter().find(same));
         let news = |kind| Some(News { id: e.id.clone(), kind, was: None });
-        let waiting = |e: &Entry| e.need.as_ref().is_some_and(|n| !n.later && n.noted.is_empty());
+        let waiting = |e: &Entry| !e.done && e.need.as_ref().is_some_and(|n| !n.later && n.noted.is_empty());
         // It is on the calendar as something else, which is told on its own.
         if e.need.as_ref().is_some_and(|n| !n.noted.is_empty()) {
             return None;

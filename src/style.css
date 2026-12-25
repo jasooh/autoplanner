@@ -389,7 +389,22 @@ body.setup .top > :not(.term, .window) { display: none; }
 .tick { display: flex; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); cursor: pointer; } .tick input { width: 17px; height: 17px; margin: 3px 0 0; accent-color: var(--plum); } .tick small { display: block; color: var(--quiet); font-size: 14px; }
 .more { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 28px; padding-top: 12px; border-top: 1px solid var(--line); } .more p { flex: 1 0 100%; margin: 0; }
 .maybe { outline: 1px dashed var(--deep); outline-offset: -1px; background: #fff !important; color: var(--ink) !important; }
-.past-list summary { margin-bottom: 4px; } .past-list li { display: block !important; padding: 0 !important; } .past-list .what strong { color: var(--quiet); } .past-list { color: inherit; } .bin + .bin { margin-top: 10px; } .bin summary { color: var(--quiet); }
+/* Work has a box to tick, in a column of its own. Tests leave it empty. */
+#list > .rows > li, .done-list .rows > li { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 0; padding: 0; border-bottom: 0; align-items: start; }
+#list > .rows [data-id], .done-list [data-id], .dateless { grid-column: 2; }
+.rows > li > .inside { grid-column: 1 / -1; }
+.box { grid-area: 1 / 1; width: 32px; padding: 6px 0 0; border: 0; background: none; text-align: left; line-height: 0; }
+.box svg { box-sizing: border-box; width: 20px; height: 20px; padding: 2px; border: 1.5px solid #8f8a99; border-radius: 4px; color: transparent; }
+.box:hover svg { border-color: var(--plum); color: var(--lilac); }
+.box[aria-checked=true] svg { border-color: var(--plum); background: var(--plum); color: #fff; }
+.hot .box { width: 32px; padding-left: 10px; --focus: #fff; outline-offset: -4px; }
+.hot .box svg { border-color: #cdbdf5; } .hot .box:hover svg { border-color: #fff; color: #cdbdf5; } .hot .box[aria-checked=true] svg { border-color: #fff; background: #fff; color: var(--plum); }
+.dateless { display: grid; grid-template-columns: 90px 92px minmax(0, 1fr); gap: 8px; align-items: baseline; padding: 6px 0; }
+.done-list { color: inherit; } .done-list strong { color: var(--quiet); text-decoration: line-through; } .dateless strong { font: 600 17px/1.35 var(--book); }
+:is(.week, .cal) .done:not(:hover, [aria-pressed=true]) { opacity: .6; } :is(.week, .cal) .done span { text-decoration: line-through; }
+.hot > li:has(> [data-id]:is(:hover, [aria-pressed=true])) { background: #452a80; }
+.tools .finish { padding: 0 4px; } .tools .finish:not(:has(+ .delete)) { grid-column: 1 / -1; }
+.past-list summary, .done-list summary { margin-bottom: 4px; } .past-list li { display: block !important; padding: 0 !important; } .past-list .what strong { color: var(--quiet); } .past-list { color: inherit; } .bin + .bin { margin-top: 10px; } .bin summary { color: var(--quiet); }
 .leaf p { margin: 8px 0 0; } .leaf.end p { margin-top: 8px; } .found { max-height: 244px; overflow-y: auto; } .leaf [data-news] { display: grid; grid-template-columns: 92px 1fr; width: 100%; padding: 7px 8px; border: 0; border-radius: 5px; background: none; text-align: left; } .leaf [data-news]:hover { background: #f3eefe; } .leaf [data-news] .course { justify-self: start; align-self: center; grid-row: span 2; } .leaf [data-news] b { font: 600 17px/1.35 var(--book); }
 .read { flex-wrap: wrap; } .read:empty { display: none; }
 .gap + .gap { margin-top: 14px; padding-top: 8px; border-top: 1px solid var(--line); }

@@ -55,7 +55,7 @@ for (let run = 0; run < RUNS; run++) {
       }
       assert.deepEqual(found, [], say(`${when}, the pages and the database differ`));
       log.push("opens it again");
-      for (const e of (await b.call<Saved>("saved")).entries) for (const k of ["open", "clash", "gone", "was", "ext", "ask", "added", "picked"] as const) if (Array.isArray(e[k]) ? e[k].length : e[k]) reached.add(k);
+      for (const e of (await b.call<Saved>("saved")).entries) for (const k of ["open", "clash", "gone", "was", "ext", "ask", "added", "picked", "done"] as const) if (Array.isArray(e[k]) ? e[k].length : e[k]) reached.add(k);
     };
     /** Something she came to do, from start to end. */
     const press = async (what: string) => {
@@ -70,7 +70,7 @@ for (let run = 0; run < RUNS; run++) {
       if (await page.evaluate(() => document.body.classList.contains("setup"))) return void await page.locator('#setup [data-does="back"], #setup [data-does="open"], #setup [data-does="later"]').first().click({ timeout: 500 }).catch(() => {});
       if (await page.locator(".tour:not([hidden])").count()) return void await page.locator(".tour [data-end]").click({ timeout: 700 }).catch(() => {});
       await page.keyboard.press("Escape");
-      const kind = one(["extend", "extend", "answer", "add", "form", "settle"]);
+      const kind = one(["extend", "extend", "answer", "add", "form", "settle", "finish"]);
       if (kind === "answer") {
         await page.locator("#tab-attention").click({ timeout: 700 }).catch(() => {});
         await press("[data-at]");
@@ -91,6 +91,7 @@ for (let run = 0; run < RUNS; run++) {
         }
         return void (await press(kind === "add" ? ".line .check" : ".new .check"));
       }
+      if (kind === "finish") return void (await press("[data-tick]"));
       if (!(await press("#list .rows [data-id]"))) return;
       await quiet();
       if (kind === "settle") return void (await press("[data-do]"));

@@ -17,18 +17,18 @@ export async function differences(b: Bench, page: Page): Promise<string[]> {
   await page.waitForFunction(() => !document.querySelector(".leaving"));
   const rows = await list.locator("[data-id]").evaluateAll((n) => n.map((x) => {
     const get = (c: string) => (x.querySelector(c) as HTMLElement | null)?.textContent ?? "";
-    return { id: (x as HTMLElement).dataset.id!, day: get(".day"), course: get(".course"), title: get("strong"), time: get(".time"), what: get(".what"), past: !!x.closest(".past-list") };
+    return { id: (x as HTMLElement).dataset.id!, day: get(".day"), course: get(".course"), title: get("strong"), time: get(".time"), what: get(".what"), past: !!x.closest(".past-list"), done: !!x.closest(".done-list") };
   }));
-  const wanted = [...GROUPS.flatMap((g) => all.filter((i) => listed(i) && group(i, now) === g)), ...all.filter((i) => !listed(i)).reverse()];
+  const wanted = [...GROUPS.flatMap((g) => all.filter((i) => listed(i) && group(i, now) === g)), ...all.filter((i) => i.done).reverse(), ...all.filter((i) => !listed(i) && !i.done).reverse()];
   if (rows.map((r) => r.id).join() !== wanted.map((i) => i.id).join()) found.push(`the list has ${rows.map((r) => r.title).join(", ")}\n  instead of ${wanted.map((i) => i.title).join(", ")}`);
   for (const i of wanted) {
     const r = rows.find((x) => x.id === i.id);
     if (!r) continue;
     const time = i.at!.time ? `${oclock(minutes(i.at!.time))}${i.at!.until ? `to ${oclock(minutes(i.at!.until))}` : ""}` : "No time given";
-    const is = [r.day, r.course, r.title, flat(r.time), r.past], should = [dayName(i.at!.day), i.course, flat(i.title), time, !listed(i)];
+    const is = [r.day, r.course, r.title, flat(r.time), r.past, r.done], should = [dayName(i.at!.day), i.course, flat(i.title), time, !listed(i) && !i.done, i.done];
     if (JSON.stringify([...is.slice(0, 2), flat(r.title), ...is.slice(3)]) !== JSON.stringify(should)) found.push(`the row of ${i.title} says ${is} instead of ${should}`);
-    if (!!i.ext && !i.clash.length !== /Extended, was/.test(r.what)) found.push(`${i.title}: extended ${!!i.ext}, but the row says "${r.what}"`);
-    if (!!i.ask !== /Asked for/.test(r.what)) found.push(`${i.title}: asked ${!!i.ask}, but the row says "${r.what}"`);
+    if ((!!i.ext && !i.clash.length && !i.done) !== /Extended, was/.test(r.what)) found.push(`${i.title}: extended ${!!i.ext}, but the row says "${r.what}"`);
+    if ((!!i.ask && !i.done) !== /Asked for/.test(r.what)) found.push(`${i.title}: asked ${!!i.ask}, but the row says "${r.what}"`);
   }
   const band = await page.locator(".now").innerText(), due = all.filter((i) => mayBeDue(i, now.day, now));
   if (!due.length !== /Nothing is due today/.test(band)) found.push(`${due.length} due today, but the top says "${flat(band)}"`);
@@ -49,8 +49,8 @@ export async function differences(b: Bench, page: Page): Promise<string[]> {
     await page.click('#calendar [data-step="1"]');
   }
   const should = new Set(all.flatMap((i) => {
-    const main = i.open ? i.at!.day : i.when!.day, others = i.past ? [] : (i.open ? i.two : i.clash).filter((s) => s.when.day !== i.at!.day || s.when.time !== i.at!.time).map((s) => s.when.day).filter((d) => d !== main);
-    return [`${i.id} ${i.open ? "maybe " : ""}${main}`, ...others.map((d) => `${i.id} maybe ${d}`)];
+    const main = i.open ? i.at!.day : i.when!.day, others = i.past || i.done ? [] : (i.open ? i.two : i.clash).filter((s) => s.when.day !== i.at!.day || s.when.time !== i.at!.time).map((s) => s.when.day).filter((d) => d !== main);
+    return [`${i.id} ${i.open && !i.done ? "maybe " : ""}${main}`, ...others.map((d) => `${i.id} maybe ${d}`)];
   }));
   for (const x of should) if (!seen.has(x)) found.push(`the calendar lacks ${x}`);
   for (const x of seen) if (!should.has(x)) found.push(`the calendar has ${x}, which is not saved`);

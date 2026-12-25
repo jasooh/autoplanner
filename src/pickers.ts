@@ -94,9 +94,9 @@ export function pickOne(link: Where, all: { text: Html | string; is: () => void 
   box.querySelector("button")!.focus();
 }
 
-/** Everything else that is, or may be, due on a day. */
+/** Everything else that is still to do and is, or may be, due on a day. */
 export const others = (day: string, id: string) =>
-  dated().filter((i) => i.id !== id && (i.at!.day === day || i.when?.day === day));
+  dated().filter((i) => i.id !== id && !i.done && (i.at!.day === day || i.when?.day === day));
 
 /** An extension: the new day, with what else is due then, and whether it is
  * approved. Only an approved one moves the entry. */
