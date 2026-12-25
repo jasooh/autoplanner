@@ -37,7 +37,6 @@
 <div class="picker checking" popover role="dialog" aria-label="Checking for changes"></div>
 <div class="picker help" popover="manual" role="dialog" aria-label="How adding works"></div>
 <div class="toast" role="status" hidden></div>
-<div class="tries" role="group" aria-label="Draft version"></div>
 <script type="module">
   import "cally";
   import { busy, date, days, items, lessons, lessonsOn, plus, sorted as byDay, TERM, TODAY, weekday } from "./demo.js";
@@ -84,7 +83,6 @@
   // Each fact in the details can be changed on its own. `editing` is the one
   // that is open now.
   const line = { fixed: {}, asked: [] };
-  let landing = +(query.get("land") ?? 2);
   let editing, adding, binOpen = false;
   const timed = (i) => i.time !== "Any time";
   const pen = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 13.5l.7-3L11 2.7l2.3 2.3-7.8 7.8z"/></svg>';
@@ -93,8 +91,17 @@
   const field = (m) => m < 1440 ? `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}` : "";
   const ends = (i) => i.time.includes(" to ") ? minutes({ time: i.time.split(" to ")[1] }) : 1440;
   const spoken = (from, to) => { const say = (v) => oclock(+v.slice(0, 2) * 60 + +v.slice(3)); return !from ? "Any time" : to ? `${say(from)} to ${say(to)}` : say(from); };
-  const times = (i) => `<label>${i.test ? "Starts" : "Time"}<input type="time" name="from" value="${field(minutes(i))}" ${i.test ? "required" : ""}></label>${
-    i.test ? `<label>Ends<input type="time" name="to" value="${field(ends(i))}"></label>` : ""}`;
+  // One time, or two when it has an end. Anything with both sits on the hours
+  // of the calendar, like a class.
+  const spans = (i) => i.test || i.time.includes(" to ");
+  const compact = (time) => time.replace(/ ([ap]\.m\.)( to .* \1)$/, "$2");
+  const clocks = (from, to, test) => `<label><span class="starts">${test || to ? "Starts" : "Time"}</span><input type="time" name="from" value="${from}" ${test ? "required" : ""}></label>
+    <label><span>${test ? "Ends" : "Ends (optional)"}</span><input type="time" name="to" value="${to}"></label>`;
+  document.addEventListener("input", ({ target }) => {
+    const form = target.name === "to" && target.closest(".edit");
+    if (form) form.querySelector(".starts").textContent = target.value || form.elements.from.required ? "Starts" : "Time";
+  });
+  const times = (i) => clocks(field(minutes(i)), field(ends(i)), i.test);
   const tick = '<svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 8.5l3.5 3.5 7.5-8"/></svg>';
   // The text itself turns into a field, in the same place and the same size.
   const piece = (i, name, label, value) => {
@@ -128,7 +135,7 @@
       <span class="day">${weekday(i.day, "short")}, ${date(i.day)}</span>
       <span class="course${colour(i)}">${i.course}</span>
       <span class="what"><strong>${clean(i.title)}</strong>${i.test ? `<span class="place">${seat(i)}</span>` : ""}${i.two && !i.picked ? '<span class="flag">Two dates found</span>' : ""}</span>
-      <span class="time">${i.time === "Any time" ? "No time given" : starts(i)}</span><span class="away">${!days(i.day) ? until(i) : away(days(i.day))}</span></button>
+      <span class="time">${i.time === "Any time" ? "No time given" : `${starts(i)}${i.time.includes(" to ") ? `<small>to ${i.time.split(" to ")[1]}</small>` : ""}`}</span><span class="away">${!days(i.day) ? until(i) : away(days(i.day))}</span></button>
     ${narrow.matches && i.id === chosen ? `<div class="detail inside">${full(i)}</div>` : ""}</li>`;
   const list = (all) => !all.length ? `<p class="empty">Nothing left${only ? ` for ${only}` : ""}</p>${bin()}` : `<div class="heads" aria-hidden="true"><span>Date</span><span>Class</span><span>Work</span><span class="time">Time</span><span class="away">Time left</span></div>` + groups.map(([name, fits]) => {
     const here = all.filter((i) => fits(days(i.day)));
@@ -170,19 +177,19 @@
     const shown = long.filter((day, n) => n < 5 || busy(long[5]) || busy(long[6]));
     const events = shown.map((day) => [
       ...lessonsOn(day).filter((l) => !only || l.course === only).map((l) => ({ ...l, name: `${l.kind}, ${l.course}`, small: l.room })),
-      ...all.filter((i) => i.test && i.day === day).map((i) => {
+      ...all.filter((i) => spans(i) && i.day === day).map((i) => {
         const from = minutes(i), end = minutes({ time: i.time.split(" to ")[1] ?? "" });
         return { ...i, from, to: end < 1440 ? end : from + 60, name: `${clean(i.title)}, ${i.course}`, small: clean(i.title) };
       })]);
     // The same hours every week, so nothing jumps from one week to the next.
-    const flat = events.flat(), hours = [...lessons, ...items.filter((i) => i.test && !i.gone && timed(i)).map((i) => ({ from: minutes(i), to: ends(i) < 1440 ? ends(i) : minutes(i) + 60 }))];
+    const flat = events.flat(), hours = [...lessons, ...items.filter((i) => spans(i) && !i.gone && timed(i)).map((i) => ({ from: minutes(i), to: ends(i) < 1440 ? ends(i) : minutes(i) + 60 }))];
     const open = Math.floor(Math.min(...hours.map((e) => e.from)) / 60), close = Math.ceil(Math.max(...hours.map((e) => e.to)) / 60);
     const px = (m) => Math.round(m * .85);
     const last = shown.at(-1), name = `${date(week)} to ${week.slice(5, 7) === last.slice(5, 7) ? +last.slice(8) : date(last)}`;
     return `${head(name, week <= monday(TERM.first), week >= monday(TERM.last))}
       <div class="week" style="--days: ${shown.length}">
         <span></span>${shown.map((day) => `<h3 class="${day === TODAY ? "today" : ""}">${weekday(day, "short")} <span class="n">${+day.slice(8)}</span></h3>`).join("")}
-        <span class="hour">Due</span>${shown.map((day) => `<div class="due${free(day) ? " free" : ""}" data-day="${day}">${plusHere(day)}${all.filter((i) => i.day === day && !i.test).map((i) =>
+        <span class="hour">Due</span>${shown.map((day) => `<div class="due${free(day) ? " free" : ""}" data-day="${day}">${plusHere(day)}${all.filter((i) => i.day === day && !spans(i)).map((i) =>
           `<button data-id="${i.id}" class="${colour(i)}" aria-pressed="${i.id === chosen}" aria-label="${clean(i.title)}, ${i.course}, due ${weekday(day)}"><b>${i.course}</b><span>${clean(i.title)}</span></button>`).join("")}</div>`).join("")}
         <div class="hours" style="height: ${px((close - open) * 60)}px">${Array.from({ length: close - open }, (_, n) =>
           `<span style="top: ${px(n * 60)}px">${(open + n + 11) % 12 + 1} ${open + n < 12 ? "a.m." : "p.m."}</span>`).join("")}</div>
@@ -219,11 +226,11 @@
   function band(every) {
     const due = every.filter((i) => i.day === TODAY), test = every.find((i) => i.test && i.day > TODAY), first = due[0];
     const go = (i, text = clean(i.title)) => `<button data-go="${i.id}">${text}</button>`;
-    const facts = (i) => i.test ? `${i.course}, ${i.time}<br><strong>${seat(i)}</strong>` : `${i.course}, ${timed(i) ? `by ${i.time}` : "no time given"}`;
+    const facts = (i) => i.test ? `${i.course}, ${i.time}<br><strong>${seat(i)}</strong>` : `${i.course}, ${timed(i) ? `${spans(i) ? "" : "by "}${i.time}` : "no time given"}`;
     const next = every.find((i) => !i.test);
-    const today = !due.length ? `<h1>Nothing is due today</h1><p>${go(next)} is due ${when(next)}</p>`
+    const today = !due.length ? `<h1>Nothing is due today</h1><p>${go(next)} is ${spans(next) ? "" : "due "}${when(next)}</p>`
       : due.length > 1 ? `<h1>${due.length} things are due today</h1><p>${and(due.map((i) => go(i)))}</p>`
-      : `<h1>${go(first)} is ${first.test ? "" : "due "}today</h1><p>${facts(first)}</p>`;
+      : `<h1>${go(first)} is ${spans(first) ? "" : "due "}today</h1><p>${facts(first)}</p>`;
     $(".now").innerHTML = `<div>${today}</div>${test ? `<div><h1>${go(test)} is ${when(test)}</h1><p>${facts(test)}</p></div>` : ""}`;
   }
 
@@ -306,7 +313,7 @@
   // The time most of a class's work is due, to offer as one click.
   function usual(course) {
     const seen = {};
-    for (const i of items) if (i.course === course && !i.test && timed(i)) seen[i.time] = (seen[i.time] ?? 0) + 1;
+    for (const i of items) if (i.course === course && !spans(i) && timed(i)) seen[i.time] = (seen[i.time] ?? 0) + 1;
     return Object.entries(seen).sort((a, b) => b[1] - a[1])[0]?.[0];
   }
   let at = 10, sheet;
@@ -374,9 +381,6 @@
     $("main > .detail").hidden = tab === "attention" || (tab === "list" && narrow.matches);
     $("main > .detail").classList.toggle("first", !!adding); ghost();
     $("main").className = tab;
-    document.querySelectorAll(".flying").forEach((n) => n.remove());
-    $(".tries").hidden = tab !== "list";
-    $(".tries").innerHTML = `Landing ${[1, 2, 3].map((k) => `<button data-try="${k}" aria-pressed="${k === landing}">${k}</button>`).join("")}`;
     underline();
   }
   const grid = "#calendar > :is(.week, table)";
@@ -466,6 +470,9 @@
   }
   // A test can't end before it starts.
   function late(f) {
+    if (f.to?.value && !f.from.value) {
+      f.from.setCustomValidity("Give it a start time."); f.from.reportValidity(); f.from.oninput = () => f.from.setCustomValidity(""); return false;
+    }
     const wrong = f.to?.value && f.to.value <= f.from.value;
     f.to?.setCustomValidity(wrong ? "This is before it starts." : "");
     if (wrong) { f.to.reportValidity(); f.to.oninput = () => f.to.setCustomValidity(""); }
@@ -612,17 +619,17 @@
     move(`#${tab} [data-id="${id}"]`, tab === "list" ? { backgroundColor: "#cdbdf5" } : { transform: "scale(.92)" }, tab === "list" ? 700 : 190);
   }
 
-  // Where a new entry went in the list. 1: its row glows and fades. 2: the rows
-  // below make room and it opens in the gap. 3: it travels there from the field.
+  // Where a new entry went in the list: the rows below make room, it opens in
+  // the gap, then glows and fades.
   const places = () => {
     const top = $("#list").getBoundingClientRect().top;
     return new Map([...document.querySelectorAll("#list > h2, #list > ul:not(.bin ul) > li")].map((n) => [n.querySelector("[data-id]")?.dataset.id ?? n.textContent, n.getBoundingClientRect().top - top]));
   };
-  async function arrive(id, { from, before }) {
+  async function arrive(id, before) {
     const at = $(`#list [data-id="${id}"]`), item = at.closest("li"), soft = "cubic-bezier(.2, .7, .2, 1)";
     const glow = (ms) => at.animate([{ backgroundColor: at.closest(".hot") ? "#8463cc" : "#b7a0ee" }, {}], { duration: ms, easing: "ease-out" });
     const box = at.getBoundingClientRect(), hidden = box.top < 100 || box.bottom > innerHeight - 24;
-    if (still.matches || landing === 1 || !before) {
+    if (still.matches || !before.size) {
       if (hidden) at.scrollIntoView({ block: "center" });
       return glow(1500);
     }
@@ -631,7 +638,7 @@
       const key = n.querySelector("[data-id]")?.dataset.id ?? n.textContent, moved = before.get(key) - now.get(key);
       if (key !== String(id) && moved) held.push(n.animate([{ transform: `translateY(${moved}px)` }, {}], { duration: 260, easing: soft }));
     }
-    held.push(item.animate(landing === 3 ? [{ opacity: 0 }, { opacity: 0 }] : [{ opacity: 0, transform: "translateY(-10px)" }, {}], { duration: landing === 3 ? 480 : 260, easing: soft }));
+    held.push(item.animate([{ opacity: 0, transform: "translateY(-10px)" }, {}], { duration: 260, easing: soft }));
     held.forEach((a) => a.pause());
     if (hidden) {
       // Wait for the page to get there, so she sees it happen.
@@ -640,34 +647,19 @@
     }
     if (!at.isConnected) return;
     held.forEach((a) => a.play());
-    if (landing === 2) return glow(1300);
-    const to = at.getBoundingClientRect(), copy = document.createElement("div");
-    copy.className = "rows flying"; copy.inert = true; copy.append(at.cloneNode(true));
-    copy.style.cssText = `left: ${to.left}px; top: ${to.top}px; width: ${to.width}px; height: ${to.height}px`;
-    document.body.append(copy);
-    copy.animate([{ transform: `translate(${from.left - to.left}px, ${from.top - to.top}px)`, opacity: 0 }, { opacity: 1, offset: .15 }, { transform: "none", opacity: 1 }], { duration: 480, easing: "cubic-bezier(.45, .05, .2, 1)" })
-      .onfinish = () => { copy.remove(); if (at.isConnected) glow(1100); };
+    glow(1300);
   }
-  // Pressing a number plays that way again on the selected row.
-  $(".tries").onclick = ({ target }) => {
-    if (!target.dataset.try) return;
-    landing = +target.dataset.try;
-    const i = item(chosen); i.gone = true; draw();
-    const before = places(), from = $(".filter").getBoundingClientRect();
-    delete i.gone; chosen = i.id; draw(); arrive(i.id, { from, before });
-    $(`[data-try="${landing}"]`).focus({ preventScroll: true });
-  };
 
   // Adding from the calendar: a form where the details are. `adding` holds what she has filled in so far.
   const addForm = () => {
     const a = adding, common = a.course && !a.test && usual(a.course);
-    return `<form class="edit new">
+    return `<form class="edit new" novalidate>
       <label class="wide">Name<input name="title" value="${clean(a.title)}" autocomplete="off"></label>
       <fieldset class="wide"><legend>Class</legend>${courses.map((c, n) => `<label class="c${n}"><input type="radio" name="course" value="${c}" ${c === a.course ? "checked" : ""}><span>${c}</span></label>`).join("")}</fieldset>
       <fieldset class="wide kinds"><legend>Type</legend>${[["", "Work"], ["1", "Test"]].map(([v, n]) => `<label><input type="radio" name="test" value="${v}" ${!!v === !!a.test ? "checked" : ""}><span>${n}</span></label>`).join("")}</fieldset>
       <div class="label">Date<button type="button" class="box" data-pick>${a.day ? `${weekday(a.day, "short")}, ${date(a.day)}` : "Pick a date"}</button></div>
-      <label>${a.test ? "Starts" : "Time"}<input type="time" name="from" value="${a.from ?? ""}"></label>
-      ${a.test ? `<label>Ends<input type="time" name="to" value="${a.to ?? ""}"></label><label>Room<input name="room" value="${clean(a.room)}" autocomplete="off"></label><label>Seat<input name="seat" value="${clean(a.seat)}" autocomplete="off"></label>` : ""}
+      ${clocks(a.from ?? "", a.to ?? "", a.test)}
+      ${a.test ? `<label>Room<input name="room" value="${clean(a.room)}" autocomplete="off"></label><label>Seat<input name="seat" value="${clean(a.seat)}" autocomplete="off"></label>` : ""}
       ${common ? `<button type="button" class="link usual" data-usual="${field(minutes({ time: common }))}">Usually ${common}</button>` : ""}
       <p class="wrong wide" role="alert"></p>
       <div class="acts wide"><button class="check">Add</button><button type="button" class="plain" data-stop>Cancel</button></div></form>`;
@@ -695,22 +687,23 @@
     document.querySelectorAll(".ghost").forEach((n) => n.remove());
     if (!adding?.day || tab !== "calendar") return;
     const { from: start, to: end } = adding, m = (v) => v.slice(0, 2) * 60 + +v.slice(3);
-    const hour = adding.test && start && $(`#calendar .hold[data-day="${adding.day}"]`), px = hour && parseFloat(getComputedStyle(hour).getPropertyValue("--hour")) / 60;
+    const hour = (adding.test || end) && start && $(`#calendar .hold[data-day="${adding.day}"]`), px = hour && parseFloat(getComputedStyle(hour).getPropertyValue("--hour")) / 60;
     const spot = hour ? ` style="top: ${(m(start) - hour.dataset.open * 60) * px}px; height: ${Math.max(37, ((end > start ? m(end) : m(start) + 60) - m(start)) * px)}px"` : "";
     const cell = hour || $(`#calendar :is(td, .due)[data-day="${adding.day}"]`);
     cell?.insertAdjacentHTML("beforeend", `<span class="ev ghost${adding.course ? colour(adding) : ""}"${spot}><b>${adding.course || "New"}</b><span>${clean(adding.title) || "&nbsp;"}</span></span>`);
   }
   const wrong = (text, focus) => { const p = adder().querySelector(".wrong"); p.textContent = text; adder().querySelector(focus).focus({ preventScroll: true }); };
-  function finish(a, came) {
+  function finish(a, before) {
     const id = Math.max(100, ...items.map((i) => i.id)) + 1;
     items.push({ id, day: a.day, time: spoken(a.from, a.to), course: a.course, title: a.title.trim(), from: "you", added: true,
       ...(a.test ? { test: true, room: a.room?.trim() || undefined, seat: a.seat?.trim() || undefined } : {}) });
     adding = undefined;
-    if (only && only !== a.course) { only = ""; if (came) came.before = undefined; }
-    chosen = id; reveal(a); came ? arrive(id, came) : land(id);
+    if (only && only !== a.course) { only = ""; before &&= new Map(); }
+    chosen = id; reveal(a); before ? arrive(id, before) : land(id);
   }
   document.addEventListener("input", ({ target }) => {
     if (!adding || !target.closest(".new")) return;
+    adder().querySelector(".wrong").textContent = "";
     if (target.name === "test") { adding.test = !!target.value; return refill(`[name=test]:checked`); }
     adding[target.name] = target.value;
     if (target.name === "course") return refill("[name=course]:checked");
@@ -723,7 +716,7 @@
     if (!a.title.trim()) return wrong("Give it a name.", "[name=title]");
     if (!a.course) return wrong("Pick a class.", "[name=course]");
     if (!a.day) return wrong("Pick a date.", "[data-pick]");
-    if (a.test && !a.from) return wrong("Tests need a start time.", "[name=from]");
+    if ((a.test || a.to) && !a.from) return wrong("Give it a start time.", "[name=from]");
     if (a.to && a.to <= a.from) return wrong("It ends before it starts.", "[name=to]");
     finish(a);
   }, true);
@@ -752,18 +745,48 @@
   const names = ["sun", "mon", "tue", "wed", "thu", "fri", "sat"], months = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
   function understand(text) {
     const got = {}, year = TODAY.slice(0, 4);
-    const take = (re, use) => { const m = re.exec(text); if (m && use(m) !== false) text = text.replace(m[0], " "); };
+    // Words that were understood are blanked out, so what is left is the name
+    // and keeps its place in the text.
+    const take = (re, use) => { const m = re.exec(text); if (m && use(m) !== false) text = text.slice(0, m.index) + "\0".repeat(m[0].length) + text.slice(m.index + m[0].length); };
     for (const c of courses) { const [a, b] = c.toLowerCase().split(" "); if (!got.course) take(new RegExp(`\\b${a} ?${b}\\b`, "i"), () => { got.course = c; }); }
     for (const c of courses) if (!got.course) take(new RegExp(`\\b${c.split(" ")[0]}\\b`, "i"), () => { got.course = c; });
     const day = (m, d) => { const x = `${year}-${String(m).padStart(2, "0")}-${String(d).padStart(2, "0")}`; if (!m || !(d >= 1 && d <= new Date(year, m, 0).getDate())) return false; got.day = x; };
-    take(/\b(?:on |due )?(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? (\d{1,2})(?:st|nd|rd|th)?\b/i, (m) => day(months.indexOf(m[1].toLowerCase()) + 1, +m[2]));
-    if (!got.day) take(/\b(?:on |due )?(\d{1,2})\/(\d{1,2})\b/, (m) => day(+m[1], +m[2]));
-    if (!got.day) take(/\b(?:on |due )?(today|tomorrow|tonight)\b/i, (m) => { got.day = plus(m[1].toLowerCase() === "tomorrow" ? 1 : 0); });
-    if (!got.day) take(/\b(?:on |due )?(?:next )?(sun|mon|tue|wed|thu|fri|sat)(?:day|s|sday|nesday|r|rs|rsday|urday)?\b/i, (m) => {
+    take(/\b(?:(?:on|due|by) )*(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.? (\d{1,2})(?:st|nd|rd|th)?\b/i, (m) => day(months.indexOf(m[1].toLowerCase()) + 1, +m[2]));
+    if (!got.day) take(/\b(?:(?:on|due|by) )*(\d{1,2})\/(\d{1,2})\b/, (m) => day(+m[1], +m[2]));
+    if (!got.day) take(/\b(?:(?:on|due|by) )*(today|tomorrow|tonight)\b/i, (m) => { got.day = plus(m[1].toLowerCase() === "tomorrow" ? 1 : 0); });
+    if (!got.day) take(/\b(?:(?:on|due|by) )*(?:next )?(sun|mon|tue|wed|thu|fri|sat)(?:day|s|sday|nesday|r|rs|rsday|urday)?\b/i, (m) => {
       const n = (names.indexOf(m[1].toLowerCase()) - new Date(TODAY + "T12:00").getDay() + 7) % 7; got.day = plus(n); });
-    take(/\b(?:at |by )?(\d{1,2})(?::(\d\d))? ?([ap])\.?m\b\.?/i, (m) => { if (+m[1] > 12 || !+m[1] || +(m[2] ?? 0) > 59) return false; got.from = field(m[1] % 12 * 60 + +(m[2] ?? 0) + (m[3].toLowerCase() === "p" ? 720 : 0)); });
-    if (!got.from) take(/\b(?:at |by )?([01]?\d|2[0-3]):([0-5]\d)\b/, (m) => { got.from = field(m[1] * 60 + +m[2]); });
-    got.title = text.replace(/\s+/g, " ").replace(/^[\s,]+|[\s,]+$/g, "").replace(/ (on|at|by|due)$/i, "");
+    // One time ("5pm", "17:00", "at 5", "noon") or two ("2-3pm", "6 to 7:30pm").
+    const T = String.raw`(?:(\d{1,2})(?::([0-5]\d))? ?(?:([ap])\.?m\b\.?)?|(noon|midnight))`;
+    const read = ([h, m, half, word], end) => {
+      if (word) return word.toLowerCase() === "noon" ? { at: 720 } : { at: end ? 1439 : 0 };
+      if (+h > (half ? 12 : 23) || (half && !+h)) return undefined;
+      const at = (+h % (half ? 12 : 24)) * 60 + +(m ?? 0);
+      return half ? { at: at + (half.toLowerCase() === "p" ? 720 : 0) } : { at, open: +h < 13 && +h > 0 && h[0] !== "0" };
+    };
+    // No a.m. or p.m.: 8 to 11 is morning, the rest is afternoon.
+    const likely = (t) => t.open ? (t.at < 480 ? t.at + 720 : t.at) : t.at;
+    take(new RegExp(String.raw`(?:\b(from|at|by|on|due) |@ ?)*(?<![\w:/.])${T} ?(?:-|–|—|to\b|until\b|till?\b) ?${T}(?![\w:/])`, "i"), (m) => {
+      const a = read(m.slice(2, 6)), b = read(m.slice(6, 10), true), sure = m[1] || m[3] || m[4] || m[5] || m[7] || m[8] || m[9];
+      if (!sure || !a || !b) return false;
+      if (b.open && !a.open) b.at += b.at % 720 + (a.at < 720 ? 0 : 720) - b.at + (b.at % 720 + (a.at < 720 ? 0 : 720) <= a.at ? 720 : 0);
+      else if (a.open && !b.open) { const same = a.at % 720 + (b.at < 720 ? 0 : 720); a.at = same < b.at ? same : a.at % 720; }
+      else if (a.open && b.open) { a.at = likely(a); b.at = b.at % 720 + (b.at % 720 > a.at ? 0 : 720); }
+      got.from = field(a.at); got.to = field(Math.min(b.at, 1439));
+    });
+    const one = (re) => got.from || take(re, (m) => { const t = read(m.slice(1), true); if (!t) return false; got.from = field(likely(t)); });
+    const before = String.raw`(?:\b(?:from|at|by|on|due) |@ ?)*`;
+    one(new RegExp(String.raw`${before}(?<![\w:/.])(\d{1,2})(?::([0-5]\d))? ?([ap])\.?m\b\.?`, "i"));
+    one(new RegExp(String.raw`${before}(?<![\w:/.])(\d{1,2}):([0-5]\d)(?![\w:/])()`, "i"));
+    one(new RegExp(String.raw`${before}\b()()()(noon|midnight)\b`, "i"));
+    one(/(?:\b(?:at|by) |@ ?)(\d{1,2})(?![\w:/])/i);
+    got.name = [];
+    for (const m of text.matchAll(/[^\0]+/g)) {
+      const cut = m.index + m[0].length < text.length ? m[0].replace(/(^|\s)(?:on|at|by|due|from|for)\s*$/i, "$1") : m[0];
+      const words = cut.replace(/^[\s,\-–]+|[\s,\-–]+$/g, "");
+      if (words) got.name.push([m.index + m[0].indexOf(words), words.length]);
+    }
+    got.title = got.name.map(([at, n]) => text.slice(at, at + n)).join(" ").replace(/\s+/g, " ");
     if (got.from && /\b(test|midterm|exam)\b/i.test(got.title)) got.test = true;
     got.title = got.title.charAt(0).toUpperCase() + got.title.slice(1);
     return got;
@@ -771,31 +794,51 @@
   const typed = () => ({ course: only, ...understand($(".line input").value), ...line.fixed });
   // Only what it understood, or what she still has to give.
   const tags = (a, asked = []) => [
-    ["title", a.title, clean(a.title), "Name"],
+    ["title", false, "", "Name"],
     ["course", a.course, a.course, "Class"],
     ["day", a.day, a.day && `${weekday(a.day, "short")}, ${date(a.day)}`, "Date"],
-    ["from", a.from, a.from && spoken(a.from), "Time"],
-  ].filter(([part, has]) => has || asked.includes(part) || (part === "title" && (a.course || a.day || a.from))).map(([part, has, text, none]) =>
-    `<button type="button" data-part="${part}" ${part === "title" && has ? `title="${text}"` : ""} class="${!has ? "" : part === "title" ? "named" : part === "day" && !free(a.day) ? "off" : `on${part === "course" ? colour(a) : ""}`}">${text || none}</button>`).join("");
-  const parts = () => { $(".line .parts").innerHTML = $(".line input").value.trim() ? tags(typed(), line.asked) : ""; };
+    ["from", a.from, a.from && compact(spoken(a.from, a.to)), "Time"],
+  ].filter(([part, has]) => has || asked.includes(part)).map(([part, has, text, none]) =>
+    `<button type="button" data-part="${part}" class="${!has ? "" : (part === "day" && !free(a.day)) || (part === "from" && a.to && a.to <= a.from) ? "off" : `on${part === "course" ? colour(a) : ""}`}">${text || none}</button>`).join("");
+  // The typed text again, with the words that become the name marked.
+  const marked = (text) => {
+    let out = "", at = 0;
+    for (const [from, n] of understand(text).name) { out += `${clean(text.slice(at, from))}<mark>${clean(text.slice(from, from + n))}</mark>`; at = from + n; }
+    return out + clean(text.slice(at));
+  };
+  const follow = () => { $(".line .echo span").style.transform = `translateX(${-$(".line input").scrollLeft}px)`; };
+  const parts = () => {
+    const { value } = $(".line input");
+    if (value.trim()) line.asked = line.asked.filter((p) => p !== "title" || !typed().title);
+    $(".line .parts").innerHTML = value.trim() ? tags(typed(), line.asked) : "";
+    $(".line .echo span").innerHTML = marked(value); follow();
+  };
   const boxed = (inside) => `<div class="field">${inside}</div>`;
-  $(".line").innerHTML = `${boxed(`<input aria-label="Add an entry" placeholder="STAT 230 quiz 4 Fri 5pm" autocomplete="off"><div class="parts"></div><button type="button" class="how" aria-label="How adding works">?</button>`)}<button class="check">Add</button><button type="button" class="plain">Cancel</button>`;
+  $(".line").innerHTML = `${boxed(`<div class="words"><div class="echo" aria-hidden="true"><span></span></div><input aria-label="Add an entry" placeholder="STAT 230 quiz 4 Fri 5pm" autocomplete="off" spellcheck="false"></div><div class="parts"></div><button type="button" class="how" aria-label="How adding works">?</button>`)}<button class="check">Add</button><button type="button" class="plain">Cancel</button>`;
   function openLine() {
     line.open = true; draw(); $(".line input").focus({ preventScroll: true });
     if (!line.seen) { line.seen = true; example(); }
   }
   function shutLine() {
-    line.open = false; line.fixed = {}; line.asked = []; $(".line input").value = ""; parts();
+    line.open = false; line.fixed = {}; line.asked = []; read = {}; $(".line input").value = ""; parts();
     if (tab === "list") { draw(); $(".filter .add").focus({ preventScroll: true }); }
   }
-  $(".line input").oninput = () => { hush(); parts(); };
+  let read = {};
+  $(".line input").oninput = ({ target }) => {
+    // Typing a new class, day or time replaces one she had picked.
+    const now = understand(target.value);
+    for (const [part, keys] of [["course", ["course"]], ["day", ["day"]], ["from", ["from", "to"]]])
+      if (now[part] && keys.some((k) => now[k] !== read[k])) keys.forEach((k) => delete line.fixed[k]);
+    read = now; hush(); parts();
+  };
+  for (const on of ["scroll", "keyup", "keydown", "pointermove", "blur", "select"]) $(".line input").addEventListener(on, () => requestAnimationFrame(follow));
   $(".line .plain").onclick = shutLine;
 
   // The example behind the question mark: a short clip of the real thing,
   // drawn by the page so it always matches it. It plays by itself the first time.
   const how = $(".how"), help = $(".help");
   let playing = 0, leaving;
-  const clips = ["stat 230 quiz 4 fri 5pm", "essay plan engl 119 oct 30"];
+  const clips = ["stat 230 quiz 4 fri 5pm", "engl 119 workshop oct 30 2-3pm"];
   function hush() {
     clearTimeout(leaving); playing++;
     if (help.matches(":popover-open")) help.hidePopover();
@@ -812,10 +855,10 @@
     const stage = help.querySelector(".scene"), bar = help.querySelector("i");
     const scene = (text, done) => {
       const a = understand(text);
-      stage.innerHTML = `<span class="field"><span class="words">${text}</span></span><span class="parts">${tags(a).replaceAll("button", "span")}</span><span class="check">Add</span>
+      stage.innerHTML = `<span class="field"><span class="words">${marked(text)}</span></span><span class="parts">${tags(a).replaceAll("button", "span")}</span><span class="check">Add</span>
         <span class="landed">${done ? landed(a) : ""}</span><svg class="hand" viewBox="0 0 16 20" width="16" height="20"><path d="M1 1v15l4-3.6 2.7 6 2.6-1.1-2.7-6H13z" fill="#1e1a26" stroke="#fff" stroke-width="1.4" stroke-linejoin="round"/></svg>`;
     };
-    const landed = (a) => `<span>${weekday(a.day, "short")}, ${date(a.day)}</span><span class="course${colour(a)}">${a.course}</span><b>${a.title}</b><span>${a.from ? spoken(a.from) : ""}</span>`;
+    const landed = (a) => `<span>${weekday(a.day, "short")}, ${date(a.day)}</span><span class="course${colour(a)}">${a.course}</span><b>${a.title}</b><span>${a.from ? compact(spoken(a.from, a.to)) : ""}</span>`;
     bar.getAnimations().forEach((x) => x.cancel());
     if (still.matches) return scene(clips[0], true);
     const total = clips.reduce((sum, t) => sum + t.length * 85 + 2650, 0);
@@ -824,7 +867,7 @@
       scene("", false); await nap(450);
       for (let k = 1; k <= text.length; k++) {
         if (!on()) return;
-        stage.querySelector(".words").textContent = text.slice(0, k);
+        stage.querySelector(".words").innerHTML = marked(text.slice(0, k));
         // A half-typed word isn't read yet, so tags don't flicker.
         if (k === text.length || text[k] === " ") stage.querySelector(".parts").innerHTML = tags(understand(text.slice(0, k))).replaceAll("button", "span");
         await nap(85);
@@ -865,7 +908,7 @@
     const link = $(`.line [data-part=${part}]`), a = typed(), back = () => { parts(); $(".line input").focus(); };
     if (part === "course") return pickClass(link);
     if (part === "day") return choose(link, a.day && free(a.day) ? a.day : undefined, (day) => { line.fixed.day = day; back(); });
-    clockFor(link, { course: a.course, time: a.from ? spoken(a.from) : "Any time" }, (time) => { line.fixed.from = field(minutes({ time })) ; back(); });
+    clockFor(link, { course: a.course, time: spoken(a.from, a.to), test: a.test }, (time) => { line.fixed.from = field(minutes({ time })); line.fixed.to = field(ends({ time })); back(); });
   };
   $(".line").onclick = ({ target }) => { const part = target.closest("[data-part]")?.dataset.part; if (part === "title") $(".line input").focus(); else if (part) fix(part); };
   $(".line").onsubmit = (e) => {
@@ -874,8 +917,9 @@
     if (!a.title) { line.asked.push("title"); parts(); return $(".line input").focus(); }
     if (!a.course) return fix("course");
     if (!a.day || !free(a.day)) return fix("day");
-    const from = $(".line .field").getBoundingClientRect(), before = places();
-    shutLine(); finish(a, { from, before });
+    if (a.to && a.to <= a.from) return fix("from");
+    const before = places();
+    shutLine(); finish(a, before);
   };
   parts();
 
