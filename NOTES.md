@@ -6,7 +6,7 @@ Work is on the branch `claude/deadline-poc`. The app signs in to LEARN, outline.
 
 **Passed**
 
-- 126 Rust tests (`cd src-tauri && cargo test`) and the TypeScript build. All data is made up and all servers are local.
+- 130 Rust tests (`cd src-tauri && cargo test`) and the TypeScript build. All data is made up and all servers are local.
 - One-off runs of the real app on Linux against fake local LEARN and Crowdmark pages: first sign-in, a link that opens a new window, Crowdmark, one course part failing, two different dates, closing the sign-in window early, relaunching with an ended session, and relaunching offline. The fake login page was refused when it tried to call the app. These runs are not part of the test suite.
 - One real outline (SE 212, Fall 2026) read correctly, compared by eye with its table: 9 dates, and 2 items without one.
 - Eleven real outlines with different layouts, read with the current code and compared by eye. One of them (GENE 119) has no dates.
@@ -55,7 +55,7 @@ This needs `nsis`, `gcc-mingw-w64-x86-64` and the Rust target `x86_64-pc-windows
    cd autoplanner && npm install
    ```
 
-3. Check that the tests pass on a Mac. Expect 126 passed and 1 ignored.
+3. Check that the tests pass on a Mac. Expect 130 passed and 2 ignored.
 
    ```bash
    (cd src-tauri && cargo test)
@@ -152,6 +152,7 @@ Differences from the design are listed in section 11 of docs/learn-flow.md.
 - **No AI reads the outlines.** The owner ruled it out. Rules can't cover every way of writing, so the promise is different: anything that looks like a deadline and was not understood is shown as it is, under "Also in your outlines", grouped by course. That includes "week 8", "every Friday" and "9/25", which never become a date. Showing a line too many is better than hiding a deadline. These lines come from the latest check and are not saved.
 - **An item that was only in an outline is removed** once the outline is read again without it.
 - **Checked by eye on 11 real outlines.** One is the owner's, and the rest were published by other student projects. To try more, save them in `fixtures/private/` and run `cargo test real_outline -- --ignored --nocapture` in `src-tauri`.
+- **Debug report.** With `npm run tauri dev`, the list of deadlines has **Debug > Debug outlines** at the bottom. It reads the semester's outlines again and opens a page that shows which outlines were found, how each table was read and what happened to every line. The report and the outline pages are saved in `fixtures/private/outline-debug/`. They hold instructors' names, so don't commit them. The finished app has no such button, and its command refuses to run. `cargo test real_left_out -- --ignored --nocapture` prints only the dated lines that were left out.
 
 ## Semesters
 

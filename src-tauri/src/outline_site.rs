@@ -54,6 +54,10 @@ pub async fn list(access: &Access, base: &Url) -> Result<Vec<Listed>, Problem> {
         .collect()
 }
 
+pub async fn page(access: &Access, base: &Url, path: &str) -> Result<String, Problem> {
+    get_page(access, join(base, path)?).await
+}
+
 /// Reads one outline. `Ok(None)` means it gives no dates or marks.
 pub async fn read(
     access: &Access,
@@ -61,8 +65,7 @@ pub async fn read(
     path: &str,
     term: Term,
 ) -> Result<Option<Outline>, Problem> {
-    let page = get_page(access, join(base, path)?).await?;
-    match parse_outline(&page) {
+    match parse_outline(&page(access, base, path).await?) {
         Ok(outline) if outline.term == term.name() => Ok(Some(outline)),
         Err(OutlineProblem::NoDates) => Ok(None),
         // Another semester's dates would be wrong without looking wrong.

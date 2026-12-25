@@ -43,29 +43,47 @@ pub struct Outline {
     pub mentions: Vec<String>,
 }
 
+/// What the top of the page says it is.
+struct Heading {
+    courses: Vec<String>,
+    term: String,
+    year: i32,
+    months: RangeInclusive<u32>,
+}
+
+impl Heading {
+    fn new(page: &Html) -> Option<Heading> {
+        static TERM: LazyLock<Regex> =
+            LazyLock::new(|| Regex::new(r"(Fall|Winter|Spring) (\d{4})").unwrap());
+        let text = |css: &str| {
+            let found = page.select(&selector(css)).next();
+            found.map(|e| lines(e).join(" ")).unwrap_or_default()
+        };
+        let courses = course_codes(&text(".outline-courses"));
+        let heading = text(".outline-term");
+        let term = TERM.captures(&heading).filter(|_| !courses.is_empty())?;
+        let months = match &term[1] {
+            "Winter" => 1..=4,
+            "Spring" => 5..=8,
+            _ => 9..=12,
+        };
+        Some(Heading { courses, term: term[0].to_owned(), year: term[2].parse().ok()?, months })
+    }
+
+    fn reader(&self) -> Reader<'_> {
+        Reader {
+            course: &self.courses[0],
+            term: &self.term,
+            year: self.year,
+            months: self.months.clone(),
+        }
+    }
+}
+
 pub fn parse_outline(html: &str) -> Result<Outline, OutlineProblem> {
-    static TERM: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"(Fall|Winter|Spring) (\d{4})").unwrap());
     let page = Html::parse_document(html);
-    let text = |css: &str| {
-        let found = page.select(&selector(css)).next();
-        found.map(|e| lines(e).join(" ")).unwrap_or_default()
-    };
-    let courses = course_codes(&text(".outline-courses"));
-    let heading = text(".outline-term");
-    let term = TERM.captures(&heading).ok_or(OutlineProblem::NotAnOutline)?;
-    let course = courses.first().ok_or(OutlineProblem::NotAnOutline)?;
-    let months = match &term[1] {
-        "Winter" => 1..=4,
-        "Spring" => 5..=8,
-        _ => 9..=12,
-    };
-    let reader = Reader {
-        course,
-        term: &term[0],
-        year: term[2].parse().map_err(|_| OutlineProblem::NotAnOutline)?,
-        months,
-    };
+    let heading = Heading::new(&page).ok_or(OutlineProblem::NotAnOutline)?;
+    let reader = heading.reader();
 
     let tables: Vec<Table> = page.select(&selector("table")).map(Table::new).collect();
     let mut items = vec![];
@@ -88,9 +106,13 @@ pub fn parse_outline(html: &str) -> Result<Outline, OutlineProblem> {
         add(&mut items, new);
     }
 
-    let rows = other().flat_map(|t| {
+    let rows = tables.iter().filter(|t| t.kind != Kind::Schedule).flat_map(|t| {
         let rows = [&t.header].into_iter().chain(&t.rows);
-        rows.filter(|r| reader.plan_row(t, r).is_empty()).map(|r| row_text(r))
+        let unread = |r: &&Vec<Cell>| match t.kind {
+            Kind::Other => reader.plan_row(t, r).is_empty(),
+            _ => reader.whole_row(t, r).is_empty(),
+        };
+        rows.filter(unread).map(|r| row_text(r))
     });
     let mut mentions = vec![];
     let unread = prose.iter().filter(|l| reader.line(l).is_none()).cloned();
@@ -112,7 +134,127 @@ pub fn parse_outline(html: &str) -> Result<Outline, OutlineProblem> {
             item.source_id += &format!(" ({n})");
         }
     }
-    Ok(Outline { courses: courses.clone(), term: term[0].to_owned(), items, mentions })
+    Ok(Outline { courses: heading.courses.clone(), term: heading.term.clone(), items, mentions })
+}
+
+/// What became of a line of the outline.
+#[derive(Debug, PartialEq)]
+pub enum Fate {
+    /// It gave these items.
+    Read(Vec<String>),
+    /// Shown to the student as it is.
+    Shown,
+    /// Not shown, because its dates are in the list already.
+    Covered,
+    /// Left out, although it has a date.
+    DateIgnored,
+    Ignored,
+}
+
+pub struct Line {
+    pub text: String,
+    pub fate: Fate,
+}
+
+/// A table, or all the text outside tables.
+pub struct PagePart {
+    pub name: String,
+    pub lines: Vec<Line>,
+}
+
+pub struct Explained {
+    pub outline: Result<Outline, OutlineProblem>,
+    pub parts: Vec<PagePart>,
+    /// Links to places that may hold dates this app never sees.
+    pub links: Vec<String>,
+}
+
+/// Reads an outline and says what it did with every line, to find out why a
+/// deadline is missing.
+pub fn explain(html: &str) -> Explained {
+    let outline = parse_outline(html);
+    let page = Html::parse_document(html);
+    let Some(heading) = Heading::new(&page) else {
+        return Explained { outline, parts: vec![], links: vec![] };
+    };
+    let reader = heading.reader();
+    let shown = outline.as_ref().map(|o| o.mentions.as_slice()).unwrap_or_default();
+    let items = outline.as_ref().map(|o| o.items.as_slice()).unwrap_or_default();
+    // The dates of the outline's own versions.
+    static VERSION: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"^(?:Published )?[A-Z][a-z]+ \d{1,2}, \d{4}(?: \(latest\))?$").unwrap());
+    let line = |text: String, found: Vec<Deadline>| {
+        let fate = if !found.is_empty() {
+            Fate::Read(found.iter().map(in_words).collect())
+        } else if shown.contains(&shorten(text.clone(), 500)) {
+            Fate::Shown
+        } else if reader.uncovered_day(&text.to_lowercase(), items) == Some(false) {
+            Fate::Covered
+        } else if ANY_DATE.is_match(&text.to_lowercase()) && !VERSION.is_match(&text) {
+            Fate::DateIgnored
+        } else {
+            Fate::Ignored
+        };
+        Line { text, fate }
+    };
+
+    let mut parts = vec![];
+    for (i, element) in page.select(&selector("table")).enumerate() {
+        let table = Table::new(element);
+        let kind = match table.kind {
+            Kind::Marks => "read as the marks table",
+            Kind::Due => "read as a list of deadlines",
+            Kind::Schedule => "read as class times, only for tests",
+            Kind::Other => "read as a class plan or other table",
+        };
+        let rows = [&table.header].into_iter().chain(&table.rows).filter(|r| !row_text(r).is_empty());
+        let lines = rows.map(|row| match table.kind {
+            // The days a class meets are not deadlines.
+            Kind::Schedule => Line { text: row_text(row), fate: Fate::Ignored },
+            _ => line(row_text(row), reader.whole_row(&table, row)),
+        });
+        let mut lines: Vec<Line> = lines.collect();
+        if table.kind == Kind::Schedule {
+            let tests = reader.test_times(&table);
+            if !tests.is_empty() {
+                lines.push(line("Tests in this table".into(), tests));
+            }
+        }
+        parts.push(PagePart { name: format!("Table {}: {kind}", i + 1), lines });
+    }
+    let prose = lines_outside_tables(page.root_element());
+    let lines = prose.into_iter().map(|l| {
+        let found = reader.line(&l).into_iter().collect();
+        line(l, found)
+    });
+    parts.push(PagePart { name: "Text outside tables".into(), lines: lines.collect() });
+
+    static PLACE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)\b(?:(?:course|class|lecture|weekly) (?:schedule|calendar|plan|web ?site|web ?page)|syllabus|deadlines?|due dates?)\b|student\.cs\.|docs\.google|\.docx?\b").unwrap()
+    });
+    let link = selector("a[href], iframe[src]");
+    let links = page.select(&link).filter_map(|a| {
+        let to = a.value().attr("href").or(a.value().attr("src"))?;
+        let text = lines_of(a);
+        let elsewhere = to.starts_with("http") || to.contains('.');
+        (elsewhere && PLACE.is_match(&format!("{text} {to}"))).then(|| format!("{text}: {to}"))
+    });
+    let mut links: Vec<String> = links.collect();
+    links.dedup();
+    Explained { outline, parts, links }
+}
+
+fn lines_of(element: ElementRef) -> String {
+    lines(element).join(" ")
+}
+
+/// "Quiz 1: Fri Sep 18, 2026".
+pub fn in_words(d: &Deadline) -> String {
+    let when = d.due_at.map(|at| {
+        let format = if d.all_day { "%a %b %-d, %Y" } else { "%a %b %-d, %Y %-I:%M %p" };
+        at.with_timezone(&Toronto).format(format).to_string()
+    });
+    format!("{}: {}", d.title, when.as_deref().unwrap_or("no date"))
 }
 
 fn selector(css: &str) -> Selector {
@@ -523,6 +665,22 @@ impl Reader<'_> {
         items
     }
 
+    /// Everything one row gives, in any table but the class times.
+    fn whole_row(&self, table: &Table, row: &[Cell]) -> Vec<Deadline> {
+        if table.kind != Kind::Other {
+            // The heading is not a row.
+            return if row == table.header.as_slice() { vec![] } else { self.row(table, row) };
+        }
+        let mut found = self.plan_row(table, row);
+        let cells = row.iter().flatten().filter_map(|l| self.line(l));
+        for d in cells {
+            if !found.iter().any(|f| normal_title(&f.title) == normal_title(&d.title)) {
+                found.push(d);
+            }
+        }
+        found
+    }
+
     /// The deadlines in one date cell.
     fn dates(&self, name: String, cell: &[String], weight: Option<String>) -> Vec<Deadline> {
         let (mut dated, mut other) = (vec![], vec![]);
@@ -781,6 +939,18 @@ impl Reader<'_> {
             .collect()
     }
 
+    /// Whether a lower-case line has a day that no item about the same thing
+    /// is on. `None` if it has no day in the term.
+    fn uncovered_day(&self, lower: &str, items: &[Deadline]) -> Option<bool> {
+        let days: Vec<_> = ANY_DATE
+            .find_iter(lower)
+            .filter_map(|date| self.when(date.as_str()))
+            .map(|w| w.due_at.with_timezone(&Toronto).date_naive())
+            .collect();
+        let covered = |day| items.iter().any(|d| day_of(d) == Some(day) && is_about(lower, &d.title));
+        (!days.is_empty()).then(|| days.iter().any(|&day| !covered(day)))
+    }
+
     /// Whether a line seems to say when something is due, but no item says so.
     /// Showing a line too many is better than hiding a deadline.
     fn is_missed(&self, line: &str, items: &[Deadline]) -> bool {
@@ -802,13 +972,8 @@ impl Reader<'_> {
         if !ABOUT.is_match(&lower) {
             return false;
         }
-        let days: Vec<_> = ANY_DATE
-            .find_iter(&lower)
-            .filter_map(|date| self.when(date.as_str()))
-            .map(|w| w.due_at.with_timezone(&Toronto).date_naive())
-            .collect();
-        if !days.is_empty() {
-            return days.iter().any(|&day| !items.iter().any(|d| day_of(d) == Some(day) && is_about(&lower, &d.title)));
+        if let Some(uncovered) = self.uncovered_day(&lower, items) {
+            return uncovered;
         }
         let slashed = SLASHED.captures_iter(&lower).any(|c| {
             let number = |i: usize| c[i].parse::<u32>().unwrap_or(0);
@@ -1385,6 +1550,34 @@ mod tests {
             mentions(body),
             ["Essay due 9/25", "Lab 2 is due in week 8.", "Homework is due every Friday at 5pm."]
         );
+    }
+
+    #[test]
+    fn rows_left_out_of_a_table_of_dates_are_passed_on() {
+        let body = table("Activity | Date\nQuiz 1 | Sept 18\nIn-class debate (submit notes) | Sept 25\nGuest talk | Oct 2");
+        assert_eq!(read(&body), ["Quiz 1 = Sep 18"]);
+        assert_eq!(mentions(&body), ["In-class debate (submit notes), Sept 25"]);
+    }
+
+    #[test]
+    fn every_line_is_explained() {
+        let body = "<p>Quiz 1 Sept 18</p><p>Welcome!</p><p>Published September 8, 2026 (latest)</p><p>The first quiz 1 is held on Friday, Sept 18 in class.</p><p>Lab 2 is due in week 8.</p><p>Pick a topic by Oct 2.</p>"
+            .to_owned()
+            + &table("Date | Topic\nOctober 7 | Midterm\nOctober 14 | Graphs")
+            + "<a href='https://example.com/plan.pdf'>Course schedule</a><a href='#top'>Top</a>";
+        let found = explain(&page(&body));
+        let lines: Vec<_> = found.parts.iter().flat_map(|p| &p.lines).collect();
+        let fate = |text: &str| &lines.iter().find(|l| l.text == text).unwrap().fate;
+        assert_eq!(*fate("Quiz 1 Sept 18"), Fate::Read(vec!["Quiz 1: Fri Sep 18, 2026".into()]));
+        assert_eq!(*fate("October 7, Midterm"), Fate::Read(vec!["Midterm: Wed Oct 7, 2026".into()]));
+        assert_eq!(*fate("Lab 2 is due in week 8."), Fate::Shown);
+        assert_eq!(*fate("Pick a topic by Oct 2."), Fate::DateIgnored);
+        assert_eq!(*fate("October 14, Graphs"), Fate::DateIgnored);
+        assert_eq!(*fate("Welcome!"), Fate::Ignored);
+        assert_eq!(*fate("The first quiz 1 is held on Friday, Sept 18 in class."), Fate::Covered);
+        assert_eq!(*fate("Published September 8, 2026 (latest)"), Fate::Ignored);
+        assert_eq!(found.links, ["Course schedule: https://example.com/plan.pdf"]);
+        assert!(explain("<html>Sign in</html>").outline.is_err());
     }
 
     /// Prints what is read from real outlines, which must not be committed:

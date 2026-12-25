@@ -2,6 +2,7 @@ pub mod access;
 pub mod check;
 pub mod courses;
 pub mod crowdmark;
+mod debug;
 pub mod feed;
 pub mod learn;
 pub mod merge;
@@ -297,6 +298,26 @@ async fn disconnect(app: AppHandle, running: State<'_, Running>) -> Result<(), F
     Ok(())
 }
 
+/// Saves and opens a report on how the semester's outlines were read. Not in
+/// the finished app, because it keeps whole pages.
+#[tauri::command]
+async fn debug_outlines(app: AppHandle, running: State<'_, Running>) -> Result<String, Failure> {
+    if !cfg!(debug_assertions) {
+        return Err(Failure::Internal("this only works while developing".into()));
+    }
+    let _running = running.start()?;
+    let (term, choices) = {
+        let db = database(&app)?;
+        (semester(&db)?.ok_or(Failure::NoSemester)?, json_setting::<Choices>(&db, CHOICES)?)
+    };
+    let access = sign_in::access(&app, Site::Outline)?;
+    let report = debug::outlines(&access, &Site::Outline.base(), term, &choices).await?;
+    sign_in::close_all(&app)?;
+    // The app says where it is, so it can also be opened by hand.
+    let _ = debug::open(&report);
+    Ok(report.display().to_string())
+}
+
 pub fn run() {
     tauri::Builder::default()
         .manage(Running::default())
@@ -315,7 +336,8 @@ pub fn run() {
             choose_semester,
             check,
             include_crowdmark,
-            disconnect
+            disconnect,
+            debug_outlines
         ])
         .run(tauri::generate_context!())
         .expect("error while running Autoplanner");

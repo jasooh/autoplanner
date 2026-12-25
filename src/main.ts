@@ -384,8 +384,25 @@ function listScreen(message?: string) {
         ),
       ),
     settings(),
+    import.meta.env.DEV && debug(),
   );
 }
+
+/** Only while developing. */
+const debug = () =>
+  el(
+    "details", "",
+    el("summary", "", "Debug"),
+    text("Reads this semester's outlines again and opens a report on what happened to every line.", "quiet"),
+    button("Debug outlines", () =>
+      run(async () => {
+        if (!(await signIn("outline"))) return home("Sign-in wasn't finished, so there is no debug report.");
+        show(el("h1", "", "Reading your outlines..."));
+        const report = await invoke<string>("debug_outlines");
+        home(`The debug report should be open in your browser. It is saved at ${report}`);
+      }),
+    ),
+  );
 
 function settings() {
   const crowdmark = el("input", "");
