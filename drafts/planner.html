@@ -598,8 +598,12 @@
     const i = item(id);
     $(".toast").hidden = true; delete i.gone; chosen = id;
     if (only && only !== i.course) only = "";
-    if (tab === "calendar") show(i.day);
-    draw(); details(); land(id);
+    reveal(i); details(); land(id);
+  }
+  // Only change the week or month if the entry isn't on the page already.
+  function reveal(i) {
+    draw();
+    if (tab === "calendar" && !$(`#calendar [data-id="${chosen}"]`)) { show(i.day); draw(); }
   }
   function land(id) {
     const at = $(`#${tab} [data-id="${id}"]`);
@@ -670,8 +674,7 @@
     adding = undefined;
     if ($(".adder").matches(":popover-open")) $(".adder").hidePopover();
     if (only && only !== a.course) only = "";
-    chosen = id; if (tab === "calendar") show(a.day);
-    draw(); land(id);
+    chosen = id; reveal(a); land(id);
   }
   document.addEventListener("input", ({ target }) => {
     if (!adding || !target.closest(".new")) return;
