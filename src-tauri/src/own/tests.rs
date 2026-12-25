@@ -583,7 +583,7 @@ fn a_line_becomes_a_deadline() {
 #[test]
 fn a_line_with_two_dates_stays_until_both_are_used() {
     let mut app = App::with_line(TWO);
-    let ask = |app: &App| app.view().iter().filter(|e| e.need.is_some()).cloned().next();
+    let ask = |app: &App| app.view().iter().find(|e| e.need.is_some()).cloned();
     let answer = |title: &str, d: &str| Action::Date { when: when(d), title: Some(title.into()), settle: false };
     let e = ask(&app).unwrap();
     app.try_to(&e, answer("Midterm 1", "02-05")).unwrap();

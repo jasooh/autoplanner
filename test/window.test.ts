@@ -146,3 +146,40 @@ test("one class at a time, and the calendar stays inside the semester", async ()
   await has("#calendar h2", "April 2027");
   assert.ok(await page.isDisabled('[data-step="1"]'));
 });
+
+test("what is selected shows, and is read out", async () => {
+  await start(semester());
+  await row("Lab report 1").click();
+  assert.equal(await row("Lab report 1").getAttribute("aria-pressed"), "true");
+  assert.equal(await row("Midterm").getAttribute("aria-pressed"), "false");
+  assert.notEqual(...(await Promise.all(["Lab report 1", "Midterm"].map((t) => row(t).evaluate((n) => getComputedStyle(n).backgroundColor)))) as [string, string]);
+  assert.equal(await page.getAttribute('[data-class=""]', "aria-pressed"), "true");
+  await click("#tab-calendar");
+  assert.deepEqual([await page.getAttribute('[data-view="week"]', "aria-pressed"), await page.getAttribute('[data-view="month"]', "aria-pressed")], ["true", "false"]);
+});
+
+test("with animations on, and clicked faster than they run, everything ends up right", async () => {
+  await start(semester(), { motion: true });
+  for (const tab of ["calendar", "attention", "list", "calendar", "list"]) await click(`#tab-${tab}`);
+  await row("Lab report 1").click();
+  await side().locator("[data-extend]").click();
+  await click('.extend [data-to="2027-02-11"]');
+  await page.dblclick('.extend [data-end="yes"]');
+  await has("#list", "Thu, Feb 11 EARTH 121 Lab report 1 Extended, was Feb 9");
+  await click("#list > .add");
+  await page.keyboard.type("cs 136 quiz tomorrow 5pm");
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Enter");
+  await has("#list .rows", "Thu, Feb 4 CS 136 Quiz");
+  await page.waitForFunction(() => !document.querySelector(".leaving, .gone"));
+  assert.equal((await b.call("saved")).entries.filter((e) => e.added).length, 1, "added once");
+  assert.equal(await page.locator("#list .rows [data-id]").count(), 8);
+});
+
+test("left open overnight, it moves on to the new day by itself", { timeout: 40_000 }, async () => {
+  await start(semester());
+  await has(".now", "Assignment 3 is due today");
+  await page.clock.setFixedTime(new Date("2027-02-04T08:00:00-05:00"));
+  await page.waitForFunction(() => document.querySelector(".now")!.textContent!.includes("Assignment 2 is due today"), undefined, { timeout: 20_000 });
+  await has("#list", "2 past");
+});

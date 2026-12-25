@@ -15,7 +15,11 @@ const one = (part: Part): string =>
   : escape(String(part));
 
 export const html = (strings: TemplateStringsArray, ...parts: Part[]) =>
-  new Html(strings.reduce((all, s, n) => all + one(parts[n - 1]) + s));
+  new Html(strings.reduce((all, s, n) => {
+    const part = parts[n - 1];
+    // Only these say "false". Everything else that doesn't hold is left out.
+    return all + (typeof part === "boolean" && /\saria-[a-z]+="$/.test(strings[n - 1]) ? String(part) : one(part)) + s;
+  }));
 
 /** Puts a page in place. Its styles are set one by one, because the window
  * doesn't allow any inside HTML. */

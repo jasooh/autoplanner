@@ -23,8 +23,8 @@ export async function reopen(look?: Look) {
   return page;
 }
 export const entry = async (title: string) => (await b.call("saved")).entries.find((e) => e.title === title) as Entry;
-export const row = (title: string) => page.locator("#list .rows [data-id]", { has: page.locator(`strong:text-is("${title}")`) });
-export const side = () => page.locator("main > .detail");
+export const row = (title: string) => page.locator(".page:not(.leaving) #list .rows [data-id]", { has: page.locator(`strong:text-is("${title}")`) });
+export const side = () => page.locator(".page:not(.leaving) main > .detail");
 export const click = (what: string) => page.click(what);
 export const text = async (what: string) => (await page.locator(what).allInnerTexts()).join(" | ").replace(/\s+/g, " ").trim();
 export const has = async (what: string, words: string | RegExp) => {
