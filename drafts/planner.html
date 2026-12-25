@@ -10,12 +10,12 @@
 <body>
 <header class="top"></header>
 <section class="now"></section>
-<div class="today" hidden></div>
 <div class="bar">
 <div class="tabs" role="tablist" aria-label="Deadlines">
   <button role="tab" id="tab-list" aria-controls="list">List</button>
   <button role="tab" id="tab-calendar" aria-controls="calendar">Calendar</button>
   <button role="tab" id="tab-attention" aria-controls="attention">Needs attention <b></b></button>
+  <i></i>
 </div>
 <div class="next"></div>
 </div>
@@ -32,24 +32,25 @@
 <script type="module">
   import "cally";
   import { asks, busy, date, days, items, lessonsOn, plus, sorted as byDay, TODAY, weekday } from "./demo.js";
-  import { $, frame, starts, when as at } from "./shared.js";
+  import { $, frame, starts, when } from "./shared.js";
   items.push(...busy);
   // "5:00 p.m." as minutes. Work with no time goes last.
   const minutes = (i) => {
     const [, h, m, half] = /(\d+):(\d+) (.)/.exec(i.time) ?? [];
     return h ? h % 12 * 60 + +m + (half === "p" ? 720 : 0) : 1440;
   };
-  const sorted = () => byDay().sort((a, b) => a.day.localeCompare(b.day) || minutes(a) - minutes(b));
-  const when = (i) => days(i.day) || minutes(i) >= 1080 ? at(i) : "today";
-  // Three places for the next class, for comparing, at three times of day.
+  const sorted = () => byDay().filter((i) => !nowhere(i)).sort((a, b) => a.day.localeCompare(b.day) || minutes(a) - minutes(b));
+  // Three ways to show what's due today, for comparing, at several times.
   const query = new URLSearchParams(location.search);
-  const way = query.get("next") ?? "1", clock = +(query.get("time") ?? 575);
+  const way = query.get("today") ?? "1", mac = query.get("window") === "mac";
+  const calm = query.get("time") === "none", clock = calm ? 575 : +(query.get("time") ?? 575);
+  const nowhere = (i) => i.day === TODAY && (calm || minutes(i) <= clock);
   const courses = [...new Set(items.map((i) => i.course))].sort();
   const colour = (i) => ` c${courses.indexOf(i.course)}`;
   let only = "";
   const narrow = matchMedia("(max-width: 820px)");
   const tabs = [...document.querySelectorAll("[role=tab]")];
-  const groups = [["This week", (n) => n < 7], ["Next week", (n) => n > 6 && n < 14], ["Later", (n) => n > 13]];
+  const groups = [...(way === "3" ? [["Today", (n) => n < 1]] : []), ["This week", (n) => n < 7 && (way !== "3" || n > 0)], ["Next week", (n) => n > 6 && n < 14], ["Later", (n) => n > 13]];
   let tab = "list", chosen = 20, view = "week", month = TODAY.slice(0, 7), week = TODAY;
 
   const oclock = (m) => `${(Math.floor(m / 60) + 11) % 12 + 1}:${String(m % 60).padStart(2, "0")} ${m < 720 ? "a.m." : "p.m."}`;
@@ -71,7 +72,7 @@
   const full = (i) => `<h2>${i.title}</h2><p>${i.course}</p><dl>
     ${fact("When", `${weekday(i.day)}, ${date(i.day)}<br>${i.time === "Any time" ? "No time given" : i.time}<br>${left(days(i.day))}${i.id === 10 ? `<br>${picker(i, "Change date")}` : ""}`)}
     ${fact("Room", i.room)}${i.test ? fact("Seat", i.seat ?? "Not posted yet") : ""}
-    ${fact("Worth", i.worth)}${fact("Date from", i.from === "you" ? "You added this date" : i.from)}</dl>
+    ${fact("Worth", i.worth)}${fact("Date from", i.from === "you" ? "You added this date" : i.picked ? "You chose this date" : i.from)}</dl>
     ${i.two ? two(i) : ""}`;
 
   const often = (l) => l.on.map((n) => ["Mon", "Tue", "Wed", "Thu", "Fri"][n - 1]).join(", ");
@@ -83,11 +84,11 @@
       <span class="day">${weekday(i.day, "short")}, ${date(i.day)}</span>
       <span class="course${colour(i)}">${i.course}</span>
       <span class="what"><strong>${i.title}</strong>${i.test ? `<span class="place">${seat(i)}</span>` : ""}${i.two && !i.picked ? '<span class="flag">Two dates found</span>' : ""}</span>
-      <span class="time">${i.time === "Any time" ? "No time given" : starts(i)}</span><span class="away">${away(days(i.day))}</span></button>
+      <span class="time">${i.time === "Any time" ? "No time given" : starts(i)}</span><span class="away">${way === "3" && !days(i.day) ? until(i) : away(days(i.day))}</span></button>
     ${narrow.matches && i.id === chosen ? `<div class="detail inside">${full(i)}</div>` : ""}</li>`;
   const list = (all) => `<div class="heads" aria-hidden="true"><span>Date</span><span>Class</span><span>Work</span><span class="time">Time</span><span class="away">Time left</span></div>` + groups.map(([name, fits]) => {
     const here = all.filter((i) => fits(days(i.day)));
-    return here.length ? `<h2>${name}</h2><ul class="rows">${here.map(row).join("")}</ul>` : "";
+    return here.length ? `<h2>${name}</h2><ul class="rows${name === "Today" ? " hot" : ""}">${here.map(row).join("")}</ul>` : "";
   }).join("");
 
   // Whole weeks from Monday, so a week here is the same week as in the list.
@@ -153,19 +154,42 @@
     }
   }
   function upcoming() {
-    const { l, start } = nextClass(), badge = (x) => `<span class="course${colour(x)}">${x.course}</span>`;
-    const now = start === "now", today = lessonsOn(TODAY);
-    if (way === "1") $(".next").innerHTML = `<button data-lesson="${l.id}">${badge(l)} <strong>${now ? `until ${oclock(l.to)}` : start}</strong> ${l.room}</button>`;
-    if (way === "2") $(".now").insertAdjacentHTML("afterbegin", `<div><h1><button data-lesson="${l.id}">${l.course} is ${start.replace(/ at .*/, l.day === TODAY ? "$&" : "")}</button></h1>
-      <p>${l.kind}, ${now ? `until ${oclock(l.to)}` : `${oclock(l.from)} to ${oclock(l.to)}`}<br><strong>Room ${l.room}</strong></p></div>`);
-    if (way === "3") {
-      const list = today.some((x) => x.to > clock) ? today : lessonsOn(l.day);
-      $(".today").hidden = false;
-      $(".today").innerHTML = `<h2>${list === today ? "Today" : away(days(l.day)).replace(/^\d.*/, weekday(l.day))}</h2>${list.map((x) =>
-        `<button data-lesson="${x.id}" class="${x.day === TODAY && x.to <= clock ? "over" : x.id === l.id ? "soon" : ""}">${oclock(x.from)} ${badge(x)} ${x.room}${
-          x.id === l.id && x.day === TODAY ? ` <strong>${now ? "now" : start.startsWith("in") ? start : "next"}</strong>` : ""}</button>`).join("")}`;
-    }
+    const { l, start } = nextClass();
+    $(".next").innerHTML = `<button data-lesson="${l.id}"><span class="course${colour(l)}">${l.course}</span> <strong>${start === "now" ? `until ${oclock(l.to)}` : start}</strong> ${l.room}</button>`;
   }
+
+  // The band: everything due today, then the next test after today.
+  const until = (i) => {
+    const m = minutes(i) - clock;
+    return m >= 1440 - clock ? "Today" : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h${m % 60 ? ` ${m % 60} min` : ""}`;
+  };
+  const and = (names) => names.length < 2 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+  function band(every) {
+    const due = every.filter((i) => i.day === TODAY), test = every.find((i) => i.test && i.day > TODAY), [first, ...rest] = due;
+    const go = (i, text = i.title) => `<button data-go="${i.id}">${text}</button>`;
+    const facts = (i) => i.test ? `${i.course}, ${i.time}<br><strong>${seat(i)}</strong>` : `${i.course}, by ${i.time}`;
+    const next = every.find((i) => !i.test);
+    const quiet = `<h1>Nothing is due today</h1><p>${go(next)} is due ${when(next)}</p>`;
+    const said = due.length > 1 ? `${due.length} things are due today` : due.length ? `${go(first)} is ${first.test ? "" : "due "}today` : "";
+    const today = !due.length ? quiet
+      : way === "1" ? `<h1>${due.length > 1 ? said : "Due today"}</h1><ul>${due.map((i) => `<li><button data-go="${i.id}"><span class="course${colour(i)}">${i.course}</span>
+          <span><strong>${i.title}</strong>${i.test ? `<br>${seat(i)}` : ""}</span><span>${starts(i)}</span><b>${until(i)}</b></button></li>`).join("")}</ul>`
+      : way === "2" ? `<h1>${go(first)} ${first.test ? "starts" : "is due"} in <span>${until(first)}</span></h1><p>${facts(first)}</p>${
+          rest.length ? `<p class="also">${and(rest.map((i) => go(i)))} ${rest.length > 1 ? "are" : "is"} also ${rest.some((i) => i.test) ? "" : "due "}today</p>` : ""}`
+      : `<h1>${said}</h1><p>${due.length > 1 ? and(due.map((i) => i.title)) : facts(first)}</p>`;
+    $(".now").className = `now show${way}${due.length ? "" : " calm"}`;
+    $(".now").innerHTML = `<div class="due-today">${today}</div>${test ? `<div><h1>${go(test)} is ${when(test)}</h1><p>${facts(test)}</p></div>` : ""}`;
+  }
+
+  // Short movements that show what changed. None if she asked for less motion.
+  const still = matchMedia("(prefers-reduced-motion: reduce)");
+  const move = (what, from, ms = 190) => {
+    if (!still.matches) for (const node of document.querySelectorAll(what)) node.animate([from, {}], { duration: ms, easing: "cubic-bezier(.2, .7, .2, 1)" });
+  };
+  const underline = () => {
+    const on = $("[role=tab][aria-selected=true]"), line = $(".tabs i");
+    line.style.width = `${on.offsetWidth}px`; line.style.transform = `translateX(${on.offsetLeft}px)`;
+  };
 
   function filter() {
     const box = $(".filter");
@@ -176,13 +200,10 @@
 
   function draw() {
     const every = sorted(), all = only ? every.filter((i) => i.course === only) : every;
-    const first = every.find((i) => !i.test), test = every.find((i) => i.test);
     const held = tab === "calendar" && view === "week" ? lesson(chosen) : undefined;
     const now = held && (!only || held.course === only) ? held : all.find((i) => i.id === chosen) ?? all[0];
     chosen = now.id;
-    $(".now").className = `now${way === "2" ? " three" : ""}`;
-    $(".now").innerHTML = `<div><h1>${first.title} is due ${when(first)}</h1><p>${first.course}, by ${first.time}</p></div>
-      <div><h1>${test.title} is ${when(test)}</h1><p>${test.course}, ${test.time}<br><strong>${seat(test)}</strong></p></div>`;
+    band(every);
     $("#list").innerHTML = list(all);
     $("#calendar").innerHTML = calendar(all);
     filter(); upcoming();
@@ -190,7 +211,9 @@
     $(".checks").innerHTML = pairs.map((i) => `<li><strong>${i.course} ${i.title} ${i.picked ? "is settled" : "has two dates"}</strong>${two(i)}</li>`).join("")
       + "<li><strong>EARTH 121 may be incomplete</strong><p>LEARN couldn't be read this time.</p></li>";
     const count = open.length + 1 + (items.some((i) => i.id === 10) ? 0 : 1);
-    $("#tab-attention b").textContent = count;
+    const badge = $("#tab-attention b");
+    if (badge.textContent && +badge.textContent !== count) move("#tab-attention b", { transform: "scale(1.35)" }, 260);
+    badge.textContent = count;
     $("main > .detail").innerHTML = now.kind ? fullLesson(now) : full(now);
     for (const t of tabs) {
       const on = t.id === `tab-${tab}`;
@@ -199,11 +222,14 @@
     }
     $("main > .detail").hidden = tab === "attention" || (tab === "list" && narrow.matches);
     $("main").className = tab;
+    underline();
   }
   const show = (day) => { month = day.slice(0, 7); week = monday(day); };
   const open = (name) => {
     if (name === "calendar" && tab !== name) show(items.find((i) => i.id === chosen).day);
+    if (tab === name) return;
     tab = name; draw();
+    move(`#${name}, main > .detail`, { opacity: 0, transform: "translateY(6px)" });
   };
   $(".tabs").onclick = ({ target }) => { const t = target.closest("[role=tab]"); if (t) open(t.id.slice(4)); };
   $(".tabs").onkeydown = (e) => {
@@ -217,6 +243,7 @@
     const i = items.find((x) => x.id === id);
     i.day = day; if (i.two) i.picked = true;
     draw(); if (id === 10) ask();
+    move(`#list [data-id="${id}"]`, { backgroundColor: "#cdbdf5" }, 700); move("main > .detail .two, .checks .two, .inside .two", { opacity: 0 });
     $(`${where()} [data-undo-date="${id}"], ${where()} [data-other]`)?.focus();
   }
   // A small calendar next to the link that opened it.
@@ -233,15 +260,23 @@
     const c = target.closest("[data-class]")?.dataset.class;
     if (c === undefined) return;
     only = c === only ? "" : c;
-    draw(); $(`.filter [data-class="${c}"]`).focus();
+    draw(); move(`#${tab}, main > .detail`, { opacity: .25 }); $(`.filter [data-class="${c}"]`).focus();
   };
   // The next class opens its week.
   document.addEventListener("click", ({ target }) => {
-    const id = target.closest("[data-lesson]")?.dataset.lesson;
+    const due = target.closest("[data-go]")?.dataset.go, id = target.closest("[data-lesson]")?.dataset.lesson;
+    if (due) {
+      const i = items.find((x) => x.id === +due), was = tab;
+      if (only !== i.course) only = "";
+      tab = "list"; chosen = i.id; draw();
+      if (was !== tab) move("#list", { opacity: 0, transform: "translateY(6px)" });
+      move("main > .detail", { opacity: 0 });
+      return $(`#list [data-id="${due}"]`).focus();
+    }
     if (!id) return;
     const l = lesson(id);
     if (only !== l.course) only = "";
-    tab = "calendar"; view = "week"; show(l.day); chosen = id; draw();
+    tab = "calendar"; view = "week"; show(l.day); chosen = id; draw(); move("#calendar, main > .detail", { opacity: 0, transform: "translateY(6px)" });
     $(`#calendar [data-id="${id}"]`).focus({ preventScroll: true });
   });
   $("main").addEventListener("click", ({ target }) => {
@@ -261,20 +296,21 @@
     }
     if (hit.dataset.view) {
       view = hit.dataset.view; show((items.find((i) => i.id === chosen) ?? lesson(chosen)).day);
-      draw(); return $(`[data-view="${view}"]`).focus();
+      draw(); move("#calendar :is(.week, table)", { opacity: 0 }); return $(`[data-view="${view}"]`).focus();
     }
     if (step) {
       if (view === "week") week = add(week, 7 * step);
       const [y, m] = month.split("-").map(Number);
       if (view === "month") month = `${y}-${String(m + +step).padStart(2, "0")}`; draw();
+      move("#calendar :is(.week, table)", { opacity: 0, transform: `translateX(${step * 18}px)` });
       const same = $(`[data-step="${step}"]`); (same.disabled ? $(`[data-step="${-step}"]`) : same).focus();
       return;
     }
-    chosen = +id || id; draw();
+    chosen = +id || id; draw(); move("main > .detail, .inside", { opacity: 0 }, 160);
     $(`#${tab} [data-id="${chosen}"]`).focus({ preventScroll: true });
     if (tab !== "list" && narrow.matches) $("main > .detail").scrollIntoView({ block: "nearest" });
   });
-  narrow.onchange = draw;
+  narrow.onchange = draw; addEventListener("resize", underline); document.fonts.ready.then(underline);
   const ask = () => asks($(".ask"), () => {
     if (items.some((i) => i.id === 10)) chosen = 10;
     draw();
@@ -284,9 +320,21 @@
     const to = new URLSearchParams(query); to.set(name, value);
     return `<a href="?${to}"${on ? ' aria-current="true"' : ""}>${text}</a>`;
   };
-  $(".drafts").insertAdjacentHTML("beforeend", `<span>Next class:</span>${["Beside the tabs", "In the band", "Today's classes"].map((n, k) =>
-    link("next", k + 1, `${k + 1}. ${n}`, way === String(k + 1))).join("")}<span>Pretend it's:</span>${
-    [[575, "9:35 a.m."], [620, "10:20 a.m."], [970, "4:10 p.m."]].map(([t, n]) => link("time", t, n, clock === t)).join("")}`);
+  $(".drafts").insertAdjacentHTML("beforeend", `<span>Due today:</span>${["Dark panel", "Countdown", "Top of the list"].map((n, k) =>
+    link("today", k + 1, `${k + 1}. ${n}`, way === String(k + 1))).join("")}<span>Pretend it's:</span>${
+    [["575", "9:35 a.m."], ["970", "4:10 p.m."], ["1200", "8:00 p.m."], ["none", "a day with nothing due"]].map(([t, n]) => link("time", t, n, (query.get("time") ?? "575") === t)).join("")}
+    <span>Window:</span>${link("window", "windows", "Windows", !mac)}${link("window", "mac", "Mac", mac)}`);
+
+  // The window's own buttons, in the app's top line. Only the middle one works here.
+  const shape = (d) => `<svg viewBox="0 0 10 10" width="10" height="10" fill="none" stroke="currentColor" aria-hidden="true"><path d="${d}"/></svg>`;
+  $(".top").classList.add(mac ? "mac" : "windows");
+  $(".top").insertAdjacentHTML("beforeend", `<div class="window">${mac
+    ? ["Close", "Minimize", "Full screen"].map((n) => `<button aria-label="${n}"></button>`).join("")
+    : [["Minimize", "M0 5.5h10"], ["Maximize", "M.5.5h9v9h-9z"], ["Close", "M0 0l10 10M10 0L0 10"]].map(([n, d]) => `<button aria-label="${n}">${shape(d)}</button>`).join("")}</div>`);
+  $(".window").onclick = ({ target }) => {
+    if (!/Max|Full/.test(target.closest("button")?.ariaLabel)) return;
+    document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+  };
 </script>
 </body>
 </html>
