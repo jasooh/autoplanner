@@ -231,7 +231,6 @@ calendar-month::part(selected), calendar-month::part(selected):hover { backgroun
 .piece.name.typing input { font: 600 23px/1.25 var(--book); letter-spacing: -.015em; }
 .typing button { position: absolute; right: 3px; bottom: 3px; display: grid; place-items: center; width: 28px; height: 26px; padding: 0; border: 0; border-radius: 4px; background: var(--ink); color: #fff; } .piece.typing button svg { position: static; color: #fff; } .piece.name.typing button { bottom: 1px; }
 .piece.typing { min-height: 0; }
-.delete { margin-top: 14px; color: #a3271b; }
 
 /* Adding */
 button.add[data-add] { height: 28px; padding: 0 12px; border: 1px solid; border-radius: 5px; font-size: 14px; font-weight: 600; background: var(--ink); border-color: var(--ink); color: #fff; } button.add[data-add]:hover { background: var(--plum); border-color: var(--plum); }
@@ -273,10 +272,6 @@ button.add[data-add] { height: 28px; padding: 0 12px; border: 1px solid; border-
 .marks > .filter { width: 96px; padding-inline: 0; } .marks > .filter button { width: 88px; height: 34px; padding: 0 0 0 10px; white-space: nowrap; border: 0; border-radius: 0 6px 6px 0; font-size: 13px; line-height: 16px; text-align: left; transition: width .15s, background-color .15s; } .marks > .filter button:is(:hover, [aria-pressed=true]) { width: 96px; } .marks > .filter [data-class=""]:not([aria-pressed=true]) { background: #ece9f1; }
 .marks .what .place { white-space: normal; }
 .marks > main { grid-template-columns: minmax(0, 1fr) 224px; gap: 18px; padding-left: max(14px, calc((100vw - 1120px) / 2 - 96px)); }
-.inside { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); align-items: start; gap: 0 20px; padding: 2px 0 14px 194px; }
-.inside :is(.pieces, dl) { display: contents; } .inside > p, .inside .piece small, .inside .piece br { display: none; } .inside .piece { padding-block: 5px; } .inside dl > div { padding: 5px 0; }
-.inside .piece.name::before { content: "Name"; display: block; color: var(--quiet); font-size: 14px; } .inside .piece.name b, .inside .piece.name.typing input { font: inherit; font-weight: 600; letter-spacing: 0; }
-.inside :is(.two, .deal, .longer, .delete) { grid-column: 1 / -1; justify-self: start; margin-top: 6px; }
 
 /* The tutorial. */
 .page > .filter .replay, .page > .filter .replay:hover { width: auto; height: auto; margin-left: 6px; padding: 4px 0; border: 0; background: none; color: var(--quiet); font-weight: 400; font-size: 14px; }
@@ -290,8 +285,8 @@ button.add[data-add] { height: 28px; padding: 0 12px; border: 1px solid; border-
 
 /* Extensions. */
 .moved { display: block; color: #514b5e; font-weight: 600; } .hot .moved { color: #fff; }
-.longer, .deal button:not(.link) { height: 32px; padding: 0 12px; border: 1px solid #c9c4d2; border-radius: 5px; background: #fff; font-size: 14px; font-weight: 600; } :is(.longer, .deal button:not(.link)):hover { background: #f7f4fe; }
-.longer { display: block; margin-top: 12px; } .deal button:not(.link) { flex: 1 1 0; max-width: 130px; padding: 0 4px; white-space: nowrap; } .rows [data-id] { scroll-margin-block: 60px 76px; }
+.deal button:not(.link) { height: 32px; padding: 0 12px; border: 1px solid #c9c4d2; border-radius: 5px; background: #fff; font-size: 14px; font-weight: 600; } .deal button:not(.link):hover { background: #f7f4fe; }
+.deal button:not(.link) { flex: 1 1 0; max-width: 130px; padding: 0 4px; white-space: nowrap; } .rows [data-id] { scroll-margin-block: 60px 76px; }
 .deal { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin-top: 10px; } .deal p { flex: 1 0 100%; font-weight: 600; } .deal p span { display: block; color: var(--quiet); font-size: 14px; font-weight: 400; } .deal:has(.link) p { flex: 0 1 auto; margin-right: auto; } .deal .link { align-self: end; padding: 0; }
 .deal [data-deal=yes] { background: var(--ink) !important; border-color: var(--ink) !important; color: #fff; }
 .extend { width: 344px; } .extend h2 { font: 600 19px/1.25 var(--book); } .extend > p { color: var(--quiet); }
@@ -326,9 +321,8 @@ button.add[data-add] { height: 28px; padding: 0 12px; border: 1px solid; border-
 @media (max-width: 919px) {
   .top, .now, .bar, .filter, main { padding-inline: 18px; }
   main { grid-template-columns: minmax(0, 1fr); gap: 20px; } .desk { grid-template-columns: minmax(0, 1fr); gap: 20px; }
-  main:not(.attention) > .detail { grid-area: auto; } main:not(.attention)::before { display: none; }
+  main:not(.attention) > .detail { grid-area: auto; padding-left: 0; margin-bottom: 60px; scroll-margin-bottom: 76px; } main:not(.attention)::before { display: none; }
   .detail:not(.inside) { position: static; padding: 16px 0 0; border-top: 1px solid var(--ink); }
-  .inside { padding: 4px 0 14px 98px; }
   main:not(.attention) { grid-template-rows: none; } main:not(.attention) > section, .line { grid-area: auto; }
 }
 @media (max-width: 919px) {
@@ -348,7 +342,6 @@ button.add[data-add] { height: 28px; padding: 0 12px; border: 1px solid; border-
   .tabs { gap: 20px; }
   .rows [data-id] { grid-template-columns: 88px minmax(0, 1fr) auto; row-gap: 2px; }
   .what { grid-area: 2 / 1 / 3 / 3; } .rows .away { grid-area: 1 / 3; } .rows .time { grid-area: 2 / 3; }
-  .inside { padding-left: 0; }
   .detail.first { order: -1; border: 0 !important; padding-top: 0 !important; } .line .parts { grid-area: 2 / 1 / 3 / 4; flex-wrap: wrap; } .line > button { grid-row: 3; } .line > .check { grid-column: 2; } .line > .plain { grid-column: 3; } .bin li { grid-template-columns: 88px 1fr auto; } .bin b { grid-area: 2 / 1 / 3 / 3; } .hold .none { font-size: 13px; }
   .desk .month { flex-wrap: nowrap; }
   .cal td { padding: 2px; height: 58px; }
@@ -356,3 +349,29 @@ button.add[data-add] { height: 28px; padding: 0 12px; border: 1px solid; border-
   .cal .ev span { display: none; }
 }
 @media (max-width: 919px) { .desk .sheet { margin: 14px 0 24px; } .desk [data-at] { scroll-margin-top: 130px; } .desk .ask { flex-wrap: wrap; } }
+
+/* The details, three ways. What she can do sits together at the end. */
+.look > p, .slip > p { color: var(--quiet); }
+.tools { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 16px; }
+.tools button { height: 34px; padding: 0 12px; border: 1px solid #c9c4d2; border-radius: 5px; background: #fff; font-size: 14px; font-weight: 600; } .tools button:hover { background: #f7f4fe; } .tools .delete { color: #a3271b; } .tools .delete:hover { border-color: #a3271b; background: #fdf3f2; }
+.inside { padding: 2px 0 16px; }
+
+.look1 .pieces { gap: 0; margin-top: 12px; } .look1 > .pieces + dl { margin-top: 0; } .look1 dl { gap: 0; margin: 0 0 4px; } .look1 .typing { z-index: 1; } .look1 .pieces .typing::before { display: none; } .look1 > p + dl { margin-top: 12px; }
+.look1 :is(.piece, label, dl > div) { align-items: baseline; } .look1 :is(.pieces .piece, .pieces label) { display: grid; grid-template-columns: 58px minmax(0, 1fr); } .look1 .pieces .piece.typing { display: block; }
+.look1 .pieces .piece { padding-block: 8px; border-radius: 0; } .look1 .pieces .piece::before, .look1 dl > div::before { content: ""; position: absolute; left: 8px; right: 8px; top: 0; border-top: 1px solid var(--line); } .look1 dl > div::before { left: 0; right: 0; }
+.look1 .piece span, .look1 dt { font-size: 14px; line-height: 24px; } .look1 .pieces .piece svg { top: 13px; bottom: auto; } .look1 .piece small { color: var(--quiet); font-weight: 400; font-size: 14px; }
+.look1 dl > div { position: relative; display: grid; grid-template-columns: 58px minmax(0, 1fr); padding: 8px 0; }
+.inside .look1 .pieces { margin-top: 0; } .inside .look > p { display: none; } .inside .look1 > .piece { display: grid; grid-template-columns: 58px minmax(0, 1fr); padding-block: 8px; } .inside .look1 > .piece.typing { display: block; } .inside .look1 > .piece label { display: grid; grid-template-columns: 58px minmax(0, 1fr); } .inside .look1 > .piece svg { top: 13px; bottom: auto; } .inside .tools { max-width: 260px; }
+
+.slip { padding: 12px 12px 8px; border-radius: 8px; background: var(--soft); } .slip > p { color: #4a4456; } .slip .piece:hover { background: #ffffff80; } .slip .typing, .slip .typing:hover { background: #fff; }
+.slip .pieces { align-items: start; grid-template-columns: 1fr 1fr; gap: 4px 12px; margin-top: 10px; } .slip .pieces .piece { width: calc(100% + 12px); margin-left: -6px; padding: 4px 6px; } .slip .pieces .piece svg { top: 8px; right: 6px; bottom: auto; } .slip :is(.pieces span, dt) { color: #4a4456; } .slip .pieces b { line-height: 1.35; } .slip .piece small { font-weight: 400; font-size: 14px; }
+.slip dl { grid-template-columns: 1fr 1fr; gap: 8px 12px; margin: 10px 0 6px; } .look2 > dl { grid-template-columns: 1fr 1fr; gap: 10px 12px; margin: 12px 12px 0; } .look2 > dl > div:has(.link) { grid-column: 1 / -1; }
+.slip .typing button { top: 2px; bottom: auto; width: 24px; height: 22px; } .slip .piece.typing button svg { width: 13px; }
+
+.story { margin-top: 12px; font: 400 18px/1.6 var(--book); } .story > * + * { margin-top: 8px; }
+.story .piece { display: inline-block; width: auto; margin: 0; padding: 0 1px; border-radius: 3px; font: inherit; line-height: 1.35; vertical-align: baseline; box-shadow: 0 1px var(--plum); } .story .piece span, .story .piece svg { display: none; } .story .piece b { display: inline; }
+.story .typing { box-shadow: 0 0 0 2px var(--plum); } .story .typing { width: var(--wide); } .story .typing input { width: 100%; font: inherit; font-weight: 600; } .story .typing button { display: none; }
+.look3 .tools { display: flex; gap: 20px; } .look3 .tools button { height: auto; padding: 4px 0; border: 0; background: none; font-size: 15px; font-weight: 400; text-decoration: underline; text-underline-offset: 4px; } .look3 .tools button:hover { background: none; text-decoration-thickness: 2px; }
+
+.tries { position: fixed; right: 12px; bottom: 12px; z-index: 2; display: flex; align-items: center; gap: 4px; padding: 5px 5px 5px 12px; border: 1px solid #c9c4d2; border-radius: 6px; background: #fff; font-size: 14px; } .tries[hidden] { display: none; }
+.tries button { width: 28px; height: 28px; border: 0; border-radius: 4px; background: none; font-weight: 600; } .tries [aria-pressed=true] { background: var(--ink); color: #fff; }
