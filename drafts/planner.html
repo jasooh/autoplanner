@@ -1049,6 +1049,10 @@
   let tour;
   const practice = () => items.find((i) => !tour.had.has(i.id));
   const second = () => sorted().find((i) => i.day > TODAY)?.id;
+  // What it can show her in Needs attention: work with no exact day, and work
+  // with two. Those steps are left out if she has settled them all.
+  const vague = () => wanted().find((n) => pending(n) && !n.two && options(n).length);
+  const split = () => wanted().find((n) => pending(n) && n.two && !n.clash);
   const lessonPlan = [
     { title: "Hey Isabella!", text: "This planner was made just for you, let's go through your dashboard together.", next: "Let's go" },
     { on: ".top .check", title: "This is the big one", text: "It gets all your deadlines, test dates and seats in one go. Give it a press!", done: () => book.matches(":popover-open") },
@@ -1069,23 +1073,44 @@
       [...$(".extend").querySelectorAll("[data-to]:not(:disabled)")].slice(0, 3).at(-1).click(); await wait(500); $('.extend [data-end="yes"]').click();
     } },
     { on: "#tab-calendar", title: "Rather see your week?", text: "Click Calendar. Your classes are on there too.", done: () => tab === "calendar", rest: 1300 },
-    { on: "#tab-attention", title: "Some dates need you", text: "Click Needs attention. If a date is missing, or two places disagree, it waits here for you to pick.", done: () => tab === "attention", rest: 1300 },
-    { on: ".replay", title: "That's it, you're all set!", text: "I took your practice quiz off the list. If you ever want to do this again, it's right here.", next: "Done", start: () => tidy() },
+    { on: "#tab-attention", title: "Some dates need you", text: "The planner never guesses a date. If it isn't sure, it asks you in Needs attention. Click it to see.", done: () => tab === "attention", rest: 700 },
+    { when: vague, on: () => `#attention .hint`, all: true, title: "Pick the day",
+      text: () => `Outline only says “${needs.find((n) => n.id === tour.need).says}” for ${clean(needs.find((n) => n.id === tour.need).title)}, so those days are purple. Click the one it's due.`,
+      start: () => { tour.need = at = vague().id; sheet = undefined; }, done: () => item(tour.need), help: () => target().querySelector(".cover").click() },
+    { when: () => $(".timer").matches(":popover-open"), on: ".timer", title: "And what time?", text: "Pick one. If you don't know yet, No time is fine.", done: () => !$(".timer").matches(":popover-open"), rest: 700, help: () => $(".timer [data-time]").click() },
+    { when: () => item(tour.need), on: () => `#attention li:has([data-at="${tour.need}"])`, title: "Sorted!", text: "It's on your list and calendar now, and there's one less thing waiting. Picked the wrong day? Undo brings it back." },
+    { when: split, on: () => `[data-at="${tour.two}"]`, title: "Two different dates?", text: () => `Sometimes two places disagree. Click ${clean(split().title)} to see both.`, start: () => { tour.two = split().id; }, done: () => tour.hit },
+    { when: () => tour.two, on: "#attention .hint", all: true, title: "You pick the right one", text: () => `${options(split())[0][1]} says one day and ${options(split())[1][1]} says the other. Click the one you trust, and that's the date the planner keeps.`,
+      done: () => !split() || split().id !== tour.two, rest: 1100, help: () => target().querySelector(".cover").click() },
+    { when: () => $("#attention .notice"), on: "#attention .notice", title: "Couldn't get in?", text: "If a class couldn't be read, it says so here. Press Check for changes to try again, or have a look on the site yourself." },
+    { on: ".replay", title: "That's it, you're all set!", text: "Everything we practised with is back the way it was. If you ever want to do this again, it's right here.", next: "Done", start: () => tidy() },
   ];
-  const target = () => { const q = tour.step.on; return q && $(typeof q === "function" ? q() : q); };
+  const live = (x) => typeof x === "function" ? x() : x;
+  const targets = () => { const q = live(tour.step.on), found = q ? [...document.querySelectorAll(q)] : []; return tour.step.all ? found : found.slice(0, 1); };
+  const target = () => targets()[0];
+  // The space they take up together.
+  const around = () => {
+    const all = targets().map((x) => x.getBoundingClientRect());
+    if (!all.length) return;
+    const left = Math.min(...all.map((r) => r.left)), top = Math.min(...all.map((r) => r.top)), right = Math.max(...all.map((r) => r.right)), bottom = Math.max(...all.map((r) => r.bottom));
+    return { left, top, right, bottom, width: right - left, height: bottom - top };
+  };
   // Puts her page back the way it was.
   function tidy() {
+    const two = needs.find((n) => n.id === tour.two);
+    if (two && !pending(two)) unanswer(two.id);
+    tour.two = undefined;
     for (let k = items.length; k--;) if (!tour.had.has(items[k].id)) items.splice(k, 1);
     document.querySelectorAll(".picker:popover-open").forEach((b) => b.hidePopover());
     clearTimeout(fade); $(".toast").hidden = true; shut = true;
     if (line.open) shutLine();
-    ({ only, chosen, view, month, week } = tour.was);
+    ({ only, chosen, view, month, week, at, sheet } = tour.was);
     go("list", () => { tab = "list"; draw(); }); scrollTo({ top: 0 });
   }
   function begin() {
     if (tour) return;
     if (adding) stop();
-    tour = { n: -1, had: new Set(items.map((i) => i.id)), was: { only, chosen, view, month, week } };
+    tour = { n: -1, had: new Set(items.map((i) => i.id)), was: { only, chosen, view, month, week, at, sheet } };
     only = ""; shut = true; go("list", () => { tab = "list"; draw(); });
     card.hidden = false; card.innerHTML = '<div class="book"><div class="leaf"></div></div><div class="way"><i></i></div>';
     step(0); requestAnimationFrame(watch);
@@ -1099,10 +1124,11 @@
   function step(n) {
     const back = n < tour.n, first = tour.n < 0;
     tour.step?.leave?.();
+    while (lessonPlan[n].when && !lessonPlan[n].when()) n += back ? -1 : 1;
     tour.n = n; tour.hit = false; tour.busy = false; tour.gone = 0; tour.since = performance.now(); clearTimeout(fade); $(".toast").hidden = true; const now = tour.step = lessonPlan[n];
     now.start?.(); if (now.start) draw();
     const paint = () => {
-      card.querySelector(".leaf:not(.leaving)").innerHTML = `<h2>${now.title}</h2><p>${now.text}</p><div class="acts">${n < lessonPlan.length - 1 ? '<button class="link" data-end>Skip tutorial</button>' : ""}
+      card.querySelector(".leaf:not(.leaving)").innerHTML = `<h2>${now.title}</h2><p>${live(now.text)}</p><div class="acts">${n < lessonPlan.length - 1 ? '<button class="link" data-end>Skip tutorial</button>' : ""}
         ${now.done ? '<button class="plain" data-help>Do it for me</button>' : `<button class="check" data-next>${now.next ?? "Next"}</button>`}</div>`;
     };
     first ? paint() : turn(".tour .leaf:not(.leaving)", paint, back);
@@ -1120,7 +1146,7 @@
   function watch() {
     if (!tour) return;
     requestAnimationFrame(watch);
-    const { step: now, n } = tour, at = target(), r = at?.getBoundingClientRect(), seen = r?.width > 0;
+    const { step: now, n } = tour, r = around(), seen = r?.width > 0;
     if (now.done?.() && !tour.busy) { tour.busy = true; ring.classList.add("rest"); setTimeout(() => { if (tour?.n === n) { ring.classList.remove("rest"); step(n + 1); } }, now.rest ?? 450); }
     // She closed what this step is about: ask for it again.
     if (now.lost && !seen && !tour.busy && !tour.helping) { if (++tour.gone > 30) return step(n - now.lost); } else tour.gone = 0;
@@ -1151,7 +1177,7 @@
   for (const kind of ["pointerdown", "click"]) addEventListener(kind, (e) => {
     if (!tour) return;
     if (e.target.closest(".tour")) { if (kind === "pointerdown") e.stopImmediatePropagation(); return; }
-    const at = target(), inside = at?.contains(e.target) || e.target === at;
+    const inside = targets().some((x) => x.contains(e.target));
     if (e.target.closest(".picker") || tour.helping || (inside && tour.step.done && !tour.busy)) { if (inside && kind === "click") tour.hit = true; return; }
     e.preventDefault(); e.stopImmediatePropagation();
     if (inside && kind === "click" && !tour.step.done) card.querySelector("[data-next]").click();
