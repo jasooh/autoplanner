@@ -111,7 +111,7 @@ table{border-collapse:collapse;width:100%}td:first-child{width:11rem}h2{margin-t
 summary{cursor:pointer;margin:.6rem 0;font-weight:600}
 </style><h1>Outline debug report</h1>
 <p><span class=read>Green</span> became a deadline.
-<span class=shown>Yellow</span> is shown under “Also in your outlines”.
+<span class=shown>Yellow</span> is shown under “Might be a deadline”.
 <span class=bad>Red</span> has a date but was left out. Look here first.
 Grey has no date the app knows.</p>";
 

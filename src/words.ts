@@ -113,15 +113,25 @@ export function boxes(at: string, allDay: boolean): { day: string; time: string 
   return { day: `${parts.year}-${parts.month}-${parts.day}`, time: allDay ? "" : `${parts.hour}:${parts.minute}` };
 }
 
-/** An all-day deadline lasts until the day ends in Toronto. If two sources
- * disagree, it is past only when both dates are. */
-export function isPast(m: Merged, now: Date): boolean {
-  const passed = ({ due_at, all_day }: { due_at: string; all_day: boolean }) => {
-    const due = new Date(due_at);
-    return due < now && !(all_day && DAY.format(due) === DAY.format(now));
-  };
-  const { due_at, all_day } = m.deadline;
-  return due_at !== null && passed({ due_at, all_day }) && (!m.other_date || passed(m.other_date));
+type DueDate = { due_at: string; all_day: boolean };
+const dates = (m: Merged): DueDate[] => [
+  ...(m.deadline.due_at ? [{ due_at: m.deadline.due_at, all_day: m.deadline.all_day }] : []),
+  ...(m.other_date ? [m.other_date] : []),
+];
+/** An all-day deadline lasts until the day ends in Toronto. */
+const passed = ({ due_at, all_day }: DueDate, now: Date) => {
+  const due = new Date(due_at);
+  return due < now && !(all_day && DAY.format(due) === DAY.format(now));
+};
+/** If two sources disagree, a deadline is past only when both dates are. */
+export const isPast = (m: Merged, now: Date) =>
+  m.deadline.due_at !== null && dates(m).every((d) => passed(d, now));
+
+/** The date to list a deadline under. If two sources disagree, that is the
+ * earliest one that hasn't passed, so that she never finds out too late. */
+export function upcoming(m: Merged, now: Date): DueDate {
+  const all = dates(m).sort((a, b) => a.due_at.localeCompare(b.due_at));
+  return all.find((d) => !passed(d, now)) ?? all[0];
 }
 
 const SOURCES: Record<string, string> = { Crowdmark: "Crowdmark", Outline: "The outline", Odyssey: "The exam schedule" };
@@ -147,16 +157,8 @@ export function span(at: string, now: Date): string {
   return ["This week", "Next week"][weekNumber(due) - weekNumber(today)] ?? "Later";
 }
 
-type DueDate = { due_at: string; all_day: boolean };
-/** The date to list a deadline under. If two sources disagree and the first
- * date has passed, that is the other one. */
-export function upcoming(m: Merged, now: Date): DueDate {
-  const own = { due_at: m.deadline.due_at!, all_day: m.deadline.all_day };
-  return m.other_date && isPast({ ...m, other_date: null }, now) ? m.other_date : own;
-}
-
 /** The time in the list. Only the start, for something written in person. */
-export const clock = ({ due_at, all_day }: DueDate) => (all_day ? "Any time" : time(due_at));
+export const clock = ({ due_at, all_day }: DueDate) => (all_day ? "No time given" : time(due_at));
 
 /** Everything known about a deadline, as names and lines. */
 export function facts(m: Merged, own: boolean, now: Date): [string, string[]][] {
@@ -220,8 +222,20 @@ const list = (words: string[]) =>
 export function courseProblem(c: CourseReport): string | null {
   const parts = [...new Set(c.problems.map((t) => PARTS[t.part]))];
   const outline = c.problems.find((t) => t.part === "Outline");
-  const why = outline ? ` ${OUTLINE_WHY[outline.problem]}` : "";
-  return parts.length ? `${c.course}: ${list(parts)} couldn't be checked.${why}` : null;
+  const other = c.problems.find((t) => t.part !== "Outline");
+  const why = [
+    other && siteWhy(other.problem, other.part === "Crowdmark" || other.part === "Odyssey" ? other.part : "LEARN"),
+    outline && OUTLINE_WHY[outline.problem],
+  ].filter((s) => !!s).join(" ");
+  return parts.length ? `${c.course}: ${list(parts)} couldn't be checked, so something may be missing. ${why}` : null;
+}
+
+/** Why a site gave nothing for a course, and what to do about it. */
+function siteWhy(problem: Problem, site: string): string {
+  if (problem === "SignedOut") return `You were signed out of ${site}.`;
+  if (problem === "Offline") return `${site} couldn't be reached. Check your internet connection, then try again.`;
+  if (problem === "Down") return `${site} isn't responding. Try “Check for changes” later.`;
+  return `The app couldn't read what ${site} sent. Look in ${site} yourself.`;
 }
 
 const OUTLINE_WHY: Record<Problem, string> = {
