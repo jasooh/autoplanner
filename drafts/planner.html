@@ -21,8 +21,8 @@
 </div>
 <div class="stage"><div class="page">
 <div class="filter" role="group" aria-label="Classes"></div>
-<form class="line" hidden></form>
 <main>
+  <form class="line" hidden></form>
   <section id="list" role="tabpanel" aria-labelledby="tab-list"></section>
   <section id="calendar" role="tabpanel" aria-labelledby="tab-calendar"></section>
   <section id="attention" role="tabpanel" aria-labelledby="tab-attention">
@@ -37,6 +37,7 @@
 <div class="picker checking" popover role="dialog" aria-label="Checking for changes"></div>
 <div class="picker help" popover="manual" role="dialog" aria-label="How adding works"></div>
 <div class="toast" role="status" hidden></div>
+<div class="tries" role="group" aria-label="Draft version"></div>
 <script type="module">
   import "cally";
   import { busy, date, days, items, lessons, lessonsOn, plus, sorted as byDay, TERM, TODAY, weekday } from "./demo.js";
@@ -83,6 +84,11 @@
   // Each fact in the details can be changed on its own. `editing` is the one
   // that is open now.
   const line = { fixed: {}, asked: [] };
+  // Where the classes go beside the list. 1: tabs on the edge of the page.
+  // 2: names, with the details under the row she clicks. 3: names, and rows
+  // with only what she needs.
+  let side = +(query.get("side") ?? 1), shut = true;
+  const under = () => narrow.matches || (side === 2 && tab === "list");
   let editing, adding, binOpen = false;
   const timed = (i) => i.time !== "Any time";
   const pen = '<svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 13.5l.7-3L11 2.7l2.3 2.3-7.8 7.8z"/></svg>';
@@ -131,15 +137,17 @@
     ${fact("When", `${weekday(l.day)}, ${date(l.day)}<br>${oclock(l.from)} to ${oclock(l.to)}`)}
     ${fact("Room", l.room)}${fact("Every week", often(l))}${fact("Times from", "Outline")}</dl>`;
 
-  const row = (i) => `<li><button data-id="${i.id}" data-course="${i.course}" aria-pressed="${i.id === chosen}">
+  const row = (i, again) => `<li${again ? ' class="again"' : ""}><button data-id="${i.id}" data-course="${i.course}" aria-pressed="${i.id === chosen && !(under() && shut)}">
       <span class="day">${weekday(i.day, "short")}, ${date(i.day)}</span>
       <span class="course${colour(i)}">${i.course}</span>
       <span class="what"><strong>${clean(i.title)}</strong>${i.test ? `<span class="place">${seat(i)}</span>` : ""}${i.two && !i.picked ? '<span class="flag">Two dates found</span>' : ""}</span>
       <span class="time">${i.time === "Any time" ? "No time given" : `${starts(i)}${i.time.includes(" to ") ? `<small>to ${i.time.split(" to ")[1]}</small>` : ""}`}</span><span class="away">${!days(i.day) ? until(i) : away(days(i.day))}</span></button>
-    ${narrow.matches && i.id === chosen ? `<div class="detail inside">${full(i)}</div>` : ""}</li>`;
-  const list = (all) => !all.length ? `<p class="empty">Nothing left${only ? ` for ${only}` : ""}</p>${bin()}` : `<div class="heads" aria-hidden="true"><span>Date</span><span>Class</span><span>Work</span><span class="time">Time</span><span class="away">Time left</span></div>` + groups.map(([name, fits]) => {
+    ${under() && !shut && i.id === chosen ? `<div class="detail inside">${full(i)}</div>` : ""}</li>`;
+  const plusButton = '<button class="add" data-add="">+ Add</button>';
+  const list = (all) => (line.open ? "" : plusButton) + rowsOf(all);
+  const rowsOf = (all) => !all.length ? `<p class="empty">Nothing left${only ? ` for ${only}` : ""}</p>${bin()}` : groups.map(([name, fits]) => {
     const here = all.filter((i) => fits(days(i.day)));
-    return here.length ? `<h2>${name}</h2><ul class="rows${name === "Today" ? " hot" : ""}">${here.map(row).join("")}</ul>` : "";
+    return here.length ? `<h2>${name}</h2><ul class="rows${name === "Today" ? " hot" : ""}">${here.map((i, n) => row(i, here[n - 1]?.day === i.day)).join("")}</ul>` : "";
   }).join("") + bin();
   // Deleted entries, out of the way at the bottom, until she wants one back.
   const bin = () => {
@@ -168,7 +176,7 @@
 
   const head = (name, first, last) => `<div class="month"><h2>${name}</h2>
     <div class="views" role="group" aria-label="Show">${["week", "month"].map((v) => `<button data-view="${v}" aria-pressed="${v === view}">${v === "week" ? "Week" : "Month"}</button>`).join("")}</div>
-    <button data-step="-1" ${first ? "disabled" : ""}>Previous</button><button data-step="1" ${last ? "disabled" : ""}>Next</button></div>`;
+    <button data-step="-1" ${first ? "disabled" : ""}>Previous</button><button data-step="1" ${last ? "disabled" : ""}>Next</button>${plusButton}</div>`;
 
   // Work due sits above the day. Classes and tests sit at their hours.
   function calendarWeek(all) {
@@ -350,11 +358,12 @@
   function filter() {
     const box = $(".filter");
     const typing = tab === "list" && line.open;
-    box.hidden = tab === "attention" || typing;
+    box.hidden = tab === "attention";
     box.innerHTML = `<button data-class="" aria-pressed="${!only}">All classes</button>${
-      courses.map((c, n) => `<button data-class="${c}" class="c${n}" aria-pressed="${c === only}">${c}</button>`).join("")}<button class="add" data-add="">+ Add</button>`;
+      courses.map((c, n) => `<button data-class="${c}" class="c${n}" aria-pressed="${c === only}">${c}</button>`).join("")}`;
     $(".line").hidden = !typing;
     if (!typing) hush();
+    for (const k of [1, 2, 3]) $(".page").classList.toggle(`side${k}`, k === side && !narrow.matches && (tab === "list" || (tab === "calendar" && side === 1)));
   }
 
   function draw() {
@@ -378,11 +387,17 @@
       t.setAttribute("aria-selected", on); t.tabIndex = on ? 0 : -1;
       $(`#${t.getAttribute("aria-controls")}`).hidden = !on;
     }
-    $("main > .detail").hidden = tab === "attention" || (tab === "list" && narrow.matches);
+    $("main > .detail").hidden = tab === "attention" || (tab === "list" && under());
     $("main > .detail").classList.toggle("first", !!adding); ghost();
     $("main").className = tab;
+    $(".tries").hidden = tab !== "list";
+    $(".tries").innerHTML = `Classes ${[1, 2, 3].map((k) => `<button data-try="${k}" aria-pressed="${k === side}">${k}</button>`).join("")}`;
     underline();
   }
+  $(".tries").onclick = ({ target }) => {
+    if (!target.dataset.try) return;
+    side = +target.dataset.try; shut = true; draw(); $(`[data-try="${side}"]`).focus({ preventScroll: true });
+  };
   const grid = "#calendar > :is(.week, table)";
   const show = (day) => { month = day.slice(0, 7); week = monday(day); };
   const open = (name) => {
@@ -529,7 +544,7 @@
     if (due) {
       const i = items.find((x) => x.id === +due);
       if (only !== i.course) only = "";
-      go("list", () => { tab = "list"; chosen = i.id; draw(); }); details();
+      go("list", () => { tab = "list"; chosen = i.id; shut = false; draw(); }); details();
       return $(`#list [data-id="${due}"]`).focus();
     }
     if (!id) return;
@@ -582,7 +597,14 @@
       const same = $(`[data-step="${step}"]`); (same.disabled ? $(`[data-step="${-step}"]`) : same).focus();
       return;
     }
-    chosen = +id || id; draw(); details();
+    if (tab === "list" && under()) {
+      // The details open under the row. The row itself stays where it is.
+      const at = () => $(`#list [data-id="${id}"]`).getBoundingClientRect().top, was = at(), top = () => $("#list").getBoundingClientRect().top, from = top(), before = places();
+      shut = chosen === +id && !shut; chosen = +id; draw();
+      scrollBy(0, at() - was); slide(before, from - top());
+    } else chosen = +id || id;
+    if (!(tab === "list" && under())) draw();
+    details();
     $(`#${tab} [data-id="${chosen}"]`).focus({ preventScroll: true });
     if (tab !== "list" && narrow.matches) $("main > .detail").scrollIntoView({ block: "nearest" });
   });
@@ -598,13 +620,13 @@
   }
   function remove(id) {
     const i = item(id), all = sorted().filter((x) => !only || x.course === only), n = all.indexOf(i);
-    editing = undefined; i.gone = true; chosen = (all[n + 1] ?? all[n - 1])?.id; draw(); details();
+    editing = undefined; i.gone = true; shut = true; chosen = (all[n + 1] ?? all[n - 1])?.id; draw(); details();
     toast(`${clean(i.title)} deleted`, () => putBack(id));
     ($(`#${tab} [data-id="${chosen}"]`) ?? $(".filter button")).focus({ preventScroll: true });
   }
   function putBack(id) {
     const i = item(id);
-    $(".toast").hidden = true; delete i.gone; chosen = id;
+    $(".toast").hidden = true; delete i.gone; shut = true; chosen = id;
     if (only && only !== i.course) only = "";
     reveal(i); details(); land(id);
   }
@@ -625,6 +647,15 @@
     const top = $("#list").getBoundingClientRect().top;
     return new Map([...document.querySelectorAll("#list > h2, #list > ul:not(.bin ul) > li")].map((n) => [n.querySelector("[data-id]")?.dataset.id ?? n.textContent, n.getBoundingClientRect().top - top]));
   };
+  // Rows glide from where they were.
+  function slide(before, scrolled, skip) {
+    const now = places(), runs = [];
+    if (!still.matches) for (const n of document.querySelectorAll("#list > h2, #list > ul > li")) {
+      const key = n.querySelector("[data-id]")?.dataset.id ?? n.textContent, moved = before.get(key) - now.get(key) + scrolled;
+      if (key !== String(skip) && Math.abs(moved) > .5) runs.push(n.animate([{ transform: `translateY(${moved}px)` }, {}], { duration: 260, easing: "cubic-bezier(.2, .7, .2, 1)" }));
+    }
+    return runs;
+  }
   async function arrive(id, before) {
     const at = $(`#list [data-id="${id}"]`), item = at.closest("li"), soft = "cubic-bezier(.2, .7, .2, 1)";
     const glow = (ms) => at.animate([{ backgroundColor: at.closest(".hot") ? "#8463cc" : "#b7a0ee" }, {}], { duration: ms, easing: "ease-out" });
@@ -633,11 +664,7 @@
       if (hidden) at.scrollIntoView({ block: "center" });
       return glow(1500);
     }
-    const now = places(), held = [];
-    for (const n of document.querySelectorAll("#list > h2, #list > ul > li")) {
-      const key = n.querySelector("[data-id]")?.dataset.id ?? n.textContent, moved = before.get(key) - now.get(key);
-      if (key !== String(id) && moved) held.push(n.animate([{ transform: `translateY(${moved}px)` }, {}], { duration: 260, easing: soft }));
-    }
+    const held = slide(before, 0, id);
     held.push(item.animate([{ opacity: 0, transform: "translateY(-10px)" }, {}], { duration: 260, easing: soft }));
     held.forEach((a) => a.pause());
     if (hidden) {
@@ -699,7 +726,7 @@
       ...(a.test ? { test: true, room: a.room?.trim() || undefined, seat: a.seat?.trim() || undefined } : {}) });
     adding = undefined;
     if (only && only !== a.course) { only = ""; before &&= new Map(); }
-    chosen = id; reveal(a); before ? arrive(id, before) : land(id);
+    chosen = id; shut = true; reveal(a); before ? arrive(id, before) : land(id);
   }
   document.addEventListener("input", ({ target }) => {
     if (!adding || !target.closest(".new")) return;
@@ -821,7 +848,7 @@
   }
   function shutLine() {
     line.open = false; line.fixed = {}; line.asked = []; read = {}; $(".line input").value = ""; parts();
-    if (tab === "list") { draw(); $(".filter .add").focus({ preventScroll: true }); }
+    if (tab === "list") { draw(); $(`#${tab} .add`).focus({ preventScroll: true }); }
   }
   let read = {};
   $(".line input").oninput = ({ target }) => {
@@ -910,9 +937,9 @@
     if (part === "day") return choose(link, a.day && free(a.day) ? a.day : undefined, (day) => { line.fixed.day = day; back(); });
     clockFor(link, { course: a.course, time: spoken(a.from, a.to), test: a.test }, (time) => { line.fixed.from = field(minutes({ time })); line.fixed.to = field(ends({ time })); back(); });
   };
-  $(".line").onclick = ({ target }) => { const part = target.closest("[data-part]")?.dataset.part; if (part === "title") $(".line input").focus(); else if (part) fix(part); };
+  $(".line").onclick = (e) => { e.stopPropagation(); const { target } = e, part = target.closest("[data-part]")?.dataset.part; if (part === "title") $(".line input").focus(); else if (part) fix(part); };
   $(".line").onsubmit = (e) => {
-    e.preventDefault();
+    e.preventDefault(); e.stopPropagation();
     const a = typed();
     if (!a.title) { line.asked.push("title"); parts(); return $(".line input").focus(); }
     if (!a.course) return fix("course");
