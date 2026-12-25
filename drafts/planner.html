@@ -60,7 +60,7 @@
   let only = "";
   // Only days left in the term can be picked.
   const soonest = TODAY > TERM.first ? TODAY : TERM.first;
-  const narrow = matchMedia("(max-width: 820px)");
+  const narrow = matchMedia("(max-width: 919px)");
   const tabs = [...document.querySelectorAll("[role=tab]")];
   const groups = [["Today", (n) => n < 1], ["This week", (n) => n > 0 && n < 7], ["Next week", (n) => n > 6 && n < 14], ["Later", (n) => n > 13]];
   let tab = "list", chosen = 20, view = "week", month = TODAY.slice(0, 7), week = TODAY;
@@ -118,7 +118,9 @@
   // and `ask` is a day she asked for, which counts for nothing until approved.
   const dated = (day) => `${weekday(day, "short")}, ${date(day)}`;
   const base = (i) => i.ext ?? i.day;
-  const extended = (i) => `${i.ext ? `<div class="deal"><p><span>Extended</span>Was due ${dated(i.ext)}</p><button class="link" data-deal="back">Undo</button></div>` : ""}
+  // `clash` is a new date published after she got an extension. Hers stays
+  // until she says otherwise.
+  const extended = (i) => i.clash ? `<div class="deal"><p><span>${i.from} now says</span>${dated(i.clash)}</p><button data-deal="keep">Keep ${date(i.day)}</button><button data-deal="use">Use ${date(i.clash)}</button></div>` : `${i.ext ? `<div class="deal"><p><span>Extended</span>Was due ${dated(i.ext)}</p><button class="link" data-deal="back">Undo</button></div>` : ""}
     ${i.ask ? `<div class="deal"><p><span>Asked for</span>${dated(i.ask)}</p><button data-deal="yes">Approved</button><button data-deal="no">Not approved</button></div>`
       : i.two && !i.picked || i.day >= TERM.last ? "" : `<button class="longer" data-deal="new">Extension</button>`}`;
   // What the source said, for anything she changed.
@@ -145,7 +147,7 @@
   const row = (i) => `<li><button data-id="${i.id}" data-course="${i.course}" aria-pressed="${i.id === chosen && !(under() && shut)}">
       <span class="day">${weekday(i.day, "short")}, ${date(i.day)}</span>
       <span class="course${colour(i)}">${i.course}</span>
-      <span class="what"><strong>${clean(i.title)}</strong>${i.test ? `<span class="place">${seat(i)}</span>` : ""}${i.two && !i.picked ? '<span class="flag">Two dates found</span>' : ""}${i.ext ? `<span class="moved">Extended, was ${date(i.ext)}</span>` : ""}${i.ask ? `<span class="moved">Asked for ${dated(i.ask)}</span>` : ""}</span>
+      <span class="what"><strong>${clean(i.title)}</strong>${i.test ? `<span class="place">${seat(i)}</span>` : ""}${i.two && !i.picked ? '<span class="flag">Two dates found</span>' : ""}${i.clash ? `<span class="flag">${i.from} now says ${date(i.clash)}</span>` : i.ext ? `<span class="moved">Extended, was ${date(i.ext)}</span>` : ""}${i.ask ? `<span class="moved">Asked for ${dated(i.ask)}</span>` : ""}</span>
       <span class="time">${i.time === "Any time" ? "No time given" : `${starts(i)}${i.time.includes(" to ") ? `<small>to ${i.time.split(" to ")[1]}</small>` : ""}`}</span><span class="away">${!days(i.day) ? until(i) : away(days(i.day))}</span></button>
     ${under() && !shut && i.id === chosen ? `<div class="detail inside">${full(i)}</div>` : ""}</li>`;
   const plusButton = '<button class="add" data-add="">+ Add</button>';
@@ -301,15 +303,23 @@
     { id: 12, course: "SE 101", title: "Final presentation", says: "To be announced", days: [] },
   ];
   const item = (id) => items.find((i) => i.id === id);
-  const pending = (n) => n.two ? !item(n.id).picked : !item(n.id);
+  // Either answer to a changed date. The published one is what it "was" now.
+  const decide = (i, day) => {
+    needs.find((n) => n.clash && n.id === i.id).before = { day: i.day, ext: i.ext, clash: i.clash };
+    if (i.was) i.was.day = i.clash;
+    return { day, ext: day === i.clash ? undefined : i.clash, clash: undefined };
+  };
+  const pending = (n) => n.clash ? !!item(n.id).clash : n.two ? !item(n.id).picked : !item(n.id);
   function answer(id, day) {
     const n = needs.find((x) => x.id === id), i = item(id);
-    if (i) { i.day = day; if (n.two) i.picked = true; }
+    if (n.clash) Object.assign(i, decide(i, day));
+    else if (i) { i.day = day; if (n.two) i.picked = true; }
     else items.push({ id, day, time: "Any time", course: n.course, title: n.title, from: "you" });
     chosen = id;
   }
   function unanswer(id) {
     const n = needs.find((x) => x.id === id);
+    if (n.clash) return Object.assign(item(id), n.before);
     if (item(id).ext) item(id).day = item(id).ext;
     delete item(id).ext; delete item(id).ask;
     if (n.two) { if (item(id).was) restore(id); item(id).picked = false; item(id).day = n.two[0][1]; }
@@ -322,7 +332,7 @@
     // A new day for something extended changes the extension, not the source's date.
     if (i.ext && keys.includes("day")) {
       i.day = to.day; keys.splice(keys.indexOf("day"), 1);
-      if (i.day === i.ext) delete i.ext;
+      if (i.day === (i.clash ?? i.ext)) { delete i.ext; delete i.clash; }
       if (!keys.length) return;
     }
     if (!i.added && (i.from !== "you" || keys.some((k) => k !== "day" && k !== "time"))) i.was ??= { title: i.title, day: base(i), time: i.time, room: i.room, seat: i.seat, picked: i.picked };
@@ -340,7 +350,7 @@
   let at = 10, sheet;
   if (query.has("ask")) tab = "attention";
   const tag = (n) => `<span class="course${colour(n)}">${n.course}</span>`;
-  const source = (n) => n.two ? "LEARN and Outline give different dates" : `Outline says “${n.says}”`;
+  const source = (n) => n.clash ? `${item(n.id).from} now says ${dated(item(n.id).clash)}. Yours is ${dated(item(n.id).day)}` : n.two ? "LEARN and Outline give different dates" : `Outline says “${n.says}”`;
   const options = (n) => n.two ? n.two.map(([from, day]) => [day, from]) : n.days.map((day) => [day]);
   const others = (day, id) => byDay().filter((i) => !i.gone && i.day === day && i.id !== id);
   const set = (n) => { const i = item(n.id); return `<strong>${weekday(i.day, "short")}, ${date(i.day)}${timed(i) ? `, ${i.time}` : ""}</strong>`; };
@@ -517,7 +527,7 @@
   }
   // Puts an answer in place, shows where the entry went, and offers Undo.
   function agree(id, to, quiet) {
-    const i = item(id), was = { day: i.day, ext: i.ext, ask: i.ask }, before = places(), moved = to.day && to.day !== i.day;
+    const i = item(id), was = { day: i.day, ext: i.ext, ask: i.ask, clash: i.clash }, before = places(), moved = to.day && to.day !== i.day;
     editing = undefined; Object.assign(i, to); chosen = id;
     if (tab === "calendar" && moved) show(i.day);
     draw();
@@ -607,7 +617,7 @@
     if (hit.dataset.restore) { restore(+hit.dataset.restore); draw(); return $(`${where()} [data-piece]`)?.focus({ preventScroll: true }); }
     if (hit.dataset.deal) {
       const i = item(chosen), deal = hit.dataset.deal;
-      return deal === "new" ? extend(hit, i) : agree(i.id, deal === "yes" ? { day: i.ask, ext: base(i), ask: undefined } : deal === "no" ? { ask: undefined } : { day: i.ext, ext: undefined });
+      return deal === "new" ? extend(hit, i) : agree(i.id, deal === "keep" ? decide(i, i.day) : deal === "use" ? decide(i, i.clash) : deal === "yes" ? { day: i.ask, ext: base(i), ask: undefined } : deal === "no" ? { ask: undefined } : { day: i.ext, ext: undefined });
     }
     if (part === "day") return choose(hit, item(chosen).day, (day) => saved(chosen, { day }, part));
     if (part === "time") return clockFor(hit, item(chosen), (time) => saved(chosen, { time }, part));
@@ -743,13 +753,13 @@
     stop(); editing = undefined;
     adding = { title: "", course: only, ...seed }; from = link.dataset.add;
     draw();
-    details(); if (narrow.matches) adder().scrollIntoView({ block: "nearest" });
+    move(".new", { opacity: 0, transform: "translateY(-18px)" }, 240); if (narrow.matches) adder().scrollIntoView({ block: "nearest" });
     adder().querySelector("[name=title]").focus({ preventScroll: true });
   }
   function stop() {
     if (!adding) return;
     adding = undefined;
-    draw();
+    draw(); move("main > .detail > *", { opacity: 0, transform: "translateY(10px)" }, 200);
   }
   function refill(focus) {
     adder().innerHTML = addForm(); ghost();
@@ -888,13 +898,29 @@
   };
   const boxed = (inside) => `<div class="field">${inside}</div>`;
   $(".line").innerHTML = `${boxed(`<div class="words"><div class="echo" aria-hidden="true"><span></span></div><input aria-label="Add an entry" placeholder="STAT 230 quiz 4 Fri 5pm" autocomplete="off" spellcheck="false"></div><div class="parts"></div><button type="button" class="how" aria-label="How adding works">?</button>`)}<button class="check">Add</button><button type="button" class="plain">Cancel</button>`;
+  // The list slides down to uncover the card, and back up over it.
+  function roll(change) {
+    const page = $("#list"), card = $(".line"), top = page.getBoundingClientRect().top, main = $("main");
+    const old = !card.hidden && !still.matches && card.cloneNode(true);
+    if (old) {
+      old.className = "line gone"; old.inert = true; old.querySelector("input").value = $(".line input").value;
+      Object.assign(old.style, { left: `${card.offsetLeft}px`, top: `${card.offsetTop}px`, width: `${card.offsetWidth}px` });
+    }
+    change();
+    const by = top - page.getBoundingClientRect().top;
+    if (!by || still.matches || page.hidden) return;
+    if (old) main.append(old);
+    page.animate([{ transform: `translateY(${by}px)` }, { transform: "none" }], { duration: 280, easing: "cubic-bezier(.3, .7, .2, 1)" })
+      .finished.catch(() => {}).then(() => { if (old) old.remove(); });
+  }
   function openLine() {
-    line.open = true; draw(); $(".line input").focus({ preventScroll: true });
-    if (!line.seen) { line.seen = true; example(); }
+    line.open = true; roll(draw); $(".line input").focus({ preventScroll: true });
+    if (!line.seen) { line.seen = true; setTimeout(() => { if (line.open && !$(".line input").value) example(); }, still.matches ? 0 : 320); }
   }
   function shutLine() {
-    line.open = false; line.fixed = {}; line.asked = []; read = {}; $(".line input").value = ""; parts();
-    if (tab === "list") { draw(); $(`#${tab} .add`).focus({ preventScroll: true }); }
+    const reset = () => { line.open = false; line.fixed = {}; line.asked = []; read = {}; $(".line input").value = ""; parts(); draw(); };
+    if (tab !== "list") reset();
+    else { roll(reset); $(`#${tab} .add`).focus({ preventScroll: true }); }
   }
   let read = {};
   $(".line input").oninput = ({ target }) => {
@@ -921,7 +947,7 @@
     if (help.matches(":popover-open")) return;
     help.innerHTML = `<button class="clip" aria-label="Play the example again. Typing ${clips[0]} adds “Quiz 4” for STAT 230 on Friday at 5 p.m."><span class="scene" aria-hidden="true"></span><i></i></button>`;
     help.firstElementChild.onclick = play;
-    beside(help, $(".line .field").getBoundingClientRect()); play();
+    beside(help, $(".line").getBoundingClientRect()); play();
   }
   async function play() {
     const mine = ++playing, on = () => mine === playing, nap = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -963,7 +989,7 @@
   document.addEventListener("pointerdown", ({ target }) => {
     if (!target.closest(".help, .how, .line input")) hush();
     // Clicking elsewhere puts an empty line away.
-    if (line.open && tab === "list" && !$(".line input").value.trim() && !target.closest(".line, .picker, a, .top, .tabs")) setTimeout(() => { if (line.open) { line.open = false; draw(); } }, 200);
+    if (line.open && tab === "list" && !$(".line input").value.trim() && !target.closest(".line, .picker, a, .top, .tabs")) setTimeout(() => { if (line.open) { line.open = false; roll(draw); } }, 200);
   });
   addEventListener("keydown", (e) => {
     if (e.key !== "Escape" || !line.open || tab !== "list" || $(".picker:not(.help):popover-open")) return;
@@ -1013,7 +1039,18 @@
   const mark = { yes: '<svg class="mark" viewBox="0 0 16 16" aria-label="Done"><path pathLength="1" d="M2.5 8.5l3.5 3.5 7.5-8"/></svg>', no: '<svg class="mark no" viewBox="0 0 16 16" aria-label="Failed"><path pathLength="1" d="M4 4l8 8M12 4l-8 8"/></svg>' };
   const leaf = (kind, name, lines) => `<div class="leaf${kind}"><h2>${name}</h2>${lines}</div>`;
   const steps = (names) => `<ul>${names.map((n) => `<li><span>${n}</span></li>`).join("")}</ul>`;
-  const news = () => {
+  // In the draft, a check finds a new published date for the first thing she
+  // got an extension for.
+  const changed = () => {
+    const i = sorted().find((x) => x.ext && !x.two && !x.added && x.from !== "you");
+    if (!i || needs.some((n) => n.clash)) return [];
+    i.clash = add(i.ext, add(i.ext, 1) === i.day ? 2 : 1);
+    needs.unshift({ id: i.id, course: i.course, title: i.title, clash: true, get two() { const b = i.clash ? i : this.before; return [[i.from, b.clash], ["Yours", b.day]]; } });
+    at = i.id; sheet = undefined;
+    return [[i, `${i.from} now says ${dated(i.clash)}`]];
+  };
+  const news = () => [...changed(), ...first()];
+  const first = () => {
     if (checks > 1) return [];
     const quiz = item(4);
     if (quiz.was) quiz.was.seat = "B-07";
@@ -1043,7 +1080,7 @@
       await wait(180);
     }
     const found = news(); draw();
-    const said = found.length ? `${found.length} changes` : "Nothing changed";
+    const said = found.length ? `${found.length} change${found.length > 1 ? "s" : ""}` : "Nothing changed";
     turn(".leaf:not(.leaving)", () => {
       $(".leaf").outerHTML = leaf(" end", said, `${found.map(([i, text]) => `<button data-go="${i.id}"><span class="course${colour(i)}">${i.course}</span><b>${clean(i.title)}</b><small>${text}</small></button>`).join("")}
         <p>${tag({ course: "EARTH 121" })} LEARN couldn't be read</p>`);
