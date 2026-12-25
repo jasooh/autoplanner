@@ -34,7 +34,7 @@ pub async fn outlines(
         Access::Window(_) => "through the signed-in window",
     };
     let front = match outline_site::page(access, base, "/viewer/").await {
-        Ok(page) if page.to_lowercase().contains("logout") || page.contains("Log Out") => {
+        Ok(page) if page.contains("/oidc/logout") => {
             "its front page shows you as signed in".to_owned()
         }
         Ok(_) => "<span class=bad>its front page does not show you as signed in</span>".to_owned(),

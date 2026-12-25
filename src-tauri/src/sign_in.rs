@@ -44,7 +44,8 @@ impl Site {
     fn start(self) -> Url {
         match self {
             Site::Learn => self.base(),
-            Site::Outline => self.base().join("/viewer/").expect("a valid address"),
+            // Straight to the sign-in, because the front page may open without it.
+            Site::Outline => self.base().join("/oidc/login/?next=/viewer/").expect("a valid address"),
             Site::Crowdmark => SIGN_IN.parse().expect("a valid address"),
         }
     }
@@ -63,7 +64,7 @@ impl Site {
         let base = self.base();
         match self {
             Site::Learn => whoami(access, &base).await.map(drop),
-            Site::Outline => outline_site::list(access, &base).await.map(drop),
+            Site::Outline => outline_site::signed_in(access, &base).await,
             Site::Crowdmark => crowdmark::read(access, &base).await.map(drop),
         }
     }

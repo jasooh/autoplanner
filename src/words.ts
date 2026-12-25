@@ -133,8 +133,19 @@ const list = (words: string[]) =>
 /** What went wrong with a course, or null if nothing did. */
 export function courseProblem(c: CourseReport): string | null {
   const parts = [...new Set(c.problems.map((t) => PARTS[t.part]))];
-  return parts.length ? `${c.course}: ${list(parts)} couldn't be checked.` : null;
+  const outline = c.problems.find((t) => t.part === "Outline");
+  const why = outline ? ` ${OUTLINE_WHY[outline.problem]}` : "";
+  return parts.length ? `${c.course}: ${list(parts)} couldn't be checked.${why}` : null;
 }
+
+const OUTLINE_WHY: Record<Problem, string> = {
+  SignedOut: "You're not signed in to the outline site.",
+  Offline: "The outline site couldn't be reached.",
+  Down: "The outline site isn't responding.",
+  Refused: "The outline site wouldn't open the outline for you.",
+  Blocked: "The outline site won't share the outline with this app.",
+  Unreadable: "The outline site sent something this app couldn't read.",
+};
 
 const notOnLearn = (state: OnLearn): string | null => {
   if (state === "Open") return null;

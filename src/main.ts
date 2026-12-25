@@ -352,7 +352,7 @@ function listScreen(message?: string) {
     saved.semester || saved.last_checked
       ? button(saved.semester ? "Check for changes" : "Choose your semester", () => run(connect))
       : button("Connect to LEARN", () => connectScreen()),
-    signedOut("Outline") && button("Sign in to the outline site", retry("outline")),
+    all.some((t) => t.part === "Outline" && ["SignedOut", "Refused"].includes(t.problem)) && button("Sign in to the outline site", retry("outline")),
     signedOut("Crowdmark") && button("Sign in to Crowdmark", retry("crowdmark")),
     last !== null && last.courses.length === 0 &&
       text("No courses are ticked for this semester. Press “Change semester or courses” to pick some."),

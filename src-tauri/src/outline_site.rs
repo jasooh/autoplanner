@@ -12,7 +12,7 @@ use tauri::Url;
 
 use crate::access::Access;
 use crate::outline::{parse_outline, Outline, OutlineProblem};
-use crate::session::{get_json, get_page, join, Problem, JSON};
+use crate::session::{get_json, get_page, join, log, Problem, JSON};
 use crate::term::Term;
 use crate::types::course_codes;
 
@@ -61,6 +61,16 @@ async fn search(access: &Access, base: &Url, words: &str) -> Result<Vec<Row>, Pr
 /// search for. It can be empty even for a student with courses.
 pub async fn list(access: &Access, base: &Url) -> Result<Vec<Listed>, Problem> {
     search(access, base, "").await?.into_iter().map(Row::listed).collect()
+}
+
+/// Whether the student is signed in. The site may answer a visitor with an
+/// empty list, so then its front page has to offer signing out.
+pub async fn signed_in(access: &Access, base: &Url) -> Result<(), Problem> {
+    if !list(access, base).await?.is_empty() || page(access, base, "/viewer/").await?.contains("/oidc/logout") {
+        return Ok(());
+    }
+    log(|| "  the outline site's front page doesn't offer signing out".into());
+    Err(Problem::SignedOut)
 }
 
 /// Looks up one course in one semester, by any of its codes. More than one
@@ -167,6 +177,23 @@ mod tests {
         let (access, base) = client(&server);
         assert_eq!(list(&access, &base).await, Err(Problem::SignedOut));
         assert_eq!(read(&access, &base, "/viewer/view/a", term("1269")).await, Err(Problem::SignedOut));
+    }
+
+    #[tokio::test]
+    async fn an_empty_list_alone_does_not_prove_a_sign_in() {
+        let row = r#"[{"term":"1269","courses":"CS 135","title":"","url":null}]"#;
+        let (inside, outside) = (r#"<a href="/oidc/logout/">Log Out</a>"#, r#"<a href="/oidc/login/">Log In</a>"#);
+        for (list, front, expected) in [
+            (row, outside, Ok(())),
+            ("[]", inside, Ok(())),
+            ("[]", outside, Err(Problem::SignedOut)),
+        ] {
+            let server = TestServer::start(move |path| {
+                response("200 OK", "", if path == "/viewer/" { front } else { list })
+            });
+            let (access, base) = client(&server);
+            assert_eq!(signed_in(&access, &base).await, expected, "{list} {front}");
+        }
     }
 
     #[tokio::test]
