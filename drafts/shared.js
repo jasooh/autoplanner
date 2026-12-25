@@ -16,6 +16,7 @@ export function frame(current) {
     check.disabled = true; status.textContent = "Checking...";
     setTimeout(() => { check.disabled = false; status.textContent = "Checked just now. Nothing changed."; }, 1400);
   };
+  if (current === "planner") return;
   const names = [["planner", "Planner"], ["index", "Earlier drafts"]];
   document.body.insertAdjacentHTML("beforeend", `<nav class="drafts" aria-label="Drafts"><span>Drafts with invented data:</span>${
     names.map(([f, n]) => `<a href="${f}.html"${f === current ? ' aria-current="page"' : ""}>${n}</a>`).join("")}</nav>`);

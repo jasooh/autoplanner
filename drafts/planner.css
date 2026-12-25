@@ -15,6 +15,7 @@
 .check, .choices button:not(.link) { font-weight: 600; border: 0; border-radius: 5px; padding: 7px 14px; background: var(--ink); color: #fff; }
 .check:hover { background: var(--plum); }
 .check:disabled { background: var(--quiet); cursor: default; }
+body { padding-bottom: 0; }
 ::selection { background: var(--lilac); }
 html { scroll-padding-top: 90px; }
 button { transition: background-color .15s, border-color .15s, transform .12s; }

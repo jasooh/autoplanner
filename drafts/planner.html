@@ -44,7 +44,8 @@
     return h ? h % 12 * 60 + +m + (half === "p" ? 720 : 0) : 1440;
   };
   const sorted = () => byDay().filter((i) => !nowhere(i)).sort((a, b) => a.day.localeCompare(b.day) || minutes(a) - minutes(b));
-  // The draft can pretend it is another time, or a Mac window.
+  // The draft can pretend it is another time, or a Mac window, from its
+  // address: ?time=970 (minutes since midnight), ?time=none, ?window=mac
   const query = new URLSearchParams(location.search);
   const mac = query.get("window") === "mac";
   const calm = query.get("time") === "none", clock = calm ? 575 : +(query.get("time") ?? 575);
@@ -365,14 +366,6 @@
     draw();
   }, choose, colour);
   frame("planner"); draw(); ask();
-  const link = (name, value, text, on) => {
-    const to = new URLSearchParams(query); to.set(name, value);
-    return `<a href="?${to}"${on ? ' aria-current="true"' : ""}>${text}</a>`;
-  };
-  $(".drafts").insertAdjacentHTML("beforeend", `<span>Pretend it's:</span>${
-    [["575", "9:35 a.m."], ["970", "4:10 p.m."], ["1200", "8:00 p.m."], ["none", "a day with nothing due"]].map(([t, n]) => link("time", t, n, (query.get("time") ?? "575") === t)).join("")}
-    <span>Window:</span>${link("window", "windows", "Windows", !mac)}${link("window", "mac", "Mac", mac)}`);
-
   // The window's own buttons, in the app's top line. Only the middle one works here.
   const shape = (d) => `<svg viewBox="0 0 10 10" width="10" height="10" fill="none" stroke="currentColor" aria-hidden="true"><path d="${d}"/></svg>`;
   $(".top").classList.add(mac ? "mac" : "windows");
