@@ -159,7 +159,7 @@ fn line(e: &Entry) -> String {
 }
 
 fn to(date: &str) -> Action {
-    Action::Date { when: when(date), title: None }
+    Action::Date { when: when(date), title: None, settle: false }
 }
 
 // Dates and times
@@ -438,8 +438,12 @@ fn her_correction_stays_and_a_new_date_asks() {
     // Changing her own date again doesn't answer the question.
     app.act("A3", to("02-02 17:00"));
     assert!(app.a3().contains("clash[LEARN 02-03 23:59]"));
+    let mut other = app.clone();
     app.act("A3", to("02-03 23:59"));
     assert_eq!((app.a3().as_str(), app.mine.len()), ("02-03 23:59", 0));
+    // Unless it is meant as the answer.
+    other.act("A3", Action::Date { when: when("02-01 17:00"), title: None, settle: true });
+    assert_eq!(other.a3(), "02-01 17:00 was 02-03 23:59");
 }
 
 #[test]
@@ -564,7 +568,7 @@ fn a_line_becomes_a_deadline() {
     let mut app = App::with_line(LINE);
     let e = app.entry("Lab 1");
     assert!(e.need.as_ref().is_some_and(|n| n.line && n.days.len() == 1));
-    let answer = |title: &str, d: &str| Action::Date { when: when(d), title: Some(title.into()) };
+    let answer = |title: &str, d: &str| Action::Date { when: when(d), title: Some(title.into()), settle: false };
     assert_eq!(app.refuse("Lab 1", answer(" ", "02-05")), Refused::NoName);
     assert_eq!(app.refuse("Lab 1", to("02-05")), Refused::NoName);
     app.act("Lab 1", answer("Lab report", "02-05"));
@@ -580,7 +584,7 @@ fn a_line_becomes_a_deadline() {
 fn a_line_with_two_dates_stays_until_both_are_used() {
     let mut app = App::with_line(TWO);
     let ask = |app: &App| app.view().iter().filter(|e| e.need.is_some()).cloned().next();
-    let answer = |title: &str, d: &str| Action::Date { when: when(d), title: Some(title.into()) };
+    let answer = |title: &str, d: &str| Action::Date { when: when(d), title: Some(title.into()), settle: false };
     let e = ask(&app).unwrap();
     app.try_to(&e, answer("Midterm 1", "02-05")).unwrap();
     let e = ask(&app).unwrap();
@@ -609,7 +613,7 @@ fn a_line_that_is_no_deadline_can_be_put_away() {
 #[test]
 fn a_line_that_is_published_too_is_listed_once() {
     let mut app = App::with_line(LINE);
-    app.act("Lab 1", Action::Date { when: when("02-05"), title: Some("Lab 1".into()) });
+    app.act("Lab 1", Action::Date { when: when("02-05"), title: Some("Lab 1".into()), settle: false });
     app.check(vec![from(Source::LearnDropbox, "LAB #1", Some("02-05 23:59"))]);
     assert_eq!(app.all(), ["LAB #1 02-05 23:59"]);
     app.check(vec![from(Source::LearnDropbox, "LAB #1", Some("02-19 23:59"))]);
@@ -817,7 +821,7 @@ fn no_date_is_ever_lost_silently() {
                     4 => Action::Keep,
                     5 | 6 if !options(&e).is_empty() => Action::Use(options(&e)[dice.roll(options(&e).len())].clone()),
                     7 => Action::EndExtension,
-                    8 => to(&date(&mut dice)),
+                    8 => Action::Date { when: when(&date(&mut dice)), title: None, settle: dice.roll(2) == 0 },
                     9 => if gone { Action::PutBack } else { Action::Delete },
                     _ => Action::Refuse,
                 };
@@ -832,7 +836,7 @@ fn no_date_is_ever_lost_silently() {
                     Action::Delete => gone = true,
                     Action::PutBack => gone = false,
                     // A new date while a question is open leaves it open.
-                    Action::Date { .. } if !e.clash.is_empty() => {
+                    Action::Date { settle: false, .. } if !e.clash.is_empty() => {
                         if e.ext.is_some() && !extended {
                             decided[0] = decided[1].take();
                         }

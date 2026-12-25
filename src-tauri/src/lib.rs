@@ -865,7 +865,7 @@ mod tests {
     fn actions_are_read_as_the_window_sends_them() {
         let read = |text: &str| serde_json::from_str::<Action>(text).unwrap();
         let when = own::When { day: "2027-02-02".parse().unwrap(), time: Some("17:00".into()), until: None };
-        assert_eq!(read(r#"{"date":{"when":{"day":"2027-02-02","time":"17:00","until":null}}}"#), Action::Date { when: when.clone(), title: None });
+        assert_eq!(read(r#"{"date":{"when":{"day":"2027-02-02","time":"17:00","until":null}}}"#), Action::Date { when: when.clone(), title: None, settle: false });
         assert_eq!(read(r#"{"use":{"day":"2027-02-02","time":"17:00"}}"#), Action::Use(when));
         assert_eq!(read(r#"{"write":{"what":"room","value":""}}"#), Action::Write { what: own::Fact::Room, value: "".into() });
         assert_eq!(read(r#""end_extension""#), Action::EndExtension);

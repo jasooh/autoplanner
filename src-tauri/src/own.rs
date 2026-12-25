@@ -582,6 +582,9 @@ pub enum Action {
         when: When,
         #[serde(default)]
         title: Option<String>,
+        /// It also answers which of the published dates is right: this one.
+        #[serde(default)]
+        settle: bool,
     },
     /// Her instructor agreed to this day.
     Extend(NaiveDate),
@@ -695,7 +698,7 @@ pub fn change(
     };
     match action {
         Action::Write { what, value } => write(&mut r, m, *what, value)?,
-        Action::Date { when, .. } => {
+        Action::Date { when, settle, .. } => {
             let at = At::read(when, term).ok_or(Refused::BadDate)?;
             r.later = None;
             match (&r.ext, d.base) {
@@ -715,6 +718,10 @@ pub fn change(
                         r.date = Some(Dated { at, seen: seen(before.as_ref()) });
                     }
                 }
+            }
+            let now = dates(m, Some(&r));
+            if *settle && !now.clash.is_empty() {
+                keep(&mut r, m, &now, said);
             }
         }
         Action::Extend(day) | Action::Ask(day) => {
@@ -750,21 +757,7 @@ pub fn change(
             if d.clash.is_empty() {
                 return Err(Refused::Changed);
             }
-            // It has moved past her extension, which is then only a date of hers.
-            // Her own date below an extension is still to be asked about.
-            match (&mut r.ext, &mut r.date) {
-                (Some(x), _) => {
-                    x.at = d.now.unwrap_or(x.at);
-                    x.from = at_of(m, &d.clash[0]);
-                    x.seen = said.clone();
-                    if x.at.day() <= x.from.day() {
-                        r.date = Some(Dated { at: x.at, seen: said });
-                        r.ext = None;
-                    }
-                }
-                (None, Some(date)) => *date = Dated { at: d.now.unwrap_or(date.at), seen: said },
-                (None, None) => return Err(Refused::Changed),
-            }
+            keep(&mut r, m, &d, said);
         }
         Action::Use(when) => {
             let picked = d.clash.iter().chain(&d.sites).find(|s| {
@@ -825,6 +818,23 @@ pub fn change(
     Ok((r_id, (!r.is_void()).then_some(r)))
 }
 
+/// What she has stays, although a site now gives another date.
+fn keep(r: &mut Mine, m: Option<&Merged>, d: &Dates, said: Vec<SourceDate>) {
+    // Her own date below an extension is still to be asked about.
+    if let Some(x) = &mut r.ext {
+        x.at = d.now.unwrap_or(x.at);
+        x.from = at_of(m, &d.clash[0]);
+        x.seen = said.clone();
+        // It has moved past her extension, which is then only a date of hers.
+        if x.at.day() <= x.from.day() {
+            r.date = Some(Dated { at: x.at, seen: said });
+            r.ext = None;
+        }
+    } else if let Some(date) = &mut r.date {
+        *date = Dated { at: d.now.unwrap_or(date.at), seen: said };
+    }
+}
+
 fn extend(r: &mut Mine, at: At, now: At, seen: Vec<SourceDate>) {
     let from = r.ext.as_ref().map_or(now, |x| x.from);
     r.ext = Some(Extension { at, from, seen });
@@ -833,7 +843,7 @@ fn extend(r: &mut Mine, at: At, now: At, seen: Vec<SourceDate>) {
 
 fn change_line(mut r: Mine, next_id: i64, line: &str, term: Term, action: &Action) -> Result<(i64, Option<Mine>), Refused> {
     match action {
-        Action::Date { when, title } => {
+        Action::Date { when, title, .. } => {
             // A line may give several dates, and each is a thing of its own.
             let title = title.as_deref().and_then(written).ok_or(Refused::NoName)?;
             let at = At::read(when, term).ok_or(Refused::BadDate)?;
