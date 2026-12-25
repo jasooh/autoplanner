@@ -79,6 +79,7 @@ pub fn parse_outline(html: &str) -> Result<Outline, OutlineProblem> {
     let other = || tables.iter().filter(|t| t.kind == Kind::Other);
     let cells = other().flat_map(|t| t.rows.iter().chain([&t.header]).flatten().flatten());
     add(&mut items, prose.iter().chain(cells).filter_map(|l| reader.line(l)).collect());
+    add(&mut items, other().flat_map(|t| t.rows.iter().flat_map(|r| reader.plan_row(t, r))).collect());
     share_weights(&mut items);
     for table in tables.iter().filter(|t| t.kind == Kind::Schedule) {
         let tests = reader.test_times(table);
@@ -87,11 +88,9 @@ pub fn parse_outline(html: &str) -> Result<Outline, OutlineProblem> {
         add(&mut items, new);
     }
 
-    let rows = other().flat_map(|t| [&t.header].into_iter().chain(&t.rows));
-    let rows = rows.map(|r| {
-        let mut cells: Vec<String> = r.iter().map(|c| c.join(" ")).filter(|c| !c.is_empty()).collect();
-        cells.dedup();
-        cells.join(", ")
+    let rows = other().flat_map(|t| {
+        let rows = [&t.header].into_iter().chain(&t.rows);
+        rows.filter(|r| reader.plan_row(t, r).is_empty()).map(|r| row_text(r))
     });
     let mut mentions = vec![];
     let unread = prose.iter().filter(|l| reader.line(l).is_none()).cloned();
@@ -185,12 +184,21 @@ struct Table {
     weight: Option<usize>,
     /// The date column is only headed "Date", so not every row is a deadline.
     mixed: bool,
+    /// In a class plan, the column of what is due that day or week.
+    due: Option<usize>,
 }
 
 impl Table {
     fn new(table: ElementRef) -> Table {
-        let mut rows = grid(table).into_iter();
-        let header = rows.next().unwrap_or_default();
+        let mut rows = grid(table);
+        let header = if rows.is_empty() { vec![] } else { rows.remove(0) };
+        // A first row with a date in it is not a heading.
+        let header = if ANY_DATE.is_match(&row_text(&header).to_lowercase()) {
+            rows.insert(0, header);
+            vec![]
+        } else {
+            header
+        };
         let names: Vec<String> = header.iter().map(|c| c.join(" ").to_lowercase()).collect();
         // A long heading is a sentence that happens to use the word.
         let column = |words: &[&str]| {
@@ -199,30 +207,41 @@ impl Table {
         let due = column(&["due", "deadline"]);
         let date = due.or_else(|| column(&["date"]));
         let marks = column(&["weight"]);
+        let titles = [
+            "component", "assessment", "assignment", "deliverable", "exam", "test", "activity",
+            "item", "task", "name", "title", "description",
+        ];
+        let named = titles.iter().enumerate().find_map(|(n, t)| {
+            let i = names.iter().position(|h| h.contains(t)).filter(|&i| Some(i) != date)?;
+            Some((n, i))
+        });
+        // A class plan has a row for each day or week, whatever happens in it.
+        let by_time = names.iter().enumerate().any(|(i, h)| {
+            Some(i) != date && ["week", "wk", "date", "day", "lecture"].iter().any(|w| h.starts_with(w))
+        });
+        let has_dates = rows.iter().filter_map(|r| r.get(date?)).any(|c| {
+            ANY_DATE.is_match(&c.join(" ").to_lowercase())
+        });
+        let plan = match due {
+            Some(_) => !has_dates || (by_time && named.is_none()),
+            None => named.is_none_or(|(n, _)| n > 5),
+        };
         let kind = match (date, marks) {
             _ if column(&["meet days"]).is_some() => Kind::Schedule,
-            // A first row with a date in it is not a heading.
-            _ if names.iter().any(|h| ANY_DATE.is_match(h)) => Kind::Other,
             (Some(_), Some(_)) => Kind::Marks,
-            (Some(_), None) => Kind::Due,
+            (Some(_), None) if !plan => Kind::Due,
             _ => Kind::Other,
         };
         let date = date.unwrap_or(0);
-        let titles = [
-            "component", "activity", "assessment", "assignment", "deliverable", "item", "task",
-            "name", "title", "exam", "test", "description",
-        ];
-        let name = titles
-            .iter()
-            .find_map(|t| names.iter().position(|h| h.contains(t)).filter(|&i| i != date));
         Table {
             kind,
-            name: name.unwrap_or(if date == 0 { 1 } else { 0 }),
+            name: named.map_or(if date == 0 { 1 } else { 0 }, |(_, i)| i),
             date,
             weight: marks.or_else(|| column(&["value", "worth"])),
             mixed: due.is_none() && marks.is_none(),
+            due,
             header,
-            rows: rows.collect(),
+            rows,
         }
     }
 }
@@ -328,6 +347,61 @@ fn share_weights(items: &mut Vec<Deadline>) {
         }
         items.remove(i);
     }
+}
+
+fn row_text(row: &[Cell]) -> String {
+    let mut cells: Vec<String> = row.iter().map(|c| c.join(" ")).filter(|c| !c.is_empty()).collect();
+    cells.dedup();
+    cells.join(", ")
+}
+
+/// Splits "Sets (A1 (part 2) due)" into "Sets " and "A1 (part 2) due".
+fn brackets(text: &str) -> Vec<&str> {
+    let (mut parts, mut start, mut depth) = (vec![], 0, 0);
+    for (i, c) in text.char_indices() {
+        match c {
+            '(' => depth += 1,
+            ')' if depth > 0 => depth -= 1,
+            _ => continue,
+        }
+        if (c, depth) == ('(', 1) || (c, depth) == (')', 0) {
+            parts.push(&text[start..i]);
+            start = i + 1;
+        }
+    }
+    parts.push(&text[start..]);
+    parts.retain(|p| !p.trim().is_empty());
+    parts
+}
+
+/// Splits "Assignment 1 is due Friday" into the task and what follows "due".
+fn due_part(text: &str) -> Option<(&str, &str)> {
+    static DUE: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)^(?:.*[,.]\s+)?(?P<task>[^,]*?[^,\s])\s*[:-]?\s+(?:(?:is|are|will be)\s+)?due\b(?P<rest>.*)$")
+            .unwrap()
+    });
+    static FIRST: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)^\s*due(?: today)?\s*[:-]\s*(?P<task>.+?)\s*$").unwrap());
+    static NOT: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)\b(?:no|not|nothing|none|before|after|was|were)\b").unwrap());
+    let found = FIRST.captures(text).or_else(|| DUE.captures(text))?;
+    let task = found.name("task")?.as_str().trim();
+    let rest = found.name("rest").map_or("", |m| m.as_str());
+    let rest = if rest.contains(char::is_alphanumeric) { rest } else { "" };
+    let clear = task.len() <= 60 && task.contains(char::is_alphabetic) && !NOT.is_match(task);
+    clear.then_some((task, rest))
+}
+
+/// "Midterm 1" in "Midterm 1 - chapters 1 to 4". `None` for "Midterm review".
+fn test_name(text: &str) -> Option<&str> {
+    static TEST: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)^\s*(?P<name>(?:(?:term )?test|quiz|mid-?term(?: exam| test)?|(?:final )?exam)(?:\s*#?\s*\d+)?)\s*(?:[:,–-](?P<rest>.*))?$")
+            .unwrap()
+    });
+    let found = TEST.captures(text)?;
+    let rest = found.name("rest").map_or("", |m| m.as_str()).to_lowercase();
+    let other = ["review", "prep", "solution", "return", "practice", "no "];
+    (!other.iter().any(|w| rest.contains(w))).then(|| found.name("name").unwrap().as_str())
 }
 
 fn day_of(d: &Deadline) -> Option<NaiveDate> {
@@ -525,6 +599,9 @@ impl Reader<'_> {
     /// else.
     fn labelled_date<'l>(&self, line: &'l str) -> Option<(&'l str, When)> {
         let line = line.trim_start_matches(|c: char| !c.is_alphanumeric());
+        if let Some(found) = self.date_first(line) {
+            return Some(found);
+        }
         if line.len() > 150 || !is_task(line) {
             return None;
         }
@@ -535,6 +612,91 @@ impl Reader<'_> {
             let when = ONLY.is_match(label).then(|| self.when(&line[i..]))??;
             Some((label, when))
         })
+    }
+
+    /// Splits "Oct 7: Midterm" or "Sept 16 - Assignment 1 due".
+    fn date_first<'l>(&self, line: &'l str) -> Option<(&'l str, When)> {
+        [": ", " - ", " – ", " — "].iter().find_map(|mark| {
+            let (day, task) = line.split_once(mark)?;
+            let when = self.when(day)?;
+            match due_part(task) {
+                Some((title, "")) => Some((title, when)),
+                Some(_) => None,
+                None => test_name(task).map(|title| (title, when)),
+            }
+        })
+    }
+
+    /// The tests and due work in one row of a class plan. If the row is about a
+    /// week, they have no date, only the row's words.
+    fn plan_row(&self, table: &Table, row: &[Cell]) -> Vec<Deadline> {
+        static WEEK: LazyLock<Regex> =
+            LazyLock::new(|| Regex::new(r"(?i)^\s*(?:week|wk)\b\.?(?:\s*\d+\s*[:,-]?)?").unwrap());
+        let whole = row_text(row);
+        let texts: Vec<String> = row.iter().map(|c| c.join(" ")).collect();
+        let heads = table.header.iter().any(|h| WEEK.is_match(&h.join(" ")));
+        if !heads && !texts.iter().any(|t| WEEK.is_match(t)) && !ANY_DATE.is_match(&whole.to_lowercase()) {
+            return vec![];
+        }
+        let day = texts.iter().enumerate().find_map(|(i, t)| {
+            let when = self.when(&WEEK.replace(t, "")).filter(|_| table.due != Some(i))?;
+            Some((i, when.due_at.with_timezone(&Toronto).date_naive()))
+        });
+        let on_day = || {
+            let start = day?.1.and_time(NaiveTime::MIN).and_local_timezone(Toronto).single()?;
+            Some(When { due_at: start.with_timezone(&Utc), all_day: true, partly: true })
+        };
+
+        let mut found: Vec<Deadline> = vec![];
+        let mut push = |title: &str, when: Option<When>| {
+            let text = when.as_ref().is_none_or(|w| w.partly).then(|| shorten(whole.clone(), 200));
+            let item = self.item(title.to_owned(), when, text, None);
+            // A joined cell is read once for each column.
+            if !found.contains(&item) {
+                found.push(item);
+            }
+        };
+        for (i, cell) in row.iter().enumerate().filter(|(i, _)| day.is_none_or(|(d, _)| d != *i)) {
+            if table.due == Some(i) {
+                for task in cell.iter().flat_map(|l| l.split(';')).map(str::trim) {
+                    let dated = task.match_indices(' ').find_map(|(at, _)| {
+                        let title = task[..at].trim_end_matches([' ', ':', ',', '-', '–', '(']);
+                        let when = self.when(&task[at..])?;
+                        (!title.is_empty()).then_some((title, when))
+                    });
+                    let nothing = ["none", "n/a", "na", "tba", "tbd", "nothing", "no"];
+                    let first = task.split_whitespace().next().unwrap_or_default().to_lowercase();
+                    if let Some((title, when)) = dated {
+                        push(title, Some(when));
+                    } else if let Some((title, rest)) = due_part(task) {
+                        push(title, on_day().filter(|_| rest.is_empty()));
+                    } else if task.len() <= 100
+                        && task.contains(char::is_alphabetic)
+                        && !nothing.contains(&first.as_str())
+                    {
+                        push(task, on_day());
+                    }
+                }
+                continue;
+            }
+            let mut before = "";
+            for part in cell.iter().flat_map(|l| l.split(';')).flat_map(brackets) {
+                let name = std::mem::replace(&mut before, part.trim());
+                let own_date = part.trim_start().to_lowercase().starts_with("due").then(|| self.when(part));
+                if let Some(Some(when)) = own_date {
+                    // "Team contract (Due Oct 2)"
+                    if (1..=60).contains(&name.len()) {
+                        push(name, Some(when));
+                    }
+                } else if let Some((title, rest)) = due_part(part) {
+                    let when = if rest.is_empty() { on_day() } else { self.when(rest) };
+                    push(title, when);
+                } else if let Some(title) = test_name(part) {
+                    push(title, on_day());
+                }
+            }
+        }
+        found
     }
 
     /// Reads "Slides are due in class by the end of Oct 6. Talks are later."
@@ -1051,6 +1213,85 @@ mod tests {
     }
 
     #[test]
+    fn a_class_plan_with_a_day_on_each_row_is_read() {
+        let plan = table(
+            "Week | Date | Topic\n\
+             1 | September 9 | Introduction\n\
+             2 | September 16 | Logic (Assignment 1 due)\n\
+             3 | September 23 | Quiz 1 / Sets; Assignment 2 released\n\
+             4 | September 30 | Midterm review\n\
+             5 | October 7 | Midterm 1 - chapters 1 to 4\n\
+             6 | October 21 | Graphs (Reading response is due by the end of the Friday)\n\
+             7 | October 28 | No quiz this week\n\
+             8 | November 4 | Trees, Essay due Nov 6",
+        );
+        assert_eq!(
+            read(&plan),
+            [
+                "Assignment 1 = Sep 16",
+                "Quiz 1 = Sep 23",
+                "Midterm 1 = Oct 7",
+                "Reading response = ?",
+                "Essay = Nov 6",
+            ]
+        );
+        let items = parse_outline(&page(&plan)).unwrap().items;
+        let text = |i: usize| items[i].date_text.as_deref().unwrap();
+        assert_eq!(text(0), "2, September 16, Logic (Assignment 1 due)");
+        assert!(text(3).ends_with("(Reading response is due by the end of the Friday)"));
+    }
+
+    #[test]
+    fn a_class_plan_by_week_gives_the_week_not_a_day() {
+        let plan = table(
+            "Week | Topic | Due\n\
+             Week 1 (Sep 9-11) | Introduction | -\n\
+             Week 2 (Sep 14-18) | Logic | Assignment 1\n\
+             Week 3 (Sep 21-25) | Sets | Problem set (Fri Sep 25)\n\
+             Week 4: September 28 - October 2 | Test 1 | None",
+        );
+        assert_eq!(read(&plan), ["Problem set = Sep 25", "Assignment 1 = ?", "Test 1 = ?"]);
+        let items = parse_outline(&page(&plan)).unwrap().items;
+        assert_eq!(items[1].date_text.as_deref(), Some("Week 2 (Sep 14-18), Logic, Assignment 1"));
+    }
+
+    #[test]
+    fn notes_in_brackets_keep_their_names() {
+        let plan = table(
+            "Week 5 | September 30 | Guests (Talk 1 (from Sam) study due)\n\
+             Week 6 | October 7 | Workshop / Team contract (Due Oct. 9)\n\
+             Week 7 | October 14 | Rest (lab 1 due by Sunday)",
+        );
+        assert_eq!(
+            read(&plan),
+            ["Talk 1 (from Sam) study = Sep 30", "Team contract = Oct 9", "lab 1 = ?"]
+        );
+    }
+
+    #[test]
+    fn a_due_column_beside_a_day_column_is_read() {
+        let plan = table(
+            "Date | Topic | Assignments due\nMon Sep 14 | Logic |\nMon Sep 21 | Sets | A1 / Reflection\n\
+             Mon Sep 28 | Graphs | A2 due Sep 30",
+        );
+        assert_eq!(read(&plan), ["A1 = Sep 21", "Reflection = Sep 21", "A2 = Sep 30"]);
+    }
+
+    #[test]
+    fn a_day_before_its_task_is_read() {
+        let list = "<ul><li>Oct 7: Midterm</li><li>Sept 16 - Assignment 1 due</li>
+            <li>Sept 18: Assignment 2 released</li><li>Sept 30: Midterm review</li></ul>";
+        assert_eq!(read(list), ["Midterm = Oct 7", "Assignment 1 = Sep 16"]);
+    }
+
+    #[test]
+    fn a_plan_adds_to_the_marks_table() {
+        let both = table("Date | Topic\nOctober 7 | Midterm")
+            + &table(&format!("{MARKS}Midterm Exam | | | 30\nFinal | | | 70"));
+        assert_eq!(read(&both), ["Midterm Exam = Oct 7", "Final = ?"]);
+    }
+
+    #[test]
     fn two_grading_schemes_list_each_part_once() {
         let two = table(&format!("{MARKS}Midterm | | | 30\nFinal | | | 70"))
             + &table(&format!("{MARKS}Midterm | | | 20\nFinal | | | 80"));
@@ -1064,13 +1305,13 @@ mod tests {
         let body = "<p>Published September 8, 2026</p><p>Quiz 1 Sept 18</p>
             <p>The midterm exam is on Thursday, October 27.</p><p>Quiz 1 is on Sept 18.</p>"
             .to_owned()
-            + &table("Week 7 | October 15th | Reading week (lab 1 due by Sunday)\nWeek 8 | October 20th | Guest");
+            + &table("Week 7 | October 15th | Half of midterm week\nWeek 8 | October 20th | Guest");
         let found = parse_outline(&page(&body)).unwrap();
         assert_eq!(
             found.mentions,
             [
                 "The midterm exam is on Thursday, October 27.",
-                "Week 7, October 15th, Reading week (lab 1 due by Sunday)"
+                "Week 7, October 15th, Half of midterm week"
             ]
         );
     }

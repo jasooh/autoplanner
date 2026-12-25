@@ -6,7 +6,7 @@ Work is on the branch `claude/deadline-poc`. The app signs in to LEARN, outline.
 
 **Passed**
 
-- 117 Rust tests (`cd src-tauri && cargo test`) and the TypeScript build. All data is made up and all servers are local.
+- 123 Rust tests (`cd src-tauri && cargo test`) and the TypeScript build. All data is made up and all servers are local.
 - One-off runs of the real app on Linux against fake local LEARN and Crowdmark pages: first sign-in, a link that opens a new window, Crowdmark, one course part failing, two different dates, closing the sign-in window early, relaunching with an ended session, and relaunching offline. The fake login page was refused when it tried to call the app. These runs are not part of the test suite.
 - One real outline (SE 212, Fall 2026) read correctly, compared by eye with its table: 9 dates, and 2 items without one.
 - Eleven real outlines with different layouts, read with the current code and compared by eye. One of them (GENE 119) has no dates.
@@ -45,7 +45,7 @@ No Waterloo or Crowdmark site was contacted.
    cd autoplanner && npm install
    ```
 
-3. Check that the tests pass on a Mac. Expect 117 passed and 1 ignored.
+3. Check that the tests pass on a Mac. Expect 123 passed and 1 ignored.
 
    ```bash
    (cd src-tauri && cargo test)
@@ -137,6 +137,7 @@ Differences from the design are listed in section 11 of docs/learn-flow.md.
 - **"Throughout term" rows, such as participation, are left out.** They are not deadlines.
 - **Rows with joined cells give no date**, because the columns can't be trusted.
 - **Dates are looked for in the whole outline**, not only the marks table, because many instructors leave its date column empty. Also read: tables with a "due" or "deadline" column, lines such as "Assignment #1 due Sunday Sept 20", sentences such as "due by the end of September 24", and tests marked [TST] in the class schedule.
+- **Class plans are read row by row.** "Assignment 1 due" or "Midterm 1" in a row about one day gets that day. In a row about a week it gets no date, only the row's words. "Midterm review" and "Assignment 2 released" are not deadlines.
 - **A test from the class schedule is its own item**, "Test in the class schedule". The outline doesn't say which test it is. It is left out if a test is already listed on that day.
 - **Lines with a date that could not be placed are shown as they are** under "Also in your outlines". They come from the latest check and are not saved.
 - **An item that was only in an outline is removed** once the outline is read again without it.
