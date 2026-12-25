@@ -587,9 +587,11 @@ fn a_line_with_two_dates_stays_until_both_are_used() {
     assert_eq!(e.need.as_ref().unwrap().days.iter().map(|s| s.day).collect::<Vec<_>>(), [day("03-09")]);
     app.try_to(&e, answer("Midterm 2", "03-09")).unwrap();
     assert_eq!((ask(&app), app.all()), (None, vec!["Midterm 1 02-05".into(), "Midterm 2 03-09".into()]));
-    // Deleting what she made of it asks about the line again.
-    app.act("Midterm 2", Action::Delete);
-    assert!(ask(&app).is_some());
+    // Taking back what she made of it asks about the line again.
+    app.act("Midterm 2", Action::Unanswer);
+    assert_eq!((app.all().len(), app.gone(), app.mine.len()), (2, vec![], 1));
+    app.act("Midterm 1", Action::Delete);
+    assert_eq!(ask(&app).unwrap().need.unwrap().days.len(), 2);
 }
 
 #[test]

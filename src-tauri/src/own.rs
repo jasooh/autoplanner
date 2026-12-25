@@ -812,6 +812,8 @@ pub fn change(
                 }
             }
         }
+        // The question comes back, so nothing is left of the answer.
+        Action::Unanswer if matches!(r.about, About::Line(_)) => return Ok((r.id, None)),
         Action::Unanswer => {
             if !item {
                 return Err(Refused::Changed);

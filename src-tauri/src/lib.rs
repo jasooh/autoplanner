@@ -21,7 +21,7 @@ mod test_server;
 pub mod types;
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use chrono::{DateTime, NaiveDate, Utc};
 use rusqlite::Connection;
@@ -177,22 +177,23 @@ fn folder(app: &AppHandle) -> Result<PathBuf, Failure> {
 }
 
 fn database(app: &AppHandle) -> Result<Connection, Failure> {
-    Ok(store::open(&folder(app)?.join("deadlines.db"))?)
+    desk(&folder(app)?, false)
 }
 
 /// The saved deadlines, or while she is being shown around, a copy of them
 /// that nothing is ever read back from.
-fn desk(app: &AppHandle, practice: bool) -> Result<Connection, Failure> {
+fn desk(folder: &Path, practice: bool) -> Result<Connection, Failure> {
     if !practice {
-        return database(app);
+        return Ok(store::open(&folder.join(DEADLINES))?);
     }
-    let file = folder(app)?.join(PRACTICE);
+    let file = folder.join(PRACTICE);
     if !file.exists() {
         return Err(Failure::Changed);
     }
     Ok(store::open(&file)?)
 }
 
+const DEADLINES: &str = "deadlines.db";
 const PRACTICE: &str = "practice.db";
 
 /// The key of a setting that each semester has its own of.
@@ -377,17 +378,17 @@ fn saved(app: AppHandle) -> Result<Saved, Failure> {
 /// Does one thing to one entry. `mark` is the entry's, as she saw it.
 #[tauri::command]
 fn change(app: AppHandle, id: String, mark: String, action: Action, practice: bool) -> Result<Done, Failure> {
-    change_one(&desk(&app, practice)?, &id, &mark, &action)
+    change_one(&desk(&folder(&app)?, practice)?, &id, &mark, &action)
 }
 
 #[tauri::command]
 fn add(app: AppHandle, new: New, practice: bool) -> Result<Done, Failure> {
-    add_one(&desk(&app, practice)?, &new)
+    add_one(&desk(&folder(&app)?, practice)?, &new)
 }
 
 #[tauri::command]
 fn undo(app: AppHandle, what: Undo, practice: bool) -> Result<Saved, Failure> {
-    undo_one(&desk(&app, practice)?, what)
+    undo_one(&desk(&folder(&app)?, practice)?, what)
 }
 
 /// Remembers which section of a course she is in, by kind, such as "LEC".
@@ -412,17 +413,38 @@ fn set_section(db: &Connection, course: &str, kind: &str, section: Option<String
 /// Starts or ends the practice of the tutorial. It works on a copy.
 #[tauri::command]
 fn practise(app: AppHandle, start: bool) -> Result<Saved, Failure> {
-    let file = folder(&app)?.join(PRACTICE);
+    practise_in(&folder(&app)?, start)
+}
+
+fn practise_in(folder: &Path, start: bool) -> Result<Saved, Failure> {
+    let file = folder.join(PRACTICE);
     if file.exists() {
         std::fs::remove_file(&file).map_err(anyhow::Error::from)?;
     }
-    let db = database(&app)?;
+    let db = desk(folder, false)?;
     if start {
         db.execute("VACUUM INTO ?1", [file.to_string_lossy()])?;
     } else {
         store::set_setting(&db, TOURED, "yes")?;
     }
     read_saved(&db)
+}
+
+/// Opens one of the sites in her browser, and nothing else.
+#[tauri::command]
+fn open_site(site: String) -> Result<(), Failure> {
+    let address = site_address(&site).ok_or_else(|| Failure::Internal(format!("{site} is not a site of this app")))?;
+    tauri_plugin_opener::open_url(address, None::<&str>).map_err(|e| Failure::Internal(e.to_string()))
+}
+
+fn site_address(site: &str) -> Option<&'static str> {
+    match site {
+        "LEARN" => Some("https://learn.uwaterloo.ca/d2l/home"),
+        "Outline" => Some("https://outline.uwaterloo.ca/"),
+        "Odyssey" => Some("https://odyssey.uwaterloo.ca/teaching/schedule"),
+        "Crowdmark" => Some("https://app.crowdmark.com/student/courses"),
+        _ => None,
+    }
 }
 
 /// Waits for the student. `false` means they closed the window.
@@ -651,6 +673,7 @@ pub fn run() {
             undo,
             choose_section,
             practise,
+            open_site,
             sign_in,
             show_sign_in,
             cancel_sign_in,
@@ -665,6 +688,9 @@ pub fn run() {
         .run(tauri::generate_context!())
         .expect("error while running Autoplanner");
 }
+
+#[cfg(test)]
+mod bench;
 
 #[cfg(test)]
 mod tests {
@@ -804,6 +830,35 @@ mod tests {
         assert!(matches!(add_one(&db, &nameless), Err(Failure::NoName)));
         let db = self::db();
         assert!(matches!(change_one(&db, "x", "", &Action::Delete), Err(Failure::NoSemester)));
+    }
+
+    #[test]
+    fn practice_never_touches_what_is_saved() {
+        let folder = std::env::temp_dir().join(format!("autoplanner practice {}", std::process::id()));
+        std::fs::create_dir_all(&folder).unwrap();
+        let real = desk(&folder, false).unwrap();
+        claim(&real, &user("1"), false).unwrap();
+        choose(&real, term("1271"), Choices::new()).unwrap();
+        check_all(&real, FEB3_LATE);
+        assert!(matches!(desk(&folder, true), Err(Failure::Changed)), "it has not started");
+        assert!(!practise_in(&folder, true).unwrap().toured);
+        let copy = desk(&folder, true).unwrap();
+        act(&copy, Action::Delete).unwrap();
+        assert!(read_saved(&copy).unwrap().entries[0].gone);
+        assert!(!read_saved(&real).unwrap().entries[0].gone);
+        drop(copy);
+        // A tutorial that was cut off leaves its copy, and starts again.
+        assert!(!practise_in(&folder, true).unwrap().entries[0].gone);
+        assert!(!read_saved(&desk(&folder, true).unwrap()).unwrap().entries[0].gone);
+        let after = practise_in(&folder, false).unwrap();
+        assert!(after.toured && !after.entries[0].gone && !folder.join(PRACTICE).exists());
+        std::fs::remove_dir_all(&folder).unwrap();
+    }
+
+    #[test]
+    fn only_the_four_sites_can_be_opened() {
+        assert!(["LEARN", "Outline", "Odyssey", "Crowdmark"].iter().all(|s| site_address(s).is_some()));
+        assert_eq!(site_address("https://evil.example"), None);
     }
 
     #[test]

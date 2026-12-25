@@ -8,6 +8,7 @@ fn main() {
         "undo",
         "choose_section",
         "practise",
+        "open_site",
         "sign_in",
         "show_sign_in",
         "cancel_sign_in",
