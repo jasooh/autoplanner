@@ -172,6 +172,7 @@ fn open(app: &AppHandle, site: Site) -> anyhow::Result<()> {
     WebviewWindowBuilder::new(app, site.window(), WebviewUrl::External(site.start()))
         .title("Sign in")
         .inner_size(900.0, 750.0)
+        .min_inner_size(480.0, 560.0)
         .on_new_window(move |url, _| {
             // Open it here instead, where the app can tell when it is done.
             let handle = handle.clone();
