@@ -7,7 +7,7 @@ import { apart, choose, clockFor, extend, pickOne } from "./pickers.ts";
 import type { Fact, Item } from "./plan.ts";
 import { act, app, dated, free, inList, item, onRefused, show, soonest, span, take, undo, type Action, type Done, type Tab, type Undo } from "./state.ts";
 import {
-  addForm, asked, attention, band, calendar, cursor, details, filters, hints, lessonDetails, lessonOf, list, names, narrow, nameOf, order, pending, settled, tasks, upcoming, waiting, whole,
+  addForm, asked, attention, band, calendar, canFinish, cursor, details, filters, hints, lessonDetails, lessonOf, list, names, narrow, nameOf, order, pending, settled, tasks, upcoming, waiting, whole,
   type Hint,
 } from "./views.ts";
 import { ghost, line, stop } from "./adding.ts";
@@ -254,6 +254,24 @@ async function finish(i: Item, yes: boolean, back = false) {
   else focus(back ? `#list ${by("tick", i.id)}` : near ? `#list ${by("tick", near)}` : ".filter button");
 }
 
+/** Everything that is past, of what the list shows now. Tests are over by
+ * themselves. Undo opens the same ones again. */
+async function finishPast(yes: boolean, ids: string[]) {
+  const did: string[] = [];
+  hush();
+  for (const id of ids) {
+    const i = item(id);
+    if (!i || i.gone || i.done === yes) continue;
+    // One that can't be saved says why, and the rest waits for her.
+    if (!(await act(i, { done: yes }))) break;
+    did.push(id);
+  }
+  if (!yes) app.pastOpen = true;
+  draw();
+  if (did.length && yes) toast(`${did.length} marked done`, () => finishPast(false, did));
+  focus(yes ? ".done-list summary" : "[data-finish-past]");
+}
+
 // Editing where a fact stands. Clicking anywhere else keeps what she typed,
 // like Enter does.
 function edit(i: Item, part: Fact) {
@@ -347,6 +365,10 @@ $("main").addEventListener("click", ({ target }) => {
     const opens = !fold.hasAttribute("open");
     if (fold.matches(".past-list")) app.pastOpen = opens; else if (fold.matches(".done-list")) app.doneOpen = opens; else app.binOpen = opens;
     return;
+  }
+  if (node.closest("[data-finish-past]")) {
+    const past = dated().filter((i) => i.past && !i.ask && !i.done && canFinish(i) && (!app.only || i.course === app.only));
+    return void finishPast(true, past.map((i) => i.id));
   }
   if (node.closest("[data-sections]")) { app.at = undefined; return open("attention"); }
   if (node.closest("[data-today]")) return goTo(app.now.day);

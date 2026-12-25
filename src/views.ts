@@ -4,7 +4,7 @@ import {
   add, between, compact, date, dated as dayName, field, full, later, long, minutes, monday, monthName, oclock, short, starts, weekday, type When,
 } from "./days.ts";
 import { html, type Html } from "./html.ts";
-import { abreast, byDate, group, GROUPS, hasHours, kindName, lessonsOn, listed, mayBeDue, nextLesson, question, usual, type Choice, type Fact, type Item, type Lesson, type Said } from "./plan.ts";
+import { abreast, byDate, group, GROUPS, hasHours, kindName, lessonsOn, mayBeDue, nextLesson, question, usual, type Choice, type Fact, type Item, type Lesson, type Said } from "./plan.ts";
 import { apart, clocks, others } from "./pickers.ts";
 import { app, categories, category, colour, dated, free, inList, item, soonest, span } from "./state.ts";
 import { and, count, gaps, sentences, type SiteName } from "./words.ts";
@@ -63,7 +63,7 @@ function deals(i: Item) {
   return html`${clash}${differs}${ext}${ask}`;
 }
 /** A test is over by itself. */
-const canFinish = (i: Item) => !i.test && !!i.when;
+export const canFinish = (i: Item) => !i.test && !!i.when;
 /** Nobody gives extensions on her own things. She just moves them. */
 const extendable = (i: Item) => !category(i.course) && !i.done && !!i.when && !i.clash.length && !i.ask && !i.open && i.when.day < span().last && soonest() <= span().last;
 function origin(i: Item) {
@@ -110,7 +110,7 @@ export const isOpen = (i: Item) => i.id === app.chosen && !(narrow.matches && ap
 const box = (i: Item) => html`<button class="box" role="checkbox" data-tick="${i.id}" aria-checked="${i.done}" aria-label="${nameOf(i)}, done">${tick}</button>`;
 const row = (i: Item) => {
   const at = i.at!, n = between(app.now.day, at.day);
-  return html`<li>${(i.done || listed(i)) && canFinish(i) && box(i)}<button data-id="${i.id}" data-course="${i.course}" aria-pressed="${isOpen(i)}">
+  return html`<li>${canFinish(i) && box(i)}<button data-id="${i.id}" data-course="${i.course}" aria-pressed="${isOpen(i)}">
       <span class="day">${dayName(at.day)}</span>${tag(i.course)}
       <span class="what"><strong>${i.title}</strong>${i.test && html`<span class="place">${seat(i)}</span>`}${!i.done && flags(i)}</span>
       <span class="time">${at.time ? html`${oclock(minutes(at.time))}${at.until && html`<small>to ${oclock(minutes(at.until))}</small>`}` : "No time given"}</span><span class="away">${i.done ? "Done" : i.past ? "Past" : n ? away(n) : until(at)}</span></button>
@@ -129,7 +129,7 @@ export function list(typing: boolean) {
   return html`${!typing && plus}${all.length ? groups : html`<p class="empty">${app.saved.last_checked ? `Nothing left${app.only && ` for ${app.only}`}` : "Your deadlines will show up here"}</p>`}
     ${done.length > 0 && html`<details class="bin done-list"${app.doneOpen ? html` open` : ""}><summary>${done.length} done</summary><ul class="rows">${byDate(done).reverse().map(row)}${done.filter((i) => !i.at).map((i) =>
       html`<li>${box(i)}<div class="dateless"><span class="day">No date</span>${tag(i.course)}<strong>${nameOf(i)}</strong></div></li>`)}</ul></details>`}
-    ${past.length > 0 && html`<details class="bin past-list"${app.pastOpen ? html` open` : ""}><summary>${past.length} past</summary><ul class="rows">${past.map(row)}</ul></details>`}
+    ${past.length > 0 && html`<details class="bin past-list"${app.pastOpen ? html` open` : ""}><summary>${past.length} past</summary>${past.some(canFinish) && html`<button class="link" data-finish-past>Mark all done</button>`}<ul class="rows">${past.map(row)}</ul></details>`}
     ${gone.length + dropped.length > 0 && html`<details class="bin gone-list"${app.binOpen ? html` open` : ""}><summary>${gone.length + dropped.length} deleted</summary><ul>${dropped.map((c) =>
       html`<li><span>Category</span><span class="course c${c.colour}" title="${c.name}">${c.name}</span><b>${count(c.holds, "thing")}</b><button class="link" data-put-category="${c.id}" aria-label="Put back ${c.name}">Put back</button></li>`)}${gone.map((i) =>
       html`<li><span>${i.at ? dayName(i.at.day) : "No date"}</span>${tag(i.course)}<b>${nameOf(i)}</b><button class="link" data-put="${i.id}" aria-label="Put back ${nameOf(i)}">Put back</button></li>`)}</ul></details>`}`;
@@ -334,8 +334,19 @@ function sheet(i: Item) {
 /** "Mon, Wed, Fri 11:30 a.m. to 12:20 p.m." */
 export const meets = (m: Pick<Choice["sections"][number][1][number], "days" | "dates" | "from" | "until">) =>
   `${m.days.map((n) => short(add("2027-01-03", n))).join(", ") || date(m.dates[0]?.[0] ?? span().first)} ${compact({ time: m.from, until: m.until })}`;
-export const sectionPicker = (c: Choice) => html`<div class="sections">${c.sections.map(([name, m]) =>
-  html`<button data-section="${name}" data-of="${c.course}" data-kind="${c.kind}" aria-pressed="${name === c.chosen}"><b>${name}</b>${[...new Set(m.map(meets))].map((t) => html`<span>${t}</span>`)}</button>`)}</div>`;
+/** The sections by when they meet, earliest first. Big classes have several at
+ * the same time, which only their number and room tell apart. */
+export function sectionPicker(c: Choice) {
+  const times = new Map<string, { at: string; when: string[]; all: { name: string; rooms: string }[] }>();
+  for (const [name, m] of c.sections) {
+    const when = [...new Set(m.map(meets))], key = when.join("|");
+    const at = m.map((x) => `${x.from} ${x.days.join("")}`).sort()[0] ?? "";
+    if (!times.has(key)) times.set(key, { at, when, all: [] });
+    times.get(key)!.all.push({ name, rooms: [...new Set(m.flatMap((x) => x.room ?? []))].join(", ") });
+  }
+  return html`<div class="sections">${[...times.values()].sort((a, b) => a.at.localeCompare(b.at)).map((t) => html`<div role="group" aria-label="${t.when.join(", ")}"><h3>${t.when.map((w) => html`<span>${w}</span>`)}</h3>${t.all.map((x) =>
+    html`<button data-section="${x.name}" data-of="${c.course}" data-kind="${c.kind}" aria-pressed="${x.name === c.chosen}"><b>${x.name}</b><span>${x.rooms || "No room yet"}</span></button>`)}</div>`)}</div>`;
+}
 export const kindOf = (c: Choice) => kindName(c.kind).toLowerCase();
 
 export function attention(busy: string | undefined) {

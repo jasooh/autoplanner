@@ -390,8 +390,8 @@ body.setup .top > :not(.term, .window) { display: none; }
 .more { display: flex; flex-wrap: wrap; gap: 4px 20px; margin-top: 28px; padding-top: 12px; border-top: 1px solid var(--line); } .more p { flex: 1 0 100%; margin: 0; }
 .maybe { outline: 1px dashed var(--deep); outline-offset: -1px; background: #fff !important; color: var(--ink) !important; }
 /* Work has a box to tick, in a column of its own. Tests leave it empty. */
-#list > .rows > li, .done-list .rows > li { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 0; padding: 0; border-bottom: 0; align-items: start; }
-#list > .rows [data-id], .done-list [data-id], .dateless { grid-column: 2; }
+#list > .rows > li, .bin .rows > li { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 0; padding: 0; border-bottom: 0; align-items: start; }
+#list > .rows [data-id], .bin .rows [data-id], .dateless { grid-column: 2; }
 .rows > li > .inside { grid-column: 1 / -1; }
 .box[data-tick] { grid-area: 1 / 1; width: 22px; padding: 6px 0 0; border: 0; background: none; text-align: left; line-height: 0; }
 .box[data-tick] svg { box-sizing: border-box; width: 20px; height: 20px; padding: 2px; border: 1.5px solid #8f8a99; border-radius: 4px; color: transparent; }
@@ -404,11 +404,13 @@ body.setup .top > :not(.term, .window) { display: none; }
 :is(.week, .cal) .done:not(:hover, [aria-pressed=true]) { opacity: .6; } :is(.week, .cal) .done span { text-decoration: line-through; }
 .hot > li:has(> [data-id]:is(:hover, [aria-pressed=true])) { background: #452a80; }
 .tools .finish { padding: 0 4px; } .tools .finish:not(:has(+ .delete)) { grid-column: 1 / -1; }
-.past-list summary, .done-list summary { margin-bottom: 4px; } .past-list li { display: block !important; padding: 0 !important; } .past-list .what strong { color: var(--quiet); } .past-list { color: inherit; } .bin + .bin { margin-top: 10px; } .bin summary { color: var(--quiet); }
+.past-list summary, .done-list summary { margin-bottom: 4px; } .past-list .what strong { color: var(--quiet); } .past-list { color: inherit; } .bin + .bin { margin-top: 10px; } .bin summary { color: var(--quiet); }
 .leaf p { margin: 8px 0 0; } .leaf.end p { margin-top: 8px; } .found { max-height: 244px; overflow-y: auto; } .leaf [data-news] { display: grid; grid-template-columns: 92px 1fr; width: 100%; padding: 7px 8px; border: 0; border-radius: 5px; background: none; text-align: left; } .leaf [data-news]:hover { background: #f3eefe; } .leaf [data-news] .course { justify-self: start; align-self: center; grid-row: span 2; } .leaf [data-news] b { font: 600 17px/1.35 var(--book); }
 .read { flex-wrap: wrap; } .read:empty { display: none; }
 .gap + .gap { margin-top: 14px; padding-top: 8px; border-top: 1px solid var(--line); }
-.sections { display: grid; gap: 4px; margin-top: 8px; } .sections button { display: grid; grid-template-columns: 44px 1fr; padding: 7px 10px; border: 1px solid #c9c4d2; border-radius: 5px; background: #fff; text-align: left; } .sections b { grid-row: 1 / 9; font-weight: 600; } .sections span { grid-column: 2; } .sections button:hover { background: #f7f4fe; } .sections [aria-pressed=true] { border-color: var(--plum); background: #e9e1fc; box-shadow: inset 0 0 0 1px var(--plum); }
+.sections { display: grid; gap: 14px; margin-top: 12px; } .sections > div { display: grid; grid-template-columns: repeat(auto-fill, minmax(132px, 1fr)); gap: 6px; max-width: 420px; } :is(#attention, #setup) .sections h3 { grid-column: 1 / -1; font: 600 15px/1.4 "Instrument Sans", sans-serif; letter-spacing: 0; } .sections h3 span { display: block; }
+.sections button { display: flex; gap: 10px; min-width: 0; padding: 7px 10px; border: 1px solid #c9c4d2; border-radius: 5px; background: #fff; text-align: left; } .sections b { font-weight: 600; } .sections button span { min-width: 0; overflow-wrap: anywhere; } .sections button:hover { background: #f7f4fe; } .sections [aria-pressed=true] { border-color: var(--plum); background: #e9e1fc; box-shadow: inset 0 0 0 1px var(--plum); }
+.past-list { position: relative; } .past-list > .link { position: absolute; right: 0; top: -4px; font-size: 14px; }
 .pick-section { margin-bottom: 8px; } .pick-section .link { font-weight: 600; }
 .says { display: grid; gap: 10px; margin-bottom: 16px; padding: 12px 14px; border-radius: 6px; background: #f3eefe; } .says p { margin: 0 !important; font: 400 16px/1.5 var(--book); overflow-wrap: anywhere; } .says label { display: grid; gap: 3px; max-width: 320px; font-size: 14px; font-weight: 600; } .says input { height: 36px; padding: 0 9px; border: 1px solid #8f8a99; border-radius: 5px; background: #fff; font-weight: 400; font-size: 15px; }
 .alone { max-width: 520px; } .one button { height: auto; min-height: 36px; padding: 6px 10px; } .one { grid-template-columns: 1fr; }
