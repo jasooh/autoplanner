@@ -777,6 +777,7 @@ impl Reader<'_> {
             closes_at: None,
             weight,
             date_text,
+            sitting: None,
         }
     }
 

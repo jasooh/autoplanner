@@ -2,19 +2,25 @@
 
 ## Status
 
-Work is on the branch `claude/deadline-poc`. The app signs in to LEARN, outline.uwaterloo.ca and Crowdmark, asks which semester and courses to check, then collects, saves and shows the deadlines. The design is in [docs/learn-flow.md](docs/learn-flow.md). Not started: the chosen look. The screens are plain until a UI direction is picked.
+Work is on the branch `claude/deadline-poc`. The app signs in to LEARN, outline.uwaterloo.ca, Crowdmark and Odyssey (exam times and seats), asks which semester and courses to check, then collects, saves and shows the deadlines. The design is in [docs/learn-flow.md](docs/learn-flow.md). The look is "Course lines", board B of the Figma file.
 
 **Passed**
 
-- 150 Rust tests (`cd src-tauri && cargo test`) and the TypeScript build. All data is made up and all servers are local.
+- 161 Rust tests (`cd src-tauri && cargo test`) and the TypeScript build. All data is made up and all servers are local.
 - One-off runs of the real app on Linux against fake local LEARN and Crowdmark pages: first sign-in, a link that opens a new window, Crowdmark, one course part failing, two different dates, closing the sign-in window early, relaunching with an ended session, and relaunching offline. The fake login page was refused when it tried to call the app. These runs are not part of the test suite.
 - One real outline (SE 212, Fall 2026) read correctly, compared by eye with its table: 9 dates, and 2 items without one.
 - Eleven real outlines with different layouts, read with the current code and compared by eye. One of them (GENE 119) has no dates.
 - LEARN sign-in and fetching on the owner's Mac, as reported by the owner, before semesters and outline sign-in were added.
 - The semester screen, switching semesters, and outlines fetched both ways, in the real app on Linux against fake sites.
 
+- The owner's saved Odyssey page: all nine rows read correctly, compared by eye. It is not in the repository.
+- Odyssey in the real app on Linux against a fake site: signing in, joining an undated "Final" from the outline, leaving out another semester, and a seat that is posted later.
+- Every screen in Chromium with made-up data, in light and dark, and 420 pixels wide.
+
 **Untested**
 
+- Odyssey's real sign-in, and what its page looks like with no assessments.
+- The new look on a real Mac or Windows PC.
 - The outline site's sign-in and its real answers, and the semester screen on a Mac.
 - Crowdmark on the real site, and how long a session lasts.
 - The screens for a different student, skipping Crowdmark or outlines, and signing in again to only one site were not clicked through.
@@ -55,7 +61,7 @@ This needs `nsis`, `gcc-mingw-w64-x86-64` and the Rust target `x86_64-pc-windows
    cd autoplanner && npm install
    ```
 
-3. Check that the tests pass on a Mac. Expect 150 passed and 2 ignored.
+3. Check that the tests pass on a Mac. Expect 161 passed and 2 ignored.
 
    ```bash
    (cd src-tauri && cargo test)
@@ -68,7 +74,7 @@ This needs `nsis`, `gcc-mingw-w64-x86-64` and the Rust target `x86_64-pc-windows
    ```
 
 5. Press **Connect to LEARN**, sign in and approve Duo. **Pass:** the window closes by itself when your LEARN home page loads.
-6. The outline site opens next. **Pass:** it signs in with little or no typing and closes by itself. On the Crowdmark page, press **Sign in with LEARN**. **Pass:** that window closes by itself too.
+6. The outline site opens next. **Pass:** it signs in with little or no typing and closes by itself. On the Crowdmark page, press **Sign in with LEARN**. **Pass:** that window closes by itself too. Odyssey is last. **Pass:** it closes by itself, and your exams show a room and seat.
 7. Pick the semester. **Pass:** the one at the top of outline.uwaterloo.ca is already picked, with your courses under it. Press **Get my deadlines**, then compare the list with LEARN and Crowdmark for two courses. Look for missing items, wrong times, duplicates and odd course names.
 8. Quit with Cmd+Q and run step 4 again. The saved list should appear at once. Note whether it checks by itself or asks you to sign in.
 
@@ -175,3 +181,12 @@ Differences from the design are listed in section 11 of docs/learn-flow.md.
 - **Deadlines saved before this change** can't be sorted by semester. They stay in the file but are no longer shown once a semester is chosen.
 - **Crowdmark work with no semester in its name** is kept only if it is due within the chosen semester or has no date.
 - **Courses that are not open in LEARN yet are not asked about.** Their outline is still read, and the opening date is shown.
+
+### Odyssey and the look
+
+- **Odyssey is trusted most** for dates, because it is the university's own schedule. If LEARN or the outline gives another day, both are shown.
+- **An exam is joined with an item of another name** ("Final" with "Final examination") if the kind and number match, or if it is the same kind of test on the same day. It takes the exam's name. If two items could match, none is joined.
+- **Odyssey's page lists its own semester.** Only rows within the chosen semester are kept. A row without a date counts as the newest semester listed.
+- **An exam taken off Odyssey stays in the list**, like anything else that LEARN or Crowdmark removes.
+- **The map shows four weeks.** It starts this week, or at the next deadline if that is further away. Names that don't fit are left out of the map. The list below has everything. Windows under 720 pixels show only the list.
+- **The font is in the app** (`src/fonts`, SIL Open Font License), because the app may not load anything from the internet.

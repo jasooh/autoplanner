@@ -10,7 +10,7 @@
     "frontendDist": "../dist"
   },
   "app": {
-    "windows": [{ "label": "main", "title": "Autoplanner", "width": 800, "height": 600 }],
+    "windows": [{ "label": "main", "title": "Autoplanner", "width": 960, "height": 720, "minWidth": 420, "minHeight": 480 }],
     "security": {
       "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost"
     }

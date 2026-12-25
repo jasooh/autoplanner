@@ -8,6 +8,7 @@ use tauri::{webview::NewWindowResponse, AppHandle, Manager, Url, WebviewUrl, Web
 
 use crate::access::Access;
 use crate::crowdmark::{self, CROWDMARK, SIGN_IN};
+use crate::odyssey::{self, ODYSSEY, SCHEDULE};
 use crate::outline_site::{self, OUTLINE};
 use crate::session::{log, session_client, whoami, Problem, LEARN};
 
@@ -16,10 +17,11 @@ pub enum Site {
     Learn,
     Outline,
     Crowdmark,
+    Odyssey,
 }
 
 impl Site {
-    const ALL: [Site; 3] = [Site::Learn, Site::Outline, Site::Crowdmark];
+    const ALL: [Site; 4] = [Site::Learn, Site::Outline, Site::Crowdmark, Site::Odyssey];
 
     /// None of these windows is in a capability file, so their pages cannot call into
     /// the app.
@@ -28,6 +30,7 @@ impl Site {
             Site::Learn => "login",
             Site::Outline => "login-outline",
             Site::Crowdmark => "login-crowdmark",
+            Site::Odyssey => "login-odyssey",
         }
     }
 
@@ -36,6 +39,7 @@ impl Site {
             Site::Learn => LEARN,
             Site::Outline => OUTLINE,
             Site::Crowdmark => CROWDMARK,
+            Site::Odyssey => ODYSSEY,
         }
         .parse()
         .expect("a valid address")
@@ -47,6 +51,7 @@ impl Site {
             // Straight to the sign-in, because the front page may open without it.
             Site::Outline => self.base().join("/oidc/login/?next=/viewer/").expect("a valid address"),
             Site::Crowdmark => SIGN_IN.parse().expect("a valid address"),
+            Site::Odyssey => self.base().join(SCHEDULE).expect("a valid address"),
         }
     }
 
@@ -57,6 +62,7 @@ impl Site {
                 Site::Learn => "/d2l/home",
                 Site::Outline => "/viewer",
                 Site::Crowdmark => "/student",
+                Site::Odyssey => SCHEDULE,
             })
     }
 
@@ -66,6 +72,7 @@ impl Site {
             Site::Learn => whoami(access, &base).await.map(drop),
             Site::Outline => outline_site::signed_in(access, &base).await,
             Site::Crowdmark => crowdmark::read(access, &base).await.map(drop),
+            Site::Odyssey => odyssey::read(access, &base).await.map(drop),
         }
     }
 }
@@ -242,6 +249,8 @@ mod tests {
             (Site::Crowdmark, "https://app.crowdmark.com/student/courses", true),
             (Site::Crowdmark, "https://app.crowdmark.com/sign-in/waterloo", false),
             (Site::Crowdmark, "https://learn.uwaterloo.ca/student", false),
+            (Site::Odyssey, "https://odyssey.uwaterloo.ca/teaching/schedule", true),
+            (Site::Odyssey, "https://odyssey.uwaterloo.ca/mellon/login?ReturnTo=x", false),
         ] {
             assert_eq!(site.arrived(&url.parse().unwrap()), expected, "{url}");
         }

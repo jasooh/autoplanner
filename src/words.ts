@@ -1,7 +1,7 @@
 // Turns what the Rust side reports into words for the student.
 
 export type Problem = "SignedOut" | "Offline" | "Down" | "Refused" | "Unreadable" | "Blocked";
-export type Part = "Assignments" | "Quizzes" | "Calendar" | "Content" | "Outline" | "Crowdmark";
+export type Part = "Assignments" | "Quizzes" | "Calendar" | "Content" | "Outline" | "Crowdmark" | "Odyssey";
 export type Trouble = { part: Part; problem: Problem };
 
 export type Failure =
@@ -11,6 +11,14 @@ export type Failure =
   | { reason: "DifferentStudent"; detail: string }
   | { reason: "BadDate" }
   | { reason: "Internal"; detail: string };
+
+export type Sitting = {
+  ends_at: string | null;
+  room: string | null;
+  seat: string | null;
+  sequence: string | null;
+  directions: string[];
+};
 
 export type Merged = {
   deadline: {
@@ -22,6 +30,8 @@ export type Merged = {
     closes_at: string | null;
     weight: string | null;
     date_text: string | null;
+    /** For an assessment written in person. */
+    sitting: Sitting | null;
   };
   other_date: { source: string; due_at: string; all_day: boolean } | null;
 };
@@ -112,7 +122,7 @@ export function isPast(m: Merged, now: Date): boolean {
   return due_at !== null && passed({ due_at, all_day }) && (!m.other_date || passed(m.other_date));
 }
 
-const SOURCES: Record<string, string> = { Crowdmark: "Crowdmark", Outline: "The outline" };
+const SOURCES: Record<string, string> = { Crowdmark: "Crowdmark", Outline: "The outline", Odyssey: "The exam schedule" };
 const sourceName = (source: string) => SOURCES[source] ?? "LEARN";
 
 /** Extra lines under a deadline. */
@@ -132,6 +142,13 @@ export function notes(m: Merged): string[] {
   if (date_text) lines.push(`The outline says “${date_text}”`);
   if (weight) lines.push(`Worth ${weight}`);
   return lines;
+}
+
+/** "6:00 p.m. to 7:10 p.m.", for something written in person. */
+export function hours({ due_at, all_day, sitting }: Merged["deadline"]): string {
+  if (!due_at) return "";
+  if (all_day) return "Any time";
+  return sitting?.ends_at ? `${time(due_at)} to ${time(sitting.ends_at)}` : time(due_at);
 }
 
 /** Why nothing could be checked. */
@@ -157,6 +174,7 @@ const PARTS: Record<Part, string> = {
   Content: "course content",
   Outline: "the course outline",
   Crowdmark: "Crowdmark",
+  Odyssey: "the exam schedule",
 };
 
 const list = (words: string[]) =>
@@ -224,6 +242,11 @@ export function generalNote({ part, problem }: Trouble): string {
     return problem === "SignedOut"
       ? "Crowdmark wasn't checked, because you're not signed in to it."
       : `Crowdmark wasn't checked. ${failure(problem, "Crowdmark")}`;
+  }
+  if (part === "Odyssey") {
+    return problem === "SignedOut"
+      ? "Exam times and seats weren't checked, because you're not signed in to Odyssey."
+      : `Exam times and seats weren't checked. ${failure(problem, "Odyssey")}`;
   }
   if (part === "Outline") {
     return problem === "SignedOut"

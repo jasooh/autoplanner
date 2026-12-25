@@ -4,9 +4,12 @@ use chrono::{DateTime, Utc};
 use regex::Regex;
 use serde::{Deserialize, Serialize};
 
-/// Where a deadline came from. Order is trust order: LEARN before the outline.
+/// Where a deadline came from. Order is trust order: Odyssey, then LEARN, and the
+/// outline last.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub enum Source {
+    /// The university's own exam schedule.
+    Odyssey,
     LearnDropbox,
     LearnQuiz,
     /// Dated items in a course's content.
@@ -35,6 +38,21 @@ pub struct Deadline {
     pub weight: Option<String>,
     /// What the outline says about the date, when `due_at` leaves some of it out.
     pub date_text: Option<String>,
+    /// Where to go, for an assessment written in person.
+    pub sitting: Option<Sitting>,
+}
+
+/// Whatever is not known yet is empty. Seats are given out a few days before.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Sitting {
+    pub ends_at: Option<DateTime<Utc>>,
+    pub room: Option<String>,
+    pub seat: Option<String>,
+    /// The number of the paper, such as "Xy12".
+    pub sequence: Option<String>,
+    /// How to find the seat, when it is not only a room and a seat.
+    pub directions: Vec<String>,
 }
 
 /// Finds the first "CS 136" or "CS136L" and writes it with one space.

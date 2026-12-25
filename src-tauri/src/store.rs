@@ -24,12 +24,13 @@ pub fn open(path: &Path) -> Result<Connection> {
             weight     TEXT,
             date_text  TEXT,             -- the outline's words about the date
             sources    TEXT NOT NULL,    -- JSON
-            other_date TEXT              -- JSON, set when sources disagree
+            other_date TEXT,             -- JSON, set when sources disagree
+            sitting    TEXT              -- JSON, for tests written in person
         );
         CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT NOT NULL);",
     )?;
     // Added after the first version.
-    for (column, kind) in [("date_text", "TEXT"), ("term", "TEXT NOT NULL DEFAULT ''")] {
+    for (column, kind) in [("date_text", "TEXT"), ("term", "TEXT NOT NULL DEFAULT ''"), ("sitting", "TEXT")] {
         let there = db
             .prepare("SELECT 1 FROM pragma_table_info('deadlines') WHERE name = ?1")?
             .exists([column])?;
@@ -54,8 +55,8 @@ pub fn save(db: &Connection, term: &str, approved: &[Merged]) -> Result<()> {
         let d = &m.deadline;
         tx.execute(
             "INSERT INTO deadlines
-                (id, source, source_id, course, title, due_at, all_day, closes_at, weight, date_text, sources, other_date, term)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+                (id, source, source_id, course, title, due_at, all_day, closes_at, weight, date_text, sources, other_date, term, sitting)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
             params![
                 id,
                 json(&d.source)?,
@@ -70,6 +71,7 @@ pub fn save(db: &Connection, term: &str, approved: &[Merged]) -> Result<()> {
                 json(&m.sources)?,
                 m.other_date.as_ref().map(json).transpose()?,
                 term,
+                d.sitting.as_ref().map(json).transpose()?,
             ],
         )?;
     }
@@ -114,6 +116,7 @@ fn rows(db: &Connection, term: &str) -> Result<Vec<(i64, Merged)>> {
     db.prepare("SELECT * FROM deadlines WHERE term = ?1 ORDER BY due_at IS NULL, due_at, id")?
         .query_map([term], |r| {
             let other: Option<String> = r.get("other_date")?;
+            let sitting: Option<String> = r.get("sitting")?;
             Ok((
                 r.get("id")?,
                 Merged {
@@ -127,6 +130,7 @@ fn rows(db: &Connection, term: &str) -> Result<Vec<(i64, Merged)>> {
                         closes_at: r.get("closes_at")?,
                         weight: r.get("weight")?,
                         date_text: r.get("date_text")?,
+                        sitting: sitting.as_deref().map(from_json).transpose()?,
                     },
                     sources: from_json(&r.get::<_, String>("sources")?)?,
                     other_date: other.as_deref().map(from_json).transpose()?,

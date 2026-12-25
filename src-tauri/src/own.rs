@@ -8,6 +8,7 @@ use chrono_tz::America::Toronto;
 use serde::{Deserialize, Serialize};
 
 use crate::merge::{self, Merged};
+use crate::odyssey::alike;
 use crate::suggest::{self, Suggestion};
 use crate::term::Term;
 use crate::types::{Deadline, Source};
@@ -201,11 +202,15 @@ pub fn view(saved: Vec<Merged>, own: Own, lines: Lines, term: Term) -> View {
             closes_at: None,
             weight: None,
             date_text,
+            sitting: None,
         };
         // It may have been published under the same name since.
         let published = view.deadlines.iter().any(|s| {
             let d = &s.merged.deadline;
-            s.own.is_none() && merge::key(d) == merge::key(&deadline) && d.due_at.map(day) == deadline.due_at.map(day)
+            let same_exam = d.sitting.is_some() && d.course == deadline.course && alike(&d.title, &deadline.title);
+            s.own.is_none()
+                && (same_exam || merge::key(d) == merge::key(&deadline))
+                && d.due_at.map(day) == deadline.due_at.map(day)
         });
         if !published {
             let merged = Merged { deadline, sources: vec![], other_date: None };
@@ -243,6 +248,7 @@ mod tests {
             closes_at: None,
             weight: None,
             date_text: day.is_none().then(|| "Week 5, Oct 5-9".into()),
+            sitting: None,
         }
     }
 
@@ -380,5 +386,15 @@ mod tests {
 
         own.hide(hidden(quiz(), "Quiz 2"), false);
         assert_eq!(list(&look(vec![item("Quiz 2", None)], &own, &[LINE])), ["Quiz 2 ?"]);
+    }
+
+    #[test]
+    fn a_students_date_gives_way_to_the_same_exam() {
+        let mut own = Own::default();
+        own.set(None, "CS 136".into(), line(LINE), "Midterm test".into(), at("2026-10-05"));
+        let mut exam = item("Midterm 1", Some("2026-10-05"));
+        assert_eq!(look(vec![exam.clone()], &own, &[]).deadlines.len(), 2);
+        exam.sitting = Some(Default::default());
+        assert_eq!(list(&look(vec![exam], &own, &[])), ["Midterm 1 Oct 5"]);
     }
 }

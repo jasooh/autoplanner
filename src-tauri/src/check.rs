@@ -12,6 +12,7 @@ use crate::access::Access;
 use crate::courses::{add_crowdmark, combine, suggested, Choices, Course, OnLearn};
 use crate::crowdmark::{self, Enrolled};
 use crate::learn::{Course as Unit, Learn};
+use crate::odyssey;
 use crate::outline_site::{self, Listed};
 use crate::session::{whoami, Problem};
 use crate::term::Term;
@@ -28,6 +29,7 @@ pub enum Part {
     Content,
     Outline,
     Crowdmark,
+    Odyssey,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -64,11 +66,12 @@ pub struct CourseReport {
     pub problems: Vec<Trouble>,
 }
 
-/// The sites to read. The last two are extra.
+/// The sites to read. All but LEARN are extra.
 pub struct Sites<'a> {
     pub learn: &'a Learn,
     pub outline: (&'a Access, &'a Url),
     pub crowdmark: Option<(&'a Access, &'a Url)>,
+    pub odyssey: Option<(&'a Access, &'a Url)>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -219,6 +222,25 @@ pub async fn check(
         ),
         Some(Err(problem)) => problems.push(Trouble { part: Part::Crowdmark, problem }),
         None => {}
+    }
+    if let Some((access, base)) = sites.odyssey {
+        match odyssey::read(access, base).await {
+            Ok(exams) => {
+                // An exam without a date is from the newest semester listed.
+                let newest = exams.iter().filter_map(|e| e.deadline.due_at).max().unwrap_or(now);
+                let exams = exams.into_iter().filter(|e| Term::at(e.deadline.due_at.unwrap_or(newest)) == term);
+                let exams = exams.map(|e| {
+                    let course = courses.iter().chain(&skipped).find(|c| e.codes.contains(&c.code));
+                    let course = course.map_or(e.deadline.course.clone(), |c| c.code.clone());
+                    Deadline { course, ..e.deadline }
+                });
+                let exams: Vec<Deadline> = exams.filter(|d| !hidden.contains(&d.course)).collect();
+                odyssey::share_names(&exams, &mut deadlines);
+                odyssey::share_names(&exams, &mut outlines);
+                deadlines.extend(exams);
+            }
+            Err(problem) => problems.push(Trouble { part: Part::Odyssey, problem }),
+        }
     }
     Ok(Check { deadlines, outlines, courses: reports, hidden, left_out, problems, newer })
 }
@@ -392,6 +414,7 @@ mod tests {
             learn: &learn_at(server),
             outline: (&outline, &outline_base),
             crowdmark: crowdmark.as_ref().map(|(a, b)| (a, b)),
+            odyssey: None,
         };
         let choices = choices.iter().map(|(id, on)| (id.to_string(), *on)).collect();
         check(&sites, term, &choices, now(), |_| ()).await
@@ -414,7 +437,7 @@ mod tests {
         let (server, outlines) = (server(|_| None), outlines());
         let (outline, outline_base) = client(&outlines);
         let sites =
-            Sites { learn: &learn_at(&server), outline: (&outline, &outline_base), crowdmark: None };
+            Sites { learn: &learn_at(&server), outline: (&outline, &outline_base), crowdmark: None, odyssey: None };
         let heard = Mutex::new(vec![]);
         let c = check(&sites, winter(), &Choices::new(), now(), |r| {
             heard.lock().unwrap().push(r.course.clone())
@@ -608,5 +631,42 @@ mod tests {
         let c = run_with(&server(|_| None), &outlines(), Some(&other), winter(), &[]).await.unwrap();
         assert_eq!(c.deadlines.len(), 2);
         assert_eq!(c.problems, [trouble(Part::Crowdmark, Problem::SignedOut)]);
+    }
+
+    async fn with_odyssey(status: &'static str, rows: &str) -> Check {
+        let (server, outlines) = (server(|_| None), outlines());
+        let body = format!(
+            "<h1>Assessment Schedule</h1><table><tr><th>Exam</th><th>When</th><th>Room</th><th>Seat</th></tr>{rows}</table>"
+        );
+        let odyssey = TestServer::start(move |_| response(status, "", &body));
+        let ((outline, outline_base), (odyssey, odyssey_base)) = (client(&outlines), client(&odyssey));
+        let sites = Sites {
+            learn: &learn_at(&server),
+            outline: (&outline, &outline_base),
+            crowdmark: None,
+            odyssey: Some((&odyssey, &odyssey_base)),
+        };
+        check(&sites, winter(), &Choices::new(), now(), |_| ()).await.unwrap()
+    }
+
+    #[tokio::test]
+    async fn exams_of_the_chosen_semester_are_added() {
+        let c = with_odyssey(
+            "200 OK",
+            "<tr><td>CS 136 Midterm</td><td>2027-02-03 18:00–19:10</td><td>ABC 123</td><td>K-99</td></tr>\
+             <tr><td>CS 136 Final</td><td>TBA</td><td></td><td></td></tr>\
+             <tr><td>CS 135 Final</td><td>2026-12-10 09:00–11:30</td><td>ABC 123</td><td>A-1</td></tr>",
+        )
+        .await;
+        let exams: Vec<_> = c.deadlines.iter().filter(|d| d.sitting.is_some()).map(|d| d.title.as_str()).collect();
+        assert_eq!(exams, ["Midterm", "Final"]);
+        assert_eq!(c.problems, []);
+    }
+
+    #[tokio::test]
+    async fn a_failed_odyssey_is_reported_and_the_rest_is_kept() {
+        let c = with_odyssey("403 Forbidden", "").await;
+        assert_eq!(c.problems, [trouble(Part::Odyssey, Problem::Refused)]);
+        assert_eq!(c.deadlines.len(), 2);
     }
 }

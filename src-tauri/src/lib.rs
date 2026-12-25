@@ -6,6 +6,7 @@ mod debug;
 pub mod feed;
 pub mod learn;
 pub mod merge;
+pub mod odyssey;
 pub mod outline;
 pub mod outline_site;
 pub mod own;
@@ -270,6 +271,7 @@ async fn sign_in(app: AppHandle, running: State<'_, Running>, site: String) -> R
     let site = match site.as_str() {
         "crowdmark" => Site::Crowdmark,
         "outline" => Site::Outline,
+        "odyssey" => Site::Odyssey,
         _ => Site::Learn,
     };
     Ok(sign_in::sign_in(&app, site).await??)
@@ -300,6 +302,7 @@ struct Opened {
     learn: Learn,
     outline: (Access, Url),
     crowdmark: Option<(Access, Url)>,
+    odyssey: (Access, Url),
 }
 
 impl Opened {
@@ -308,8 +311,9 @@ impl Opened {
         let with_crowdmark = store::setting(&database(app)?, CROWDMARK)?.as_deref() == Some("yes");
         let open = |site: Site| sign_in::access(app, site).map(|a| (a, site.base()));
         let outline = open(Site::Outline)?;
+        let odyssey = open(Site::Odyssey)?;
         let crowdmark = with_crowdmark.then(|| open(Site::Crowdmark)).transpose()?;
-        Ok((Opened { learn, outline, crowdmark }, user))
+        Ok((Opened { learn, outline, crowdmark, odyssey }, user))
     }
 
     fn sites(&self) -> Sites<'_> {
@@ -317,6 +321,7 @@ impl Opened {
             learn: &self.learn,
             outline: (&self.outline.0, &self.outline.1),
             crowdmark: self.crowdmark.as_ref().map(|(a, b)| (a, b)),
+            odyssey: Some((&self.odyssey.0, &self.odyssey.1)),
         }
     }
 }

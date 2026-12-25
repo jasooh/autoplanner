@@ -28,12 +28,16 @@ pub struct Merged {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
+// Few of these exist, and only for a moment.
+#[allow(clippy::large_enum_variant)]
 pub enum Change {
     New(Merged),
     /// The date changed, gained a time, or a disagreement was settled.
     Moved { from: Merged, to: Merged },
     DateNeeded(Merged),
     Conflict(Merged),
+    /// A room or seat was given out or changed.
+    Seated(Merged),
 }
 
 /// Matches on the same course and the same title, ignoring case and
@@ -102,8 +106,11 @@ fn change(saved: &[Merged], Update { before, after }: Update) -> Option<Change> 
         });
     };
     let from = &saved[first];
+    let place = |m: &Merged| {
+        m.deadline.sitting.as_ref().map(|s| (s.room.clone(), s.seat.clone(), s.directions.clone())).unwrap_or_default()
+    };
     if date(from) == date(&after) && other(from) == other(&after) {
-        None
+        (place(from) != place(&after)).then_some(Change::Seated(after))
     } else if after.other_date.is_some() {
         Some(Change::Conflict(after))
     } else if after.deadline.due_at.is_none() {
@@ -190,12 +197,17 @@ fn carry_over(saved: &Merged, fresh: Merged, all_fresh: &[Merged]) -> Merged {
     dates.extend(
         self::dates(saved).into_iter().filter(|d| missing.iter().any(|(s, _)| *s == d.source)),
     );
+    let mut deadline = fresh.deadline;
+    if missing.iter().any(|(s, _)| *s == Source::Odyssey) {
+        // The others were renamed to match it.
+        deadline.title = saved.deadline.title.clone();
+    }
     let mut sources = fresh.sources;
     sources.extend(missing);
-    let mut deadline = fresh.deadline;
     deadline.weight = deadline.weight.or_else(|| saved.deadline.weight.clone());
     deadline.closes_at = deadline.closes_at.or(saved.deadline.closes_at);
     deadline.date_text = deadline.date_text.or_else(|| saved.deadline.date_text.clone());
+    deadline.sitting = deadline.sitting.or_else(|| saved.deadline.sitting.clone());
     build(deadline, sources, dates)
 }
 
@@ -214,8 +226,9 @@ fn combine(items: Vec<Deadline>) -> Merged {
     let weight = items.iter().find_map(|d| d.weight.clone());
     let closes_at = items.iter().find_map(|d| d.closes_at);
     let date_text = items.iter().find_map(|d| d.date_text.clone());
+    let sitting = items.iter().find_map(|d| d.sitting.clone());
     let first = items.into_iter().next().expect("combine needs an item");
-    build(Deadline { weight, closes_at, date_text, ..first }, sources, dates)
+    build(Deadline { weight, closes_at, date_text, sitting, ..first }, sources, dates)
 }
 
 fn build(
@@ -327,6 +340,7 @@ pub(crate) mod testing {
             closes_at: None,
             weight: None,
             date_text: None,
+            sitting: None,
         }
     }
 
@@ -346,6 +360,7 @@ pub(crate) mod testing {
 mod tests {
     use super::testing::*;
     use super::*;
+    use crate::types::Sitting;
 
     #[test]
     fn outline_weight_is_added_to_learn_item() {
@@ -579,5 +594,20 @@ mod tests {
         let saved = merge(vec![learn("1", "A3", FEB3_LATE)], vec![outline("o1", "A3", None)]);
         let fresh = merge(vec![learn("1", "A4", FEB3_LATE)], vec![outline("o1", "A3", None)]);
         assert_eq!(diff(&saved, &fresh), [Change::DateNeeded(fresh[1].clone())]);
+    }
+
+    #[test]
+    fn a_new_seat_is_news() {
+        let exam = |seat: Option<&str>| {
+            let sitting = Some(Sitting { seat: seat.map(Into::into), ..Sitting::default() });
+            merge(vec![Deadline { source: Source::Odyssey, sitting, ..learn("1", "Final", FEB3_LATE) }], vec![])
+        };
+        assert_eq!(diff(&exam(None), &exam(Some("K-98"))), [Change::Seated(exam(Some("K-98")).remove(0))]);
+        assert_eq!(diff(&exam(Some("K-98")), &exam(Some("K-98"))), []);
+        // Odyssey was not read this time.
+        let outline = merge(vec![], vec![outline("1", "Final", Some(FEB3_DAY))]);
+        assert_eq!(diff(&exam(Some("K-98")), &outline), []);
+        let kept = reconcile(&exam(Some("K-98")), &outline).remove(0).after;
+        assert_eq!(kept.deadline.sitting.unwrap().seat.as_deref(), Some("K-98"));
     }
 }

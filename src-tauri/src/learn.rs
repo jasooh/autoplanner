@@ -228,6 +228,7 @@ fn undated(source: Source, source_id: String, course: &Course, title: &str) -> D
         closes_at: None,
         weight: None,
         date_text: None,
+        sitting: None,
     }
 }
 

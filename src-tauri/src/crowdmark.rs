@@ -146,6 +146,7 @@ pub async fn read(client: &Access, base: &Url) -> Result<Found, Problem> {
             closes_at: None,
             weight: None,
             date_text: None,
+            sitting: None,
         }));
     }
     let courses = courses.iter().map(|c| Enrolled {
