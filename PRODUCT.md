@@ -59,7 +59,7 @@ It reads the places where Waterloo deadlines really are: LEARN, the course outli
 - LEARN, Odyssey and Crowdmark open in her own browser. The app needs permission for only those three addresses.
 - Dates she picks, and the calendar's pages, stay inside the chosen term. (The app today accepts a year on either side; change that when the planner is built in.)
 - Each class has one colour, on its badge everywhere. Picking a class shows only that class.
-- In lists, the badge comes right after the date, before the title, and the columns have headers.
+- In lists, the badge comes right after the date, before the title. The columns have no headers.
 - The next class sits beside the tabs, as one short line.
 - The app's top line is also the window's title bar, with minimize, maximize and close in it.
 - What's due today is a dark block at the top of the list, with the time left.
