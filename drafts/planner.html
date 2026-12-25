@@ -205,17 +205,30 @@
     <div class="views" role="group" aria-label="Show">${["week", "month"].map((v) => `<button data-view="${v}" aria-pressed="${v === view}">${v === "week" ? "Week" : "Month"}</button>`).join("")}</div>
     <button data-step="-1" ${first ? "disabled" : ""}>Previous</button><button data-step="1" ${last ? "disabled" : ""}>Next</button>${plusButton}</div>`;
 
+  // Things at the same time share the width of the day, side by side.
+  function abreast(day) {
+    const end = (e) => Math.max(e.to, e.from + 44), all = [...day].sort((a, b) => a.from - b.from || b.to - a.to);
+    let group = [], until = 0;
+    const close = () => { const of = Math.max(0, ...group.map((e) => e.lane)) + 1; for (const e of group) e.of = of; group = []; };
+    for (const e of all) {
+      if (e.from >= until) close();
+      const taken = group.filter((x) => end(x) > e.from).map((x) => x.lane);
+      e.lane = 0; while (taken.includes(e.lane)) e.lane++;
+      group.push(e); until = Math.max(until, end(e));
+    }
+    close(); return all;
+  }
   // Work due sits above the day. Classes and tests sit at their hours.
   function calendarWeek(all) {
     const long = Array.from({ length: 7 }, (_, n) => add(week, n));
     const busy = (day) => all.some((i) => i.day === day);
     const shown = long.filter((day, n) => n < 5 || busy(long[5]) || busy(long[6]));
-    const events = shown.map((day) => [
+    const events = shown.map((day) => abreast([
       ...lessonsOn(day).filter((l) => !only || l.course === only).map((l) => ({ ...l, name: `${l.kind}, ${l.course}`, small: l.room })),
       ...all.filter((i) => spans(i) && i.day === day).map((i) => {
         const from = minutes(i), end = minutes({ time: i.time.split(" to ")[1] ?? "" });
         return { ...i, from, to: end < 1440 ? end : from + 60, name: `${clean(i.title)}, ${i.course}`, small: clean(i.title) };
-      })]);
+      })]));
     // The same hours every week, so nothing jumps from one week to the next.
     const flat = events.flat(), hours = [...lessons, ...items.filter((i) => spans(i) && !i.gone && timed(i)).map((i) => ({ from: minutes(i), to: ends(i) < 1440 ? ends(i) : minutes(i) + 60 }))];
     const open = Math.floor(Math.min(...hours.map((e) => e.from)) / 60), close = Math.ceil(Math.max(...hours.map((e) => e.to)) / 60);
@@ -229,7 +242,7 @@
         <div class="hours" style="height: ${px((close - open) * 60)}px">${Array.from({ length: close - open }, (_, n) =>
           `<span style="top: ${px(n * 60)}px">${(open + n + 11) % 12 + 1} ${open + n < 12 ? "a.m." : "p.m."}</span>`).join("")}</div>
         ${shown.map((day, n) => `<div class="hold${day === TODAY ? " today" : ""}${free(day) ? " free" : ""}" data-day="${day}" data-open="${open}" style="--hour: ${px(60)}px">${!n && !flat.length ? `<p class="none">${only ? `No ${only} classes this week` : "No classes this week"}</p>` : ""}${events[n].map((e) =>
-          `<button data-id="${e.id}" class="${e.test ? "test" : ""}${colour(e)}" aria-pressed="${e.id === chosen}" style="top: ${px(e.from - open * 60)}px; height: ${px(e.to - e.from)}px"
+          `<button data-id="${e.id}" class="${e.of > 1 ? "shared " : ""}${e.test ? "test" : ""}${colour(e)}" aria-pressed="${e.id === chosen}" style="top: ${px(e.from - open * 60)}px; height: ${px(e.to - e.from)}px${e.of > 1 ? `; left: calc(${e.lane / e.of * 100}% + 3px); right: calc(${(1 - (e.lane + 1) / e.of) * 100}% + ${e.lane + 1 < e.of ? 0 : 3}px)` : ""}"
             aria-label="${e.name}, ${weekday(day)} ${oclock(e.from)}"><b>${e.course}</b><span>${e.small}</span></button>`).join("")}${
           day === TODAY && clock > open * 60 && clock < close * 60 ? `<i style="top: ${px(clock - open * 60)}px"></i>` : ""}</div>`).join("")}
       </div>`;
@@ -827,11 +840,26 @@
   // On the calendar, the new entry shows on its day while she fills it in.
   function ghost() {
     document.querySelectorAll(".ghost").forEach((n) => n.remove());
+    document.querySelectorAll(".hold [data-was]").forEach((b) => { b.style.cssText = b.dataset.was; delete b.dataset.was; b.classList.toggle("shared", b.style.left !== ""); });
     if (!adding?.day || tab !== "calendar") return;
     const { from: start, to: end } = adding, m = (v) => v.slice(0, 2) * 60 + +v.slice(3);
     const hour = (adding.test || end) && start && $(`#calendar .hold[data-day="${adding.day}"]`), px = hour && parseFloat(getComputedStyle(hour).getPropertyValue("--hour")) / 60;
-    const spot = hour ? ` style="top: ${(m(start) - hour.dataset.open * 60) * px}px; height: ${Math.max(37, ((end > start ? m(end) : m(start) + 60) - m(start)) * px)}px"` : "";
     const cell = hour || $(`#calendar :is(td, .due)[data-day="${adding.day}"]`);
+    let spot = "";
+    if (hour) {
+      const top = (m(start) - hour.dataset.open * 60) * px, tall = Math.max(37, ((end > start ? m(end) : m(start) + 60) - m(start)) * px);
+      // Whatever is on then, and whatever shares the day with that, makes room.
+      const all = [...hour.querySelectorAll("button")].map((b) => ({ b, top: b.offsetTop, end: b.offsetTop + b.offsetHeight }));
+      const near = [], reach = [{ top, end: top + tall }];
+      for (const r of reach) for (const e of all) if (!near.includes(e) && e.top < r.end - 1 && e.end > r.top + 1) { near.push(e); reach.push(e); }
+      const wide = hour.clientWidth, thin = near.length ? Math.min(...near.map(({ b }) => b.offsetWidth)) : wide, of = Math.max(1, Math.round(wide / thin));
+      if (near.length) for (const { b } of near) {
+        const lane = Math.round((b.offsetLeft - 3) / wide * of);
+        b.dataset.was = b.style.cssText; b.classList.add("shared");
+        b.style.left = `calc(${lane / (of + 1) * 100}% + 3px)`; b.style.right = `${(1 - (lane + 1) / (of + 1)) * 100}%`;
+      }
+      spot = ` style="top: ${top}px; height: ${tall}px${near.length ? `; left: calc(${of / (of + 1) * 100}% + 3px)` : ""}"`;
+    }
     cell?.insertAdjacentHTML("beforeend", `<span class="ev ghost${adding.course ? colour(adding) : ""}"${spot}><b>${adding.course || "New"}</b><span>${clean(adding.title) || "&nbsp;"}</span></span>`);
   }
   const wrong = (text, focus) => { const p = adder().querySelector(".wrong"); p.textContent = text; adder().querySelector(focus).focus({ preventScroll: true }); };
