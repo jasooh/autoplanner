@@ -73,9 +73,9 @@ This needs `nsis`, `gcc-mingw-w64-x86-64` and the Rust target `x86_64-pc-windows
    npm run tauri dev
    ```
 
-5. Press **Connect to LEARN**, sign in and approve Duo. **Pass:** the window closes by itself when your LEARN home page loads.
+5. Press **Get my deadlines**, sign in and approve Duo. **Pass:** the window closes by itself when your LEARN home page loads.
 6. The outline site opens next. **Pass:** it signs in with little or no typing and closes by itself. On the Crowdmark page, press **Sign in with LEARN**. **Pass:** that window closes by itself too. Odyssey is last. **Pass:** it closes by itself, and your exams show a room and seat.
-7. Pick the semester. **Pass:** the one at the top of outline.uwaterloo.ca is already picked, with your courses under it. Press **Get my deadlines**, then compare the list with LEARN and Crowdmark for two courses. Look for missing items, wrong times, duplicates and odd course names.
+7. The last page asks if these are your courses. **Pass:** it names the term at the top of outline.uwaterloo.ca and your courses. Press **Yes, get my deadlines**, then compare the list with LEARN and Crowdmark for two courses. Look for missing items, wrong times, duplicates and odd course names.
 8. Quit with Cmd+Q and run step 4 again. The saved list should appear at once. Note whether it checks by itself or asks you to sign in.
 
 If something fails, write down the exact sentence on screen:
@@ -175,6 +175,9 @@ Differences from the design are listed in section 11 of docs/learn-flow.md.
 - **The outline site's courses come first, and LEARN fills the gaps.** The owner asked for both. A course that the outline site doesn't list is added from LEARN, then from Crowdmark, ticked, and marked "added from LEARN" or "added from Crowdmark". If the outline site lists nothing or can't be read, the courses are LEARN's and Crowdmark's.
 - **Pages without a semester** are ticked only if their name has a course code and they are open. Clubs and co-op pages are not.
 - **A Crowdmark course's semester** comes from its name ("CS 246 (Fall 2026)"), then its ID, then its latest due date. With none of these it is listed under "Other courses and pages", unticked.
+- **The first run is one page per site.** The opening page says "No terms recorded yet" and has one button. LEARN, course outlines, Crowdmark and Odyssey follow, each with one instruction, and each page moves on by itself. The app is for someone who isn't technical and has trouble keeping track of deadlines, so it should need as few clicks as possible.
+- **The app picks the term and courses, and asks only whether they are right.** "No, change them" opens the full list. Cost: one click, but a wrong term would hide real deadlines.
+- **Crowdmark is included without asking.** It can be skipped on its page or turned off in Settings.
 - **The app asks once and remembers.** "Change semester or courses" asks again. If a later semester appears, the list says so but does not switch by itself.
 - **The semester at the top of the outline site is picked first.** Without its list, it is the newest one in Crowdmark that isn't over, then the newest one anywhere. LEARN comes last because it lists courses long before they start.
 - **A LEARN course's semester comes from its name** ("CS 136 - Winter 2027") or the number in its code (1271). Pages with neither are listed under "Other LEARN pages".

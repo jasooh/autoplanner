@@ -20,6 +20,8 @@ summary { cursor: pointer; }
 details { margin-top: 28px; }
 .quiet { color: var(--quiet); }
 .alert { color: var(--alert); }
+.steps { margin-top: 28px; }
+.steps .now { font-weight: 600; }
 .list { list-style: none; padding: 0; }
 .list li { display: grid; grid-template-columns: 92px 1fr auto; gap: 0 16px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .list .note { grid-column: 2 / -1; }
