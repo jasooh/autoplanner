@@ -39,6 +39,8 @@ const example = () => `${(app.saved.courses.find((c) => /^STAT/.test(c)) ?? app.
 const isOpen = (box: string) => $(box).matches(":popover-open");
 const side = () => (narrow.matches ? ".inside" : "main > .detail");
 const practice = () => app.items.find((i) => !tour!.had.has(i.id) && !i.gone);
+/** The box in front of it, while it is still to do. */
+const ticked = () => `#list > .rows ${by("tick", practice()?.id ?? "")}`;
 const second = () => inList().find((i) => i.at!.day > app.now.day)?.id;
 /** What it can show in Needs attention. Left out if there is none. */
 const vague = (): Item | undefined => wanted().find((i) => unsure(i) && i.need && !i.need.line && i.need.days.length > 0);
@@ -75,6 +77,7 @@ const plan: Step[] = [
       $('.extend [data-end="yes"]').click();
     },
   },
+  { when: () => $(ticked()), on: ticked, title: "Finished it?", text: "Tick the box and it's off your list. Oops? Undo brings it right back.", done: () => practice()?.done, rest: 1100 },
   { on: "#tab-calendar", title: "Rather see your week?", text: "Click Calendar. Your classes are on there too.", done: () => app.tab === "calendar", rest: 1300 },
   { on: "#tab-attention", title: "Some dates need you", text: "The planner never guesses a date. If it isn't sure, it asks you in Needs attention. Click it to see.", done: () => app.tab === "attention", rest: 700 },
   {

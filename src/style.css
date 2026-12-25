@@ -393,7 +393,7 @@ body.setup .top > :not(.term, .window) { display: none; }
 #list > .rows > li, .done-list .rows > li { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 0; padding: 0; border-bottom: 0; align-items: start; }
 #list > .rows [data-id], .done-list [data-id], .dateless { grid-column: 2; }
 .rows > li > .inside { grid-column: 1 / -1; }
-.box { grid-area: 1 / 1; width: 32px; padding: 6px 0 0; border: 0; background: none; text-align: left; line-height: 0; }
+.box { grid-area: 1 / 1; width: 22px; padding: 6px 0 0; border: 0; background: none; text-align: left; line-height: 0; }
 .box svg { box-sizing: border-box; width: 20px; height: 20px; padding: 2px; border: 1.5px solid #8f8a99; border-radius: 4px; color: transparent; }
 .box:hover svg { border-color: var(--plum); color: var(--lilac); }
 .box[aria-checked=true] svg { border-color: var(--plum); background: var(--plum); color: #fff; }

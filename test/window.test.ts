@@ -201,9 +201,29 @@ test("the tutorial does every step and leaves her planner as it was", { timeout:
       .catch(() => assert.fail(`The tutorial stops at "${title}"`));
   }
   assert.deepEqual([seen[0], seen.at(-1)], ["Hey Isabella!", "That's it, you're all set!"]);
-  assert.ok(seen.length >= 17, seen.join(", "));
+  assert.ok(seen.length >= 18, seen.join(", "));
+  assert.ok(seen.indexOf("Finished it?") > seen.indexOf("When's it due now?") && seen.indexOf("Finished it?") < seen.indexOf("Rather see your week?"), seen.join(", "));
   assert.deepEqual(await b.call("saved"), before);
   await lacks("#list", /quiz 4/i);
+});
+
+test("in the tutorial she ticks off the practice quiz herself, and nothing stays ticked", { timeout: 60_000 }, async () => {
+  await start(semester());
+  const before = await b.call<Saved>("saved"), title = ".tour .leaf:not(.leaving) h2";
+  await click("[data-tour]");
+  await page.waitForSelector(title);
+  while ((await page.locator(title).innerText()) !== "Finished it?") {
+    const was = await page.locator(title).innerText();
+    await page.locator(".tour [data-next], .tour [data-help]").first().click();
+    await page.waitForFunction(([q, t]) => document.querySelector(q)!.textContent !== t, [title, was]);
+  }
+  await page.getByRole("checkbox", { name: /quiz 4, done/i }).click();
+  await has("#list .done-list summary", "1 done");
+  await has(title, "Rather see your week?");
+  await click(".tour [data-end]");
+  await page.waitForSelector(".tour", { state: "hidden" });
+  assert.deepEqual(await b.call("saved"), before);
+  assert.equal(await page.locator(".done-list").count(), 0);
 });
 
 test("skipping the tutorial half way puts everything back", async () => {
