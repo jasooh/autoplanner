@@ -10,31 +10,118 @@
 <body>
 <header class="top"></header>
 <section class="now"></section>
+<div class="tabs" role="tablist" aria-label="Deadlines">
+  <button role="tab" id="tab-list" aria-controls="list">List</button>
+  <button role="tab" id="tab-calendar" aria-controls="calendar">Calendar</button>
+  <button role="tab" id="tab-attention" aria-controls="attention">Needs attention <b></b></button>
+</div>
 <main>
-  <section class="all"></section>
-  <aside><div class="ask"></div><section><h2>Check these</h2><ul class="checks"></ul></section></aside>
+  <section id="list" role="tabpanel" aria-labelledby="tab-list"></section>
+  <section id="calendar" role="tabpanel" aria-labelledby="tab-calendar"></section>
+  <section id="attention" role="tabpanel" aria-labelledby="tab-attention">
+    <div class="ask"></div><div><h2>Check these</h2><ul class="checks"></ul></div>
+  </section>
+  <aside class="detail" aria-live="polite"></aside>
 </main>
 <script type="module">
-  import { asks, date, days, sorted, weekday } from "./demo.js";
+  import { asks, date, days, items, sorted, TODAY, weekday } from "./demo.js";
   import { $, frame, starts, when } from "./shared.js";
+  const narrow = matchMedia("(max-width: 820px)");
+  const tabs = [...document.querySelectorAll("[role=tab]")];
   const groups = [["This week", (n) => n < 7], ["Next week", (n) => n > 6 && n < 14], ["Later", (n) => n > 13]];
+  let tab = "list", chosen = 1, month = TODAY.slice(0, 7);
+
   const away = (n) => ["Today", "Tomorrow"][n] ?? `${n} days`;
   const seat = (i) => i.test ? `Room ${i.room}, ${i.seat ? `seat ${i.seat}` : "seat not posted yet"}` : "";
-  const row = (i) => `<tr class="${i.test ? "test" : ""}"><td class="day">${weekday(i.day, "short")}, ${date(i.day)}</td>
-    <td class="what"><strong>${i.title}</strong> <span>${i.course}${i.worth ? `, ${i.worth}` : ""}</span>${i.test ? `<span class="place">${seat(i)}</span>` : ""}</td>
-    <td class="time">${i.time}</td><td class="away">${away(days(i.day))}</td></tr>`;
+  const fact = (name, value) => value ? `<div><dt>${name}</dt><dd>${value}</dd></div>` : "";
+  const left = (n) => n < 2 ? away(n) : `In ${n} days`;
+  const full = (i) => `<h2>${i.title}</h2><p>${i.course}</p><dl>
+    ${fact("When", `${weekday(i.day)}, ${date(i.day)}<br>${i.time === "Any time" ? "No time given" : i.time}<br>${left(days(i.day))}`)}
+    ${fact("Room", i.room)}${i.test ? fact("Seat", i.seat ?? "Not posted yet. Seats usually appear 3 business days before.") : ""}
+    ${fact("Worth", i.worth)}${fact("Date from", i.from === "you" ? "You added this date" : i.from[0].toUpperCase() + i.from.slice(1))}</dl>
+    ${i.note ? `<p class="warn">${i.note} Check with your instructor.</p>` : ""}`;
+
+  const row = (i) => `<li><button data-id="${i.id}" aria-pressed="${i.id === chosen}">
+      <span class="day">${weekday(i.day, "short")}, ${date(i.day)}</span>
+      <span class="what"><strong>${i.title}</strong> <span>${i.course}</span>${i.test ? `<span class="place">${seat(i)}</span>` : ""}${i.note ? '<span class="flag">Two dates found</span>' : ""}</span>
+      <span class="time">${i.time === "Any time" ? "No time given" : starts(i)}</span><span class="away">${away(days(i.day))}</span></button>
+    ${narrow.matches && i.id === chosen ? `<div class="detail inside">${full(i)}</div>` : ""}</li>`;
+  const list = (all) => groups.map(([name, fits]) => {
+    const here = all.filter((i) => fits(days(i.day)));
+    return here.length ? `<h2>${name}</h2><ul class="rows">${here.map(row).join("")}</ul>` : "";
+  }).join("");
+
+  // Whole weeks from Monday, so a week here is the same week as in the list.
+  function calendar(all) {
+    const [y, m] = month.split("-").map(Number), first = new Date(y, m - 1, 1), cells = [];
+    const name = first.toLocaleDateString("en-CA", { month: "long", year: "numeric" });
+    const d = new Date(y, m - 1, 1 - (first.getDay() + 6) % 7);
+    do {
+      const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+      cells.push(`<td class="${day === TODAY ? "today" : day < TODAY ? "past" : ""}${d.getMonth() !== m - 1 ? " other" : ""}"><span class="n">${d.getDate()}</span>${
+        all.filter((i) => i.day === day).map((i) => `<button data-id="${i.id}" class="${i.test ? "test" : ""}" aria-pressed="${i.id === chosen}"
+          aria-label="${i.title}, ${i.course}, ${weekday(i.day)} ${date(i.day)}"><b>${i.course}</b><span>${i.title}</span></button>`).join("")}</td>`);
+      d.setDate(d.getDate() + 1);
+    } while (d.getMonth() === m - 1 || cells.length % 7);
+    const weeks = Array.from({ length: cells.length / 7 }, (_, k) => `<tr>${cells.slice(k * 7, k * 7 + 7).join("")}</tr>`).join("");
+    return `<div class="month"><h2>${name}</h2><span class="key">Tests are dark</span>
+      <button data-step="-1" ${m === 9 ? "disabled" : ""}>Previous</button><button data-step="1" ${m === 12 ? "disabled" : ""}>Next</button></div>
+      <table><thead><tr>${["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((w) => `<th scope="col">${w}</th>`).join("")}</tr></thead><tbody>${weeks}</tbody></table>`;
+  }
+
   function draw() {
     const all = sorted(), first = all.find((i) => !i.test), test = all.find((i) => i.test);
+    const now = all.find((i) => i.id === chosen) ?? all[0]; chosen = now.id;
     $(".now").innerHTML = `<div><h1>${first.title} is due ${when(first)}</h1><p>${first.course}, by ${first.time}</p></div>
       <div><h1>${test.title} is ${when(test)}</h1><p>${test.course}, ${test.time}<br><strong>${seat(test)}</strong></p></div>`;
-    $(".all").innerHTML = groups.map(([name, fits]) => {
-      const here = all.filter((i) => fits(days(i.day)));
-      return here.length ? `<h2>${name}</h2><table><tbody>${here.map(row).join("")}</tbody></table>` : "";
-    }).join("");
-    $(".checks").innerHTML = all.filter((i) => i.note).map((i) => `<li><strong>${i.course} ${i.title} has two dates</strong>${i.note}</li>`).join("")
-      + "<li><strong>EARTH 121 may be incomplete</strong>LEARN couldn't be read this time.</li>";
+    $("#list").innerHTML = list(all);
+    $("#calendar").innerHTML = calendar(all);
+    const two = all.filter((i) => i.note);
+    $(".checks").innerHTML = two.map((i) => `<li><strong>${i.course} ${i.title} has two dates</strong><p>${i.note}</p><button class="link" data-show="${i.id}">See it in the list</button></li>`).join("")
+      + "<li><strong>EARTH 121 may be incomplete</strong><p>LEARN couldn't be read this time.</p></li>";
+    const count = two.length + 1 + (items.some((i) => i.id === 10) ? 0 : 1);
+    $("#tab-attention b").textContent = count;
+    $("main > .detail").innerHTML = full(now);
+    for (const t of tabs) {
+      const on = t.id === `tab-${tab}`;
+      t.setAttribute("aria-selected", on); t.tabIndex = on ? 0 : -1;
+      $(`#${t.getAttribute("aria-controls")}`).hidden = !on;
+    }
+    $("main > .detail").hidden = tab === "attention" || (tab === "list" && narrow.matches);
+    $("main").className = tab;
   }
-  frame("planner"); draw(); asks($(".ask"), draw);
+  const open = (name) => {
+    if (name === "calendar" && tab !== name) month = items.find((i) => i.id === chosen).day.slice(0, 7);
+    tab = name; draw();
+  };
+  $(".tabs").onclick = ({ target }) => { const t = target.closest("[role=tab]"); if (t) open(t.id.slice(4)); };
+  $(".tabs").onkeydown = (e) => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[e.key];
+    if (!step) return;
+    const t = tabs[(tabs.indexOf(e.target) + step + tabs.length) % tabs.length];
+    open(t.id.slice(4)); t.focus();
+  };
+  $("main").addEventListener("click", ({ target }) => {
+    const hit = target.closest("[data-id], [data-step], [data-show]");
+    if (!hit) return;
+    const { id, step, show } = hit.dataset;
+    if (step) {
+      const [y, m] = month.split("-").map(Number);
+      month = `${y}-${String(m + +step).padStart(2, "0")}`; draw();
+      const same = $(`[data-step="${step}"]`); (same.disabled ? $(`[data-step="${-step}"]`) : same).focus();
+      return;
+    }
+    chosen = +(id ?? show);
+    if (show) tab = "list";
+    draw();
+    $(`#${tab} [data-id="${chosen}"]`).focus({ preventScroll: !show });
+    if (tab === "calendar" && narrow.matches) $("main > .detail").scrollIntoView({ block: "nearest" });
+  });
+  narrow.onchange = draw;
+  frame("planner"); draw(); asks($(".ask"), () => {
+    if (items.some((i) => i.id === 10)) chosen = 10;
+    draw();
+  });
 </script>
 </body>
 </html>
