@@ -5,19 +5,19 @@
 use std::{fs, path::PathBuf};
 
 use anyhow::Context;
-use tauri::Url;
 
 use crate::access::Access;
+use crate::check::{outlines_of, Listing, Sites};
 use crate::courses::Choices;
 use crate::outline::{explain, in_words, Explained, Fate, OutlineProblem};
-use crate::outline_site::{self, Listed};
+use crate::outline_site;
 use crate::term::Term;
 
 /// Asks the outline site again, saves every page and the report, and gives
 /// the report's place.
 pub async fn outlines(
-    access: &Access,
-    base: &Url,
+    sites: &Sites<'_>,
+    listing: &Listing,
     term: Term,
     choices: &Choices,
 ) -> anyhow::Result<PathBuf> {
@@ -28,42 +28,61 @@ pub async fn outlines(
     }
     fs::create_dir_all(&folder)?;
 
+    let (access, base) = sites.outline;
     let way = match access {
         Access::Direct(_) => "directly",
         Access::Window(_) => "through the signed-in window",
     };
-    let mut html = format!("<p>Semester: <b>{}</b>. The site was asked {way}.</p>", escape(&term.name()));
-    match outline_site::list(access, base).await {
-        Err(problem) => {
-            html += &format!("<p class=bad>The outline site didn't give its list of courses: {problem:?}</p>");
+    let front = match outline_site::page(access, base, "/viewer/").await {
+        Ok(page) if page.to_lowercase().contains("logout") || page.contains("Log Out") => {
+            "its front page shows you as signed in".to_owned()
         }
-        Ok(listed) => {
-            html += &list(&listed, term, choices);
-            for (n, course) in listed.iter().filter(|l| l.term == term).enumerate() {
-                let name = course.codes.join(", ");
-                html += &format!("<h2>{}</h2>", escape(&name));
-                let Some(path) = &course.path else {
-                    html += "<p class=bad>The site lists this course but gives no page for it.</p>";
-                    continue;
-                };
-                match outline_site::page(access, base, path).await {
-                    Err(problem) => {
-                        html += &format!("<p class=bad>{} could not be opened: {problem:?}</p>", escape(path));
-                    }
-                    Ok(page) => {
-                        let safe: String =
-                            name.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect();
-                        let file = format!("{}-{safe}.html", n + 1);
-                        fs::write(folder.join(&file), &page)?;
-                        html += &format!(
-                            "<p>Opened {}, {} characters. Saved as <code>{file}</code>.</p>",
-                            escape(path),
-                            page.len()
-                        );
-                        html += &describe(&explain(&page), term);
-                    }
-                }
+        Ok(_) => "<span class=bad>its front page does not show you as signed in</span>".to_owned(),
+        Err(problem) => format!("<span class=bad>its front page could not be opened: {problem:?}</span>"),
+    };
+    let mut html = format!(
+        "<p>Semester: <b>{}</b>. The outline site was asked {way}, and {front}.</p>",
+        escape(&term.name())
+    );
+    html += &lists(listing, term, choices);
+
+    let picked = listing.courses.iter().filter(|c| c.term.is_none_or(|t| t == term) && c.picked(choices));
+    for (n, course) in picked.enumerate() {
+        html += &format!("<h2>{}</h2>", escape(&course.code));
+        let found = match outlines_of(sites, course).await {
+            Err(problem) => {
+                html += &format!("<p class=bad>The outline site could not be searched: {problem:?}</p>");
+                continue;
             }
+            Ok(found) => found,
+        };
+        let how = if course.outlines.is_empty() {
+            format!("Searched the outline site for {}: ", course.codes.join(" and "))
+        } else {
+            "From your enrolled courses on the outline site: ".into()
+        };
+        let class = if found.len() == 1 { "" } else { " class=bad" };
+        html += &format!("<p{class}>{}{} found for this semester.</p>", escape(&how), found.len());
+        if found.len() > 1 && course.outlines.is_empty() {
+            html += "<p class=bad>The app can't tell which is yours, so it uses none of them.</p>";
+        }
+        for (m, path) in found.iter().filter_map(|l| l.path.as_ref()).enumerate() {
+            let page = match outline_site::page(access, base, path).await {
+                Err(problem) => {
+                    html += &format!("<p class=bad>{} could not be opened: {problem:?}</p>", escape(path));
+                    continue;
+                }
+                Ok(page) => page,
+            };
+            let name = course.code.replace(|c: char| !c.is_ascii_alphanumeric(), "-");
+            let file = format!("{}-{name}-{}.html", n + 1, m + 1);
+            fs::write(folder.join(&file), &page)?;
+            html += &format!(
+                "<p>Opened {}, {} characters. Saved as <code>{file}</code>.</p>",
+                escape(path),
+                page.len()
+            );
+            html += &describe(&explain(&page), term);
         }
     }
     let report = folder.join("report.html");
@@ -96,26 +115,39 @@ summary{cursor:pointer;margin:.6rem 0;font-weight:600}
 <span class=bad>Red</span> has a date but was left out. Look here first.
 Grey has no date the app knows.</p>";
 
-fn list(listed: &[Listed], term: Term, choices: &Choices) -> String {
-    let mut html = format!("<h2>Courses the outline site lists</h2><p>{} in all.</p><table>", listed.len());
-    for l in listed {
-        let unticked = |code: &String| choices.get(&format!("{} {code}", term.code())) == Some(&false);
-        let note = if l.term != term {
-            "Another semester, so it is not read"
-        } else if l.codes.iter().any(unticked) {
-            "This semester, but unticked in the app"
-        } else if l.path.is_none() {
-            "This semester, but there is no page to open"
-        } else {
-            "This semester"
-        };
-        let class = if note == "This semester" { "read" } else { "none" };
-        html += &format!(
-            "<tr class={class}><td>{}<td>{}<td>{}<td>{note}</tr>",
-            escape(&l.codes.join(", ")),
-            escape(&l.term.name()),
-            escape(&l.title)
-        );
+fn lists(listing: &Listing, term: Term, choices: &Choices) -> String {
+    let name = |t: Option<Term>| t.map_or("No semester found".into(), Term::name);
+    let mut html = "<h2>Courses in Crowdmark</h2>".to_owned();
+    html += &match &listing.crowdmark {
+        None => "<p class=bad>Crowdmark is turned off, so the courses come from LEARN.</p>".into(),
+        Some(Err(p)) => format!("<p class=bad>Crowdmark could not be read, so the courses come from LEARN: {p:?}</p>"),
+        Some(Ok(found)) => {
+            let rows = found.courses.iter().map(|c| (c.name.clone(), name(c.term), c.term == Some(term)));
+            table(rows.collect())
+        }
+    };
+    html += "<h2>Your enrolled courses on the outline site</h2>";
+    html += &match &listing.enrolled {
+        Err(p) => format!("<p class=bad>The outline site didn't give this list: {p:?}</p>"),
+        Ok(found) => {
+            let rows = found.iter().map(|l| (l.codes.join(", "), l.term.name(), l.term == term));
+            table(rows.collect())
+        }
+    };
+    let skipped = listing.courses.iter().filter(|c| c.term == Some(term) && !c.picked(choices));
+    let skipped: Vec<_> = skipped.map(|c| c.code.as_str()).collect();
+    if !skipped.is_empty() {
+        html += &format!("<p>Not ticked, so not read: {}.</p>", escape(&skipped.join(", ")));
+    }
+    html
+}
+
+/// Names and semesters. Rows of this semester are marked.
+fn table(rows: Vec<(String, String, bool)>) -> String {
+    let mut html = format!("<p>{} in all.</p><table>", rows.len());
+    for (name, term, current) in rows {
+        let class = if current { "read" } else { "none" };
+        html += &format!("<tr class={class}><td>{}<td>{}</tr>", escape(&name), escape(&term));
     }
     html + "</table>"
 }

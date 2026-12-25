@@ -6,7 +6,7 @@ Work is on the branch `claude/deadline-poc`. The app signs in to LEARN, outline.
 
 **Passed**
 
-- 130 Rust tests (`cd src-tauri && cargo test`) and the TypeScript build. All data is made up and all servers are local.
+- 136 Rust tests (`cd src-tauri && cargo test`) and the TypeScript build. All data is made up and all servers are local.
 - One-off runs of the real app on Linux against fake local LEARN and Crowdmark pages: first sign-in, a link that opens a new window, Crowdmark, one course part failing, two different dates, closing the sign-in window early, relaunching with an ended session, and relaunching offline. The fake login page was refused when it tried to call the app. These runs are not part of the test suite.
 - One real outline (SE 212, Fall 2026) read correctly, compared by eye with its table: 9 dates, and 2 items without one.
 - Eleven real outlines with different layouts, read with the current code and compared by eye. One of them (GENE 119) has no dates.
@@ -55,7 +55,7 @@ This needs `nsis`, `gcc-mingw-w64-x86-64` and the Rust target `x86_64-pc-windows
    cd autoplanner && npm install
    ```
 
-3. Check that the tests pass on a Mac. Expect 130 passed and 2 ignored.
+3. Check that the tests pass on a Mac. Expect 136 passed and 2 ignored.
 
    ```bash
    (cd src-tauri && cargo test)
@@ -139,6 +139,7 @@ Differences from the design are listed in section 11 of docs/learn-flow.md.
 
 - **Written in Rust with `scraper`, not Python with Scrapling.** The plan allows this. It avoids bundling Python into the Mac app.
 - **Outlines are fetched after signing in, and nothing is uploaded.** The list comes from `/viewer/api/search/?q=`, the request behind "My Enrolled Courses" on the site. It is undocumented. Several student tools use it, such as [waterloo-learn-mcp](https://github.com/petersenmatthew/waterloo-learn-mcp) and [WatDesk](https://github.com/Jelly-RayTian/WatDesk). Cost if it changes: outlines stop, LEARN keeps working.
+- **"My Enrolled Courses" can be empty for a signed-in student.** It was for the owner, and then no outline was read. So if a course is not in that list, the app searches the site for its code and takes the outline for that semester. If sections have different outlines, nothing says which one is the student's, so none is read and the app says so.
 - **An outline from another semester is refused**, even if the site's list says it belongs.
 - **The year comes from the term** ("Fall 2026"), and only for months in that term. If the weekday doesn't match the date, the date is not used.
 - **A date is used only if the whole line is understood.** "Week of Oct 5" or "Nov 16-27" keeps the outline's words and no date.
@@ -156,8 +157,10 @@ Differences from the design are listed in section 11 of docs/learn-flow.md.
 
 ## Semesters
 
+- **Crowdmark decides which courses are current.** The owner asked to try this instead of LEARN's list. LEARN is still read for those courses' assignments and quizzes. A course that only LEARN or the outline site has is named on the main screen as not checked, and can be ticked under "Change semester or courses". If Crowdmark is off, fails, or has nothing for the semester, LEARN's list is used as before. Cost: a course that doesn't use Crowdmark has to be ticked once.
+- **A Crowdmark course's semester** comes from its name ("CS 246 (Fall 2026)"), then its ID, then its latest due date. With none of these it is listed under "Other courses and pages", unticked.
 - **The app asks once and remembers.** "Change semester or courses" asks again. If a later semester appears, the list says so but does not switch by itself.
-- **The semester at the top of the outline site is picked first**, since that is the one the student is in or about to start. Without that site it is the newest one in LEARN.
+- **The newest semester in Crowdmark is picked first**, unless it is over. Then it is the one at the top of the outline site. Without that site it is the newest one in LEARN.
 - **A LEARN course's semester comes from its name** ("CS 136 - Winter 2027") or the number in its code (1271). Pages with neither are listed under "Other LEARN pages".
 - **Each semester is saved separately**, so a retaken course doesn't mix with the first try, and switching back loses nothing.
 - **Deadlines saved before this change** can't be sorted by semester. They stay in the file but are no longer shown once a semester is chosen.

@@ -1,11 +1,12 @@
-//! The student's courses, put together from LEARN and the outline site and
-//! sorted by semester.
+//! The student's courses, put together from Crowdmark, LEARN and the outline
+//! site and sorted by semester.
 
 use std::collections::HashMap;
 
 use chrono::{DateTime, Utc};
 use serde::Serialize;
 
+use crate::crowdmark::Enrolled;
 use crate::learn::{Course as Unit, When};
 use crate::outline_site::Listed;
 use crate::session::Problem;
@@ -22,6 +23,12 @@ pub struct Course {
     pub name: String,
     /// `None` if LEARN names no semester for it.
     pub term: Option<Term>,
+    /// Every code it is known by. Cross-listed courses have several.
+    pub codes: Vec<String>,
+    /// Whether it is checked unless the student says otherwise.
+    pub wanted: bool,
+    /// Whether Crowdmark has it.
+    pub crowdmark: bool,
     /// Its LEARN sites. Usually one.
     pub units: Vec<Unit>,
     pub outlines: Vec<Listed>,
@@ -45,11 +52,11 @@ impl Course {
         }
     }
 
-    /// Everything in a semester is wanted unless the student says otherwise.
-    /// Of the rest, only what is open now.
+    /// Of the courses without a semester, only what is open now.
     pub fn picked(&self, choices: &Choices) -> bool {
         choices.get(&self.id()).copied().unwrap_or_else(|| {
-            self.term.is_some() || self.units.iter().any(|u| u.when == When::Current)
+            self.wanted
+                && (self.term.is_some() || self.units.iter().any(|u| u.when == When::Current))
         })
     }
 
@@ -79,6 +86,9 @@ pub fn combine(units: Vec<Unit>, outlines: Vec<Listed>) -> Vec<Course> {
         match same {
             Some(course) => course.units.push(unit),
             None => all.push(Course {
+                codes: with_code(&unit.code, course_codes(&unit.name)),
+                wanted: true,
+                crowdmark: false,
                 code: unit.code.clone(),
                 name: unit.name.clone(),
                 term: unit.term,
@@ -89,13 +99,17 @@ pub fn combine(units: Vec<Unit>, outlines: Vec<Listed>) -> Vec<Course> {
     }
     for listed in outlines {
         let same = all.iter_mut().find(|c| {
-            let mut codes = c.units.iter().flat_map(|u| course_codes(&u.name));
-            c.term == Some(listed.term)
-                && (listed.codes.contains(&c.code) || codes.any(|code| listed.codes.contains(&code)))
+            c.term == Some(listed.term) && c.codes.iter().any(|code| listed.codes.contains(code))
         });
         match same {
-            Some(course) => course.outlines.push(listed),
+            Some(course) => {
+                course.codes = with_codes(&course.codes, &listed.codes);
+                course.outlines.push(listed);
+            }
             None => all.push(Course {
+                codes: listed.codes.clone(),
+                wanted: true,
+                crowdmark: false,
                 code: listed.codes[0].clone(),
                 name: listed.title.clone(),
                 term: Some(listed.term),
@@ -107,6 +121,49 @@ pub fn combine(units: Vec<Unit>, outlines: Vec<Listed>) -> Vec<Course> {
     all
 }
 
+fn with_code(code: &String, others: Vec<String>) -> Vec<String> {
+    with_codes(std::slice::from_ref(code), &others)
+}
+
+fn with_codes(codes: &[String], others: &[String]) -> Vec<String> {
+    let new = others.iter().filter(|c| !codes.contains(c));
+    codes.iter().chain(new).cloned().collect()
+}
+
+/// Lets Crowdmark decide which courses are the student's. What only LEARN or
+/// the outline site has in the same semester stays in the list, unticked. A
+/// semester that Crowdmark knows nothing about stays as it is.
+pub fn add_crowdmark(all: &mut Vec<Course>, enrolled: Vec<Enrolled>) {
+    let terms: Vec<Term> = enrolled.iter().filter_map(|e| e.term).collect();
+    if terms.is_empty() {
+        return;
+    }
+    for c in all.iter_mut() {
+        c.wanted = c.term.is_some_and(|t| !terms.contains(&t));
+    }
+    for e in enrolled {
+        let same = all.iter_mut().find(|c| {
+            e.term.is_some() && c.term == e.term && c.codes.iter().any(|code| e.codes.contains(code))
+        });
+        match same {
+            Some(course) => {
+                course.codes = with_codes(&course.codes, &e.codes);
+                (course.wanted, course.crowdmark) = (true, true);
+            }
+            None => all.push(Course {
+                code: e.codes[0].clone(),
+                name: e.name,
+                wanted: e.term.is_some(),
+                crowdmark: true,
+                term: e.term,
+                codes: e.codes,
+                units: vec![],
+                outlines: vec![],
+            }),
+        }
+    }
+}
+
 #[derive(Debug, PartialEq, Serialize)]
 pub struct Choice {
     pub id: String,
@@ -114,7 +171,8 @@ pub struct Choice {
     pub name: String,
     pub checked: bool,
     pub on_learn: OnLearn,
-    pub outline: bool,
+    /// Crowdmark has the student's courses for this semester, but not this one.
+    pub left_out: bool,
 }
 
 #[derive(Debug, PartialEq, Serialize)]
@@ -129,15 +187,18 @@ pub struct Semesters {
     /// Newest first. Never empty.
     pub semesters: Vec<Semester>,
     pub suggested: Term,
-    /// LEARN sites that belong to no semester, such as co-op.
+    /// Courses and sites that belong to no semester, such as co-op.
     pub other: Vec<Choice>,
     /// Why the outline site could not be read.
     pub outline_problem: Option<Problem>,
+    /// Why the courses are not Crowdmark's.
+    pub crowdmark_problem: Option<Problem>,
 }
 
 pub fn semesters(
     courses: &[Course],
     outline_problem: Option<Problem>,
+    crowdmark_problem: Option<Problem>,
     choices: &Choices,
     now: DateTime<Utc>,
 ) -> Semesters {
@@ -148,7 +209,7 @@ pub fn semesters(
         name: c.outlines.first().map_or(&c.name, |l| &l.title).clone(),
         checked: c.picked(choices),
         on_learn: c.on_learn(),
-        outline: c.outlines.iter().any(|l| l.path.is_some()),
+        left_out: c.term.is_some() && !c.wanted,
     };
     let suggested = suggested(courses, now);
     let mut terms: Vec<Term> = courses.iter().filter_map(|c| c.term).chain([suggested]).collect();
@@ -168,12 +229,18 @@ pub fn semesters(
         suggested,
         other: of(None),
         outline_problem,
+        crowdmark_problem,
     }
 }
 
-/// The semester at the top of the outline site: the one the student is in or
-/// about to start. Without that site, the newest one in LEARN.
+/// The newest semester in Crowdmark, unless it is over. Otherwise the one at
+/// the top of the outline site: the one the student is in or about to start.
+/// Without that site, the newest one in LEARN.
 pub fn suggested(courses: &[Course], now: DateTime<Utc>) -> Term {
+    let in_crowdmark = courses.iter().filter(|c| c.crowdmark).filter_map(|c| c.term).max();
+    if let Some(term) = in_crowdmark.filter(|t| *t >= Term::at(now)) {
+        return term;
+    }
     let on_outline_site = courses.iter().filter(|c| !c.outlines.is_empty()).filter_map(|c| c.term);
     let in_learn = courses.iter().filter_map(|c| c.term);
     on_outline_site.max().or_else(|| in_learn.max()).unwrap_or_else(|| Term::at(now))
@@ -259,13 +326,13 @@ pub(crate) mod tests {
 
     #[test]
     fn the_newest_semester_is_suggested_and_its_courses_ticked() {
-        let s = semesters(&sample(), None, &Choices::new(), now());
+        let s = semesters(&sample(), None, None, &Choices::new(), now());
         assert_eq!(s.suggested, term("1271"));
         let names: Vec<_> = s.semesters.iter().map(|s| s.term.name()).collect();
         assert_eq!(names, ["Winter 2027", "Fall 2026"]);
         let winter: Vec<_> =
-            s.semesters[0].courses.iter().map(|c| (c.code.as_str(), c.checked, c.outline)).collect();
-        assert_eq!(winter, [("SE 212", true, true), ("STAT 230", true, true)]);
+            s.semesters[0].courses.iter().map(|c| (c.code.as_str(), c.checked, c.left_out)).collect();
+        assert_eq!(winter, [("SE 212", true, false), ("STAT 230", true, false)]);
         let other: Vec<_> = s.other.iter().map(|c| (c.code.as_str(), c.checked)).collect();
         assert_eq!(other, [("Co-op Community", true), ("Old Club", false)]);
     }
@@ -280,9 +347,38 @@ pub(crate) mod tests {
         assert_eq!((all[0].picked(&choices), all[1].picked(&choices)), (false, true));
     }
 
+    fn enrolled(name: &str) -> Enrolled {
+        Enrolled { codes: course_codes(name), name: name.into(), term: Term::find(name) }
+    }
+
+    #[test]
+    fn crowdmark_decides_which_courses_are_current() {
+        let mut all = sample();
+        add_crowdmark(&mut all, vec![enrolled("CS 212 - Winter 2027"), enrolled("MATH 138 (Winter 2027)")]);
+        let s = semesters(&all, None, None, &Choices::new(), now());
+        let ticked = |i: usize| -> Vec<_> {
+            s.semesters[i].courses.iter().map(|c| (c.code.as_str(), c.checked, c.left_out)).collect()
+        };
+        // CS 212 is joined to SE 212 through the outline that has both.
+        assert_eq!(ticked(0), [("MATH 138", true, false), ("SE 212", true, false), ("STAT 230", false, true)]);
+        assert_eq!(ticked(1), [("CS 136", true, false)], "Crowdmark has nothing for this semester");
+        assert!(s.other.iter().all(|c| !c.checked));
+        let yes = Choices::from([("1271 STAT 230".into(), true)]);
+        assert!(all.iter().find(|c| c.code == "STAT 230").unwrap().picked(&yes));
+    }
+
+    #[test]
+    fn an_old_crowdmark_does_not_hide_the_new_semester() {
+        let mut all = combine(vec![unit(1, "CS 136 - Winter 2027", When::OpensLater(None))], vec![]);
+        add_crowdmark(&mut all, vec![enrolled("CS 135 (Fall 2025)")]);
+        assert_eq!(suggested(&all, now()), term("1271"));
+        add_crowdmark(&mut all, vec![enrolled("CS 246 (Fall 2026)")]);
+        assert_eq!(suggested(&all, now()), term("1269"));
+    }
+
     #[test]
     fn there_is_always_a_semester_to_choose() {
-        let s = semesters(&[], Some(Problem::Down), &Choices::new(), now());
+        let s = semesters(&[], Some(Problem::Down), None, &Choices::new(), now());
         assert_eq!((s.semesters.len(), s.suggested.name().as_str()), (1, "Fall 2026"));
         // The outline site decides when both have an opinion.
         let all = combine(

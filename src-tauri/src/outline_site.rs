@@ -1,7 +1,8 @@
 //! The student's own course outlines on outline.uwaterloo.ca. Read only.
 //!
 //! The list comes from the request the site's front page makes for "My
-//! Enrolled Courses". It is not documented and may change.
+//! Enrolled Courses". With a course code, the same request finds every
+//! outline of that course at Waterloo. It is not documented and may change.
 
 use std::sync::LazyLock;
 
@@ -27,31 +28,64 @@ pub struct Listed {
     pub path: Option<String>,
 }
 
-pub async fn list(access: &Access, base: &Url) -> Result<Vec<Listed>, Problem> {
-    static PATH: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"^/viewer/view/[A-Za-z0-9-]+/?$").unwrap());
-    #[derive(Deserialize)]
-    struct Row {
-        term: String,
-        courses: String,
-        #[serde(default)]
-        title: Option<String>,
-        #[serde(default)]
-        url: Option<String>,
-    }
-    // With nothing to search for, the site gives the student's own courses.
-    let rows: Vec<Row> = get_json(access, join(base, "/viewer/api/search/?q=")?, JSON).await?;
-    rows.into_iter()
-        .map(|row| {
-            let codes = course_codes(&row.courses);
-            Ok(Listed {
-                codes: if codes.is_empty() { vec![row.courses.trim().to_owned()] } else { codes },
-                title: row.title.unwrap_or_default().trim().to_owned(),
-                term: Term::from_code(&row.term).ok_or(Problem::Unreadable)?,
-                path: row.url.filter(|u| PATH.is_match(u)),
-            })
+#[derive(Deserialize)]
+struct Row {
+    term: String,
+    courses: String,
+    #[serde(default)]
+    title: Option<String>,
+    #[serde(default)]
+    url: Option<String>,
+}
+
+impl Row {
+    fn listed(self) -> Result<Listed, Problem> {
+        static PATH: LazyLock<Regex> =
+            LazyLock::new(|| Regex::new(r"^/viewer/view/[A-Za-z0-9-]+/?$").unwrap());
+        let codes = course_codes(&self.courses);
+        Ok(Listed {
+            codes: if codes.is_empty() { vec![self.courses.trim().to_owned()] } else { codes },
+            title: self.title.unwrap_or_default().trim().to_owned(),
+            term: Term::from_code(&self.term).ok_or(Problem::Unreadable)?,
+            path: self.url.filter(|u| PATH.is_match(u)),
         })
-        .collect()
+    }
+}
+
+async fn search(access: &Access, base: &Url, words: &str) -> Result<Vec<Row>, Problem> {
+    let path = format!("/viewer/api/search/?q={}", words.replace(' ', "%20"));
+    get_json(access, join(base, &path)?, JSON).await
+}
+
+/// The student's own courses, which the site gives when there is nothing to
+/// search for. It can be empty even for a student with courses.
+pub async fn list(access: &Access, base: &Url) -> Result<Vec<Listed>, Problem> {
+    search(access, base, "").await?.into_iter().map(Row::listed).collect()
+}
+
+/// Looks up one course in one semester, by any of its codes. More than one
+/// answer means that its sections have different outlines.
+pub async fn find(
+    access: &Access,
+    base: &Url,
+    codes: &[String],
+    term: Term,
+) -> Result<Vec<Listed>, Problem> {
+    let is_code = |c: &&String| course_codes(c) == [(*c).clone()];
+    for code in codes.iter().filter(is_code) {
+        let mut found: Vec<Listed> = vec![];
+        // The search is loose, so other courses and semesters come too.
+        for l in search(access, base, code).await?.into_iter().filter_map(|r| r.listed().ok()) {
+            let same = l.term == term && l.path.is_some() && l.codes.contains(code);
+            if same && !found.iter().any(|f| f.path == l.path) {
+                found.push(l);
+            }
+        }
+        if !found.is_empty() {
+            return Ok(found);
+        }
+    }
+    Ok(vec![])
 }
 
 pub async fn page(access: &Access, base: &Url, path: &str) -> Result<String, Problem> {
@@ -105,6 +139,34 @@ mod tests {
         });
         let paths: Vec<_> = found[1..].iter().map(|l| l.path.as_deref()).collect();
         assert_eq!(paths, [None; 3], "only this site's outline pages are opened");
+    }
+
+    #[tokio::test]
+    async fn outlines_are_found_by_course_and_semester() {
+        let server = TestServer::start(|path| match path {
+            "/viewer/api/search/?q=SE%20212" => response("200 OK", "", "[]"),
+            "/viewer/api/search/?q=CS%20212" => response("200 OK", "", r#"[
+                {"term":"1269","courses":"CS 212, SE 212","title":"Logic","url":"/viewer/view/a1"},
+                {"term":"1271","courses":"CS 212","title":"Logic","url":"/viewer/view/a2"},
+                {"term":"1269","courses":"CS 212E","title":"Other","url":"/viewer/view/a3"},
+                {"term":"TBD","courses":"CS 212","url":"/viewer/view/a4"},
+                {"term":"1269","courses":"CS 212","title":"No page","url":null}
+            ]"#),
+            _ => panic!("{path}"),
+        });
+        let (access, base) = client(&server);
+        let codes = ["SE 212".to_owned(), "CS 212".to_owned()];
+        let found = find(&access, &base, &codes, term("1269")).await.unwrap();
+        assert_eq!(found.iter().map(|l| l.path.as_deref()).collect::<Vec<_>>(), [Some("/viewer/view/a1")]);
+    }
+
+    #[tokio::test]
+    async fn a_page_that_only_leads_to_the_sign_in_is_signed_out() {
+        let shell = r#"<html><title data-redirect-url="/oidc/X/authorize_complete?client_id=X">Redirecting...</title>"#;
+        let server = TestServer::start(move |_| response("200 OK", "", shell));
+        let (access, base) = client(&server);
+        assert_eq!(list(&access, &base).await, Err(Problem::SignedOut));
+        assert_eq!(read(&access, &base, "/viewer/view/a", term("1269")).await, Err(Problem::SignedOut));
     }
 
     #[tokio::test]

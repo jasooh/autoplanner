@@ -30,7 +30,10 @@ export type CourseReport = {
   course: string;
   on_learn: OnLearn;
   found: number;
-  outline: "NoDates" | "Missing" | "Unknown" | { Read: { found: number; undated: number } };
+  outline:
+    | "NoDates" | "Missing" | "Unknown"
+    | { Read: { found: number; undated: number } }
+    | { Several: number };
   /** Lines of the outline with a date that the app could not place. */
   mentions: string[];
   problems: Trouble[];
@@ -42,13 +45,14 @@ export type Choice = {
   name: string;
   checked: boolean;
   on_learn: OnLearn;
-  outline: boolean;
+  left_out: boolean;
 };
 export type Semesters = {
   semesters: { term: Term; courses: Choice[] }[];
   suggested: Term;
   other: Choice[];
   outline_problem: Problem | null;
+  crowdmark_problem: Problem | null;
 };
 
 const format = (options: Intl.DateTimeFormatOptions) =>
@@ -147,7 +151,9 @@ export function courseSummary(c: CourseReport): string {
     if (c.found) said.push(`${count(c.found, "item")} in LEARN`);
     else if (!failed("Assignments", "Quizzes")) said.push("nothing visible in LEARN yet");
   }
-  if (typeof c.outline === "object") {
+  if (typeof c.outline === "object" && "Several" in c.outline) {
+    said.push(`${c.outline.Several} different outlines on the outline site, and the app can't tell which is yours`);
+  } else if (typeof c.outline === "object") {
     const { found, undated } = c.outline.Read;
     said.push(`${count(found, "item")} in the outline${undated ? ` (${undated} without a date)` : ""}`);
   } else if (c.outline === "NoDates") said.push("the outline gives no dates");
@@ -158,11 +164,15 @@ export function courseSummary(c: CourseReport): string {
 }
 
 /** What to expect of a course, before it is chosen. */
-export function choiceNote(c: Choice, outlinesKnown: boolean): string {
-  return [
-    notOnLearn(c.on_learn),
-    outlinesKnown && !c.outline && c.on_learn !== "Closed" ? "no outline posted" : null,
-  ].filter((s) => s !== null).join(", ");
+export function choiceNote(c: Choice): string {
+  return [notOnLearn(c.on_learn), c.left_out ? "not in Crowdmark" : null].filter((s) => s !== null).join(", ");
+}
+
+/** Outlines that could not be chosen, for the student to look at. */
+export function outlineChoice(c: CourseReport): string | null {
+  return typeof c.outline === "object" && "Several" in c.outline
+    ? `${c.course} has ${c.outline.Several} different outlines for its sections, so none was read. Check yours on outline.uwaterloo.ca.`
+    : null;
 }
 
 /** For problems that are not about one course. */

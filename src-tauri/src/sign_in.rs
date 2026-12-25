@@ -7,7 +7,7 @@ use anyhow::Context;
 use tauri::{webview::NewWindowResponse, AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 use crate::access::Access;
-use crate::crowdmark::{crowdmark_deadlines, CROWDMARK, SIGN_IN};
+use crate::crowdmark::{self, CROWDMARK, SIGN_IN};
 use crate::outline_site::{self, OUTLINE};
 use crate::session::{log, session_client, whoami, Problem, LEARN};
 
@@ -64,7 +64,7 @@ impl Site {
         match self {
             Site::Learn => whoami(access, &base).await.map(drop),
             Site::Outline => outline_site::list(access, &base).await.map(drop),
-            Site::Crowdmark => crowdmark_deadlines(access, &base).await.map(drop),
+            Site::Crowdmark => crowdmark::read(access, &base).await.map(drop),
         }
     }
 }

@@ -214,6 +214,10 @@ async fn get(client: &Access, url: Url, accept: &str) -> Result<String, Problem>
     if !status.is_success() {
         return Err(Problem::Refused);
     }
+    // The outline site may answer with a page that only leads to the sign-in.
+    if body.trim_start().starts_with('<') && body.contains("data-redirect-url=\"/oidc/") {
+        return Err(Problem::SignedOut);
+    }
     Ok(body)
 }
 

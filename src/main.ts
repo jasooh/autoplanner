@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import {
-  choiceNote, count, courseProblem, courseSummary, day, failure, generalNote, isPast, notes, time, when,
+  choiceNote, count, courseProblem, courseSummary, day, failure, generalNote, isPast, notes, outlineChoice, time, when,
   type Choice, type CourseReport, type Failure, type Merged, type Semesters, type Term, type Trouble,
 } from "./words";
 
@@ -22,6 +22,7 @@ type Checked = {
   changes: Change[];
   first: boolean;
   courses: CourseReport[];
+  left_out: string[];
   problems: Trouble[];
   newer: Term | null;
   saved: Saved;
@@ -147,6 +148,7 @@ async function connect() {
 async function changeSemester() {
   if (!(await signIn("learn"))) return home("Sign-in wasn't finished. Nothing was changed.");
   await signInExtra("outline");
+  if (saved.crowdmark) await signInExtra("crowdmark");
   await pickSemester();
 }
 
@@ -160,12 +162,12 @@ function semesterScreen(found: Semesters) {
     ? saved.semester!
     : found.suggested;
   const ticked = new Map<string, boolean>();
-  const line = (c: Choice, outlines: boolean) => {
+  const line = (c: Choice) => {
     const box = el("input", "");
     box.type = "checkbox";
     box.checked = ticked.get(c.id) ?? c.checked;
     box.onchange = () => ticked.set(c.id, box.checked);
-    const note = choiceNote(c, outlines);
+    const note = choiceNote(c);
     const name = c.name === c.code || c.name.startsWith(`${c.code} -`) ? c.code : `${c.code} ${c.name}`;
     return el("label", "", box, ` ${name}`, note ? el("span", "quiet", ` (${note})`) : null);
   };
@@ -183,8 +185,8 @@ function semesterScreen(found: Semesters) {
     courses.replaceChildren(
       el("legend", "", `Your ${semester.term.name} courses`),
       ...(semester.courses.length
-        ? semester.courses.map((c) => line(c, found.outline_problem === null))
-        : [text("LEARN and the outline site show no courses for this semester yet.", "quiet")]),
+        ? semester.courses.map(line)
+        : [text("There are no courses for this semester yet.", "quiet")]),
     );
   };
   pick.onchange = fill;
@@ -196,8 +198,11 @@ function semesterScreen(found: Semesters) {
     found.outline_problem
       ? text(generalNote({ part: "Outline", problem: found.outline_problem }), "alert")
       : null,
+    found.crowdmark_problem
+      ? text(`${generalNote({ part: "Crowdmark", problem: found.crowdmark_problem })} These courses are from LEARN.`, "alert")
+      : null,
     courses,
-    found.other.length > 0 && el("fieldset", "", el("legend", "", "Other LEARN pages"), ...found.other.map((c) => line(c, false))),
+    found.other.length > 0 && el("fieldset", "", el("legend", "", "Other courses and pages"), ...found.other.map(line)),
     button("Get my deadlines", () =>
       run(async () => {
         const term = pick.value;
@@ -321,6 +326,9 @@ function listScreen(message?: string) {
     cutOff && "LEARN signed you out before everything was checked. Sign in to finish.",
     ...(last?.courses.map(courseProblem) ?? []),
     ...(last?.problems.map(generalNote) ?? []),
+    ...(last?.courses.map(outlineChoice) ?? []),
+    last?.left_out.length &&
+      `Not checked, because Crowdmark doesn't have ${last.left_out.length > 1 ? "them" : "it"}: ${last.left_out.join(", ")}. Press “Change semester or courses” to add ${last.left_out.length > 1 ? "them" : "it"}.`,
   ].filter((m) => !!m) as string[];
   const mentions = last?.courses.filter((c) => c.mentions.length > 0) ?? [];
   const retry = (site: "outline" | "crowdmark") => () =>
@@ -396,7 +404,9 @@ const debug = () =>
     text("Reads this semester's outlines again and opens a report on what happened to every line.", "quiet"),
     button("Debug outlines", () =>
       run(async () => {
-        if (!(await signIn("outline"))) return home("Sign-in wasn't finished, so there is no debug report.");
+        if (!(await signIn("learn"))) return home("Sign-in wasn't finished, so there is no debug report.");
+        await signInExtra("outline");
+        if (saved.crowdmark) await signInExtra("crowdmark");
         show(el("h1", "", "Reading your outlines..."));
         const report = await invoke<string>("debug_outlines");
         home(`The debug report should be open in your browser. It is saved at ${report}`);

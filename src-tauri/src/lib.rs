@@ -19,9 +19,10 @@ pub mod types;
 use chrono::{DateTime, Utc};
 use rusqlite::Connection;
 use serde::{de::DeserializeOwned, Serialize};
-use tauri::{AppHandle, Emitter, Manager, State, WindowEvent};
+use tauri::{AppHandle, Emitter, Manager, State, Url, WindowEvent};
 use tokio::sync::{Mutex, MutexGuard};
 
+use access::Access;
 use check::{CourseReport, OutlineState, Part, Sites, Trouble};
 use courses::{Choices, Semesters};
 use learn::Learn;
@@ -89,6 +90,8 @@ struct Checked {
     /// Nothing was saved before, so everything is new.
     first: bool,
     courses: Vec<CourseReport>,
+    /// Courses that were not checked because Crowdmark doesn't have them.
+    left_out: Vec<String>,
     problems: Vec<Trouble>,
     /// A later semester the student could switch to.
     newer: Option<Term>,
@@ -204,6 +207,32 @@ async fn open_learn(app: &AppHandle, replace: bool) -> Result<(Learn, User), Fai
     Ok((Learn { access, base, versions }, user))
 }
 
+/// Every site, ready to read.
+struct Opened {
+    learn: Learn,
+    outline: (Access, Url),
+    crowdmark: Option<(Access, Url)>,
+}
+
+impl Opened {
+    async fn new(app: &AppHandle, replace: bool) -> Result<(Opened, User), Failure> {
+        let (learn, user) = open_learn(app, replace).await?;
+        let with_crowdmark = store::setting(&database(app)?, CROWDMARK)?.as_deref() == Some("yes");
+        let open = |site: Site| sign_in::access(app, site).map(|a| (a, site.base()));
+        let outline = open(Site::Outline)?;
+        let crowdmark = with_crowdmark.then(|| open(Site::Crowdmark)).transpose()?;
+        Ok((Opened { learn, outline, crowdmark }, user))
+    }
+
+    fn sites(&self) -> Sites<'_> {
+        Sites {
+            learn: &self.learn,
+            outline: (&self.outline.0, &self.outline.1),
+            crowdmark: self.crowdmark.as_ref().map(|(a, b)| (a, b)),
+        }
+    }
+}
+
 /// What the student can choose from. `replace` forgets another student's data.
 #[tauri::command]
 async fn semesters(
@@ -212,13 +241,12 @@ async fn semesters(
     replace: bool,
 ) -> Result<Semesters, Failure> {
     let _running = running.start()?;
-    let (learn, _) = open_learn(&app, replace).await?;
-    let outline = sign_in::access(&app, Site::Outline)?;
+    let (opened, _) = Opened::new(&app, replace).await?;
     let now = Utc::now();
-    let (courses, problem) =
-        check::list_courses(&learn, (&outline, &Site::Outline.base()), now).await?;
+    let listing = check::list_courses(&opened.sites(), now).await?;
     let choices = json_setting(&database(&app)?, CHOICES)?;
-    Ok(courses::semesters(&courses, problem, &choices, now))
+    let problems = (listing.outline_problem(), listing.crowdmark_problem());
+    Ok(courses::semesters(&listing.courses, problems.0, problems.1, &choices, now))
 }
 
 /// Remembers the semester, and which courses are ticked, by course ID.
@@ -230,28 +258,18 @@ fn choose_semester(app: AppHandle, term: String, courses: Choices) -> Result<Sav
     read_saved(&db)
 }
 
+fn chosen(app: &AppHandle) -> Result<(Term, Choices), Failure> {
+    let db = database(app)?;
+    Ok((semester(&db)?.ok_or(Failure::NoSemester)?, json_setting(&db, CHOICES)?))
+}
+
 #[tauri::command]
 async fn check(app: AppHandle, running: State<'_, Running>) -> Result<Checked, Failure> {
     let _running = running.start()?;
-    let (learn, user) = open_learn(&app, false).await?;
-    let (term, choices, with_crowdmark) = {
-        let db = database(&app)?;
-        let term = semester(&db)?.ok_or(Failure::NoSemester)?;
-        let with_crowdmark = store::setting(&db, CROWDMARK)?.as_deref() == Some("yes");
-        (term, json_setting::<Choices>(&db, CHOICES)?, with_crowdmark)
-    };
-    let outline = sign_in::access(&app, Site::Outline)?;
-    let crowdmark =
-        with_crowdmark.then(|| sign_in::access(&app, Site::Crowdmark)).transpose()?;
-    let (outline_base, crowdmark_base) = (Site::Outline.base(), Site::Crowdmark.base());
-    let sites = Sites {
-        learn: &learn,
-        outline: (&outline, &outline_base),
-        crowdmark: crowdmark.as_ref().map(|c| (c, &crowdmark_base)),
-    };
-
+    let (opened, user) = Opened::new(&app, false).await?;
+    let (term, choices) = chosen(&app)?;
     let now: DateTime<Utc> = Utc::now();
-    let result = check::check(&sites, term, &choices, now, |course| {
+    let result = check::check(&opened.sites(), term, &choices, now, |course| {
         let _ = app.emit_to("main", "course-checked", course);
     })
     .await?;
@@ -276,6 +294,7 @@ async fn check(app: AppHandle, running: State<'_, Running>) -> Result<Checked, F
         changes,
         first: before.is_empty(),
         courses: result.courses,
+        left_out: result.left_out,
         problems: result.problems,
         newer: result.newer,
         saved: read_saved(&db)?,
@@ -306,12 +325,11 @@ async fn debug_outlines(app: AppHandle, running: State<'_, Running>) -> Result<S
         return Err(Failure::Internal("this only works while developing".into()));
     }
     let _running = running.start()?;
-    let (term, choices) = {
-        let db = database(&app)?;
-        (semester(&db)?.ok_or(Failure::NoSemester)?, json_setting::<Choices>(&db, CHOICES)?)
-    };
-    let access = sign_in::access(&app, Site::Outline)?;
-    let report = debug::outlines(&access, &Site::Outline.base(), term, &choices).await?;
+    let (opened, _) = Opened::new(&app, false).await?;
+    let (term, choices) = chosen(&app)?;
+    let sites = opened.sites();
+    let listing = check::list_courses(&sites, Utc::now()).await?;
+    let report = debug::outlines(&sites, &listing, term, &choices).await?;
     sign_in::close_all(&app)?;
     // The app says where it is, so it can also be opened by hand.
     let _ = debug::open(&report);

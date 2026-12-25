@@ -1,5 +1,7 @@
 //! Assignments from Crowdmark, read the way its own student page reads them.
 
+use std::collections::HashMap;
+
 use chrono::{DateTime, Utc};
 use serde::Deserialize;
 use tauri::Url;
@@ -7,7 +9,7 @@ use tauri::Url;
 use crate::access::Access;
 use crate::session::{get_json, join, Problem};
 use crate::term::Term;
-use crate::types::{course_code, Deadline, Source};
+use crate::types::{course_codes, Deadline, Source};
 
 pub const CROWDMARK: &str = "https://app.crowdmark.com";
 /// Crowdmark's sign-in page for Waterloo, with a "Sign in with LEARN" button.
@@ -73,12 +75,36 @@ struct Course {
     name: String,
 }
 
-/// Every dated or unfinished assessment, for all courses, with the course's
-/// semester if Crowdmark names one.
-pub async fn crowdmark_deadlines(
-    client: &Access,
-    base: &Url,
-) -> Result<Vec<(Option<Term>, Deadline)>, Problem> {
+/// A course the student is in.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Enrolled {
+    /// Cross-listed courses have several. The full name if there is no code.
+    pub codes: Vec<String>,
+    pub name: String,
+    pub term: Option<Term>,
+}
+
+#[derive(Debug, Default)]
+pub struct Found {
+    /// Every course ever taken.
+    pub courses: Vec<Enrolled>,
+    /// Every dated or unfinished assessment, for all courses, with the
+    /// course's semester if Crowdmark names one.
+    pub deadlines: Vec<(Option<Term>, Deadline)>,
+}
+
+/// The name may leave the semester out. The ID, "cs-246-fall-2026", often
+/// has it.
+fn named_term(course: &Record<Course>) -> Option<Term> {
+    Term::find(&course.attributes.name).or_else(|| Term::find(&course.id.replace('-', " ")))
+}
+
+fn codes(name: &str) -> Vec<String> {
+    let codes = course_codes(name);
+    if codes.is_empty() { vec![name.trim().to_owned()] } else { codes }
+}
+
+pub async fn read(client: &Access, base: &Url) -> Result<Found, Problem> {
     let (assignments, masters) = pages::<Assignment, Master>(
         client,
         base,
@@ -89,6 +115,7 @@ pub async fn crowdmark_deadlines(
         pages::<Course, serde_json::Value>(client, base, "/api/v2/student/courses").await?;
 
     let mut found = vec![];
+    let mut latest: HashMap<&str, DateTime<Utc>> = HashMap::new();
     for a in assignments {
         // Without its details an assignment has no name, so the answer is not
         // one we understand.
@@ -101,14 +128,18 @@ pub async fn crowdmark_deadlines(
             continue;
         }
         let course = linked(&master.relationships.course)
-            .and_then(|id| courses.iter().find(|c| c.id == id))
-            .map_or("Unknown course", |c| c.attributes.name.trim());
-        let term = Term::find(course);
+            .and_then(|id| courses.iter().find(|c| c.id == id));
+        if let (Some(c), Some(at)) = (course, due_at) {
+            let last = latest.entry(&c.id).or_insert(at);
+            *last = at.max(*last);
+        }
+        let term = course.and_then(named_term);
+        let course = course.map_or("Unknown course", |c| c.attributes.name.trim());
         let title = master.attributes.title.as_deref().unwrap_or("Untitled").trim();
         found.push((term, Deadline {
             source: Source::Crowdmark,
             source_id: a.id,
-            course: course_code(course).unwrap_or_else(|| course.to_owned()),
+            course: codes(course).remove(0),
             title: title.to_owned(),
             due_at,
             all_day: false,
@@ -117,7 +148,12 @@ pub async fn crowdmark_deadlines(
             date_text: None,
         }));
     }
-    Ok(found)
+    let courses = courses.iter().map(|c| Enrolled {
+        codes: codes(&c.attributes.name),
+        name: c.attributes.name.trim().to_owned(),
+        term: named_term(c).or_else(|| latest.get(c.id.as_str()).map(|at| Term::at(*at))),
+    });
+    Ok(Found { courses: courses.collect(), deadlines: found })
 }
 
 fn linked(link: &Option<Link>) -> Option<&str> {
@@ -207,7 +243,7 @@ mod tests {
         );
         let server = server(move |_| response("200 OK", "", &body));
         let (client, base) = client(&server);
-        let found = crowdmark_deadlines(&client, &base).await.unwrap();
+        let found = read(&client, &base).await.unwrap().deadlines;
         assert!(found.iter().all(|(term, _)| *term == Term::from_code("1271")));
         let found: Vec<_> = found.into_iter().map(|(_, d)| d).collect();
         assert_eq!(found.len(), 2);
@@ -216,6 +252,26 @@ mod tests {
         assert_eq!((found[0].course.as_str(), found[0].title.as_str()), ("MATH 138", "A3"));
         assert_eq!(found[0].due_at, at(FEB3_LATE));
         assert_eq!(found[1].due_at, at(FEB5_LATE), "falls back to the class date");
+    }
+
+    #[tokio::test]
+    async fn every_course_is_listed_with_its_semester() {
+        let dated = master("1", "Quiz", "\"2027-02-06T04:59:00.000Z\"").replace("math-138", "plain");
+        let work = page(&[assignment("1", "null", "null")], &[dated], "null");
+        let server = TestServer::start(move |path| {
+            let courses = r#"{"data":[
+                {"id":"cs-246-fall-2026","attributes":{"name":"CS 246 (Fall 2026)"}},
+                {"id":"cs-245-winter-2027","attributes":{"name":"CS 245/SE 212"}},
+                {"id":"plain","attributes":{"name":"STAT 231 Section 2"}},
+                {"id":"old","attributes":{"name":"Practice"}}]}"#;
+            response("200 OK", "", if path.contains("/courses") { courses } else { &work })
+        });
+        let (client, base) = client(&server);
+        let found = read(&client, &base).await.unwrap().courses;
+        let found: Vec<_> =
+            found.iter().map(|c| (c.codes.join("+"), c.term.map(Term::code).unwrap_or_default())).collect();
+        let expected = [("CS 246", "1269"), ("CS 245+SE 212", "1271"), ("STAT 231", "1271"), ("Practice", "")];
+        assert_eq!(found, expected.map(|(a, b)| (a.to_owned(), b.to_owned())));
     }
 
     #[tokio::test]
@@ -229,7 +285,7 @@ mod tests {
         );
         let server = server(move |_| response("200 OK", "", &body));
         let (client, base) = client(&server);
-        let found = crowdmark_deadlines(&client, &base).await.unwrap();
+        let found = read(&client, &base).await.unwrap().deadlines;
         let titles: Vec<_> = found.iter().map(|(_, d)| (d.title.as_str(), d.due_at)).collect();
         assert_eq!(titles, [("Essay", None)]);
     }
@@ -247,7 +303,7 @@ mod tests {
             response("200 OK", "", if path.contains("page=2") { &second } else { &first })
         });
         let (client, base) = client(&server);
-        assert_eq!(crowdmark_deadlines(&client, &base).await.unwrap().len(), 2);
+        assert_eq!(read(&client, &base).await.unwrap().deadlines.len(), 2);
     }
 
     #[tokio::test]
@@ -276,7 +332,7 @@ mod tests {
             let text = reply.clone();
             let server = server(move |_| reply.clone());
             let (client, base) = client(&server);
-            assert_eq!(crowdmark_deadlines(&client, &base).await, Err(expected), "{text}");
+            assert_eq!(read(&client, &base).await.map(|_| ()), Err(expected), "{text}");
         }
     }
 }
