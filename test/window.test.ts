@@ -58,6 +58,43 @@ test("a first check that fails says so, with the planner behind it", async () =>
   await has("#setup h1", "Which STAT 230 lecture is yours?");
 });
 
+test("while her first deadlines are read, each class fills the page", async () => {
+  await first({ ...semester(), names: { "CS 136": "Elementary Algorithm Design" }, failing: { "EARTH 121": [{ part: "Assignments", problem: "Down" }] } }, { motion: true });
+  await click('[data-does="start"]');
+  await page.evaluate(() => { (window as any).fake.slow = 900; });
+  await click('[data-does="yes"]');
+  const leaf = ".getting .leaf:not(.leaving)";
+  await has(`${leaf} h2`, "CS 136");
+  await has(leaf, "Elementary Algorithm Design");
+  await has("#setup h1", "Getting your Winter 2027 deadlines");
+  await has(".getting .read", /CS 136.*EARTH 121.*ENGL 119.*STAT 230.*Rooms and seats/);
+  assert.equal(await page.locator(".checking:popover-open").count(), 0, "no pop-up on top of it");
+  const at = () => page.locator(".getting h1, .getting .read > *").evaluateAll((all) => all.map((n) => { const r = n.getBoundingClientRect(); return [r.left, r.top, r.width]; })), was = await at();
+  await has(`${leaf} h2`, "EARTH 121");
+  await has(leaf, "Couldn't be read");
+  assert.deepEqual(await at(), was, "what stays on the page doesn't move");
+  await page.waitForSelector('.getting [data-read="CS 136"].done');
+  await has(`${leaf} h2`, "Rooms and seats");
+  await has("#setup h1", "Which STAT 230 lecture is yours?");
+});
+
+test("a first check that has to sign in again asks on the page itself", async () => {
+  await first(semester());
+  await click('[data-does="start"]');
+  await page.evaluate(() => { (window as any).fake.fail = { check: { reason: "Problem", detail: "SignedOut" } }; });
+  await click('[data-does="yes"]');
+  await has(".checking", "Sign in again to look for changes.");
+  await page.evaluate(() => { const f = (window as any).fake; f.fail = {}; f.signIn.learn = () => new Promise((r) => { f.done = r; }); });
+  await click(".checking [data-again]");
+  await has(".getting .leaf", "In the other window, sign in with your Waterloo account.");
+  assert.equal(await page.locator(".checking:popover-open").count(), 0);
+  await click(".getting [data-window]");
+  assert.ok(await page.evaluate(() => (window as any).fake.calls.some(([n]: [string]) => n === "show_sign_in")));
+  await page.evaluate(() => (window as any).fake.done(false));
+  await has(".checking", "Not signed in Nothing was checked, and nothing changed.");
+  assert.ok(await page.isVisible("#planner"));
+});
+
 test("a class that couldn't be read is named before the planner opens", async () => {
   await first({ ...semester(), failing: { "CS 136": [{ part: "Assignments", problem: "Down" }] } });
   await click('[data-does="start"]');

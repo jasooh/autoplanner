@@ -57,6 +57,7 @@ Small corners on controls. Lines separate rows; rows are not cards. Class tabs a
 - **Details:** one row per fact, label on the left, a pencil to change it in place. Extension and Delete are equal buttons.
 - **Month calendar:** one, shared by Calendar and Needs attention. A day that answers the open question has a 3px plum outline that flashes (1.1s), still with reduced motion. It is the only thing that moves by itself.
 - **Class cards:** only on the page before the planner opens. The class's deep colour on the left edge, a tint behind it, facts in two columns.
+- **Getting her deadlines the first time:** one class to a page, filling the window in its light colour with its name at 84px. The title above and the tabs below keep their place while the pages turn. Later checks use the small pop-up.
 - **Undo message:** after every change she makes.
 
 ## Do's and Don'ts

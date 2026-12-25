@@ -5,17 +5,17 @@ import { test } from "node:test";
 import { on, settled } from "./bench.ts";
 import { stays } from "./look.ts";
 import { planning, SECTIONS } from "./planning.ts";
-import { b, click, page, reopen, row, shut, side, start } from "./tools.ts";
+import { b, click, first, has, page, reopen, row, shut, side, start } from "./tools.ts";
 
 const SIZES = [[2560, 1440], [1920, 1080], [1366, 768], [1200, 750], [1101, 700], [960, 600], [920, 600], [910, 512], [760, 480], [640, 600]] as const;
 const now = "2027-02-10T10:00:00-05:00";
 const WINDOWS = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140 Safari/537.36 Edg/140";
 /** Goes from big to small and back with the same thing open. */
-async function everySize(what: string) {
+async function everySize(what: string, checking = false) {
   for (const [width, height] of [...SIZES, ...[...SIZES].reverse()]) {
     await page.setViewportSize({ width, height });
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-    await settled(page);
+    if (!checking) await settled(page);
     assert.deepEqual(await stays(page), [], `${what} at ${width} by ${height}`);
   }
   await page.setViewportSize({ width: 1200, height: 750 });
@@ -163,4 +163,16 @@ test("on Windows, the top line stays put and whole, and nothing moves sideways, 
   await page.waitForFunction(() => document.querySelector("#scroll")!.scrollTop > 100);
   assert.equal((await at())[0][1], 960);
   assert.equal(await page.locator(".top").evaluate((n) => n.getBoundingClientRect().top), 0);
+});
+
+test("the page that gets her deadlines fits every window, with eight classes and a long name", async () => {
+  const sites = planning(), extra = ["ECON 101", "PSYCH 101", "Faculty of Environment First Year Orientation"];
+  await first({ ...sites, courses: [...sites.courses, ...extra] }, { now, width: 960, height: 600, agent: WINDOWS });
+  await click('[data-does="start"]');
+  await has("#setup", "Are these your Winter 2027 classes?");
+  await page.evaluate(() => { (window as any).fake.before = new Promise(() => {}); });
+  await click('[data-does="yes"]');
+  await has(".getting .leaf:not(.leaving) h2", "Rooms and seats");
+  assert.ok(await page.evaluate(() => { const r = document.querySelector(".getting")!.getBoundingClientRect(); return r.left === 0 && r.right === innerWidth && r.bottom >= innerHeight; }), "the colour fills the window");
+  await everySize("getting her deadlines", true);
 });

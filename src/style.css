@@ -418,7 +418,23 @@ body { overflow-wrap: break-word; } .ghost, .what, .look, .bin b, .waiting b, .l
 #setup .step:has(.cards) { max-width: 760px; padding-block: 36px 48px; }
 .classes li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 12px; } .classes .course { min-width: 84px; } .classes b { font: inherit; } .classes small { font: 400 14px "Instrument Sans", sans-serif; color: var(--quiet); }
 #setup .sections { max-width: 420px; }
-.slot { padding-top: 4px; }
+/* The first check: each class has the whole page, in its colour. What is around
+   it keeps its place while the pages turn. */
+#setup .step:has(.getting) { max-width: none; padding: 0; } #scroll:has(.step:not(.leaving) .getting) { scrollbar-gutter: auto; }
+.getting { --from: max(28px, calc((100vh - 48px - 370px) / 2)); position: relative; display: grid; min-height: max(100vh - 48px, 500px); text-align: center; overflow: clip; }
+#setup .getting h1 { position: absolute; z-index: 3; inset: var(--from) 28px auto; margin: 0; font-family: inherit; font-size: 16px; font-weight: 600; line-height: 1.4; letter-spacing: 0; pointer-events: none; }
+.getting .book { display: grid; }
+.getting .book .leaf { display: grid; align-content: start; justify-items: center; min-height: 100%; padding: calc(var(--from) + 48px) 28px 100px; background: var(--soft, var(--lilac)); color: var(--ink); }
+.getting h2 { max-width: 100%; margin: 0; color: var(--deep, var(--ink)); font-size: 84px; line-height: 92px; letter-spacing: -.03em; } .getting h2.long { font-size: 44px; line-height: 48px; min-height: 92px; align-content: center; }
+#setup .getting .title { max-width: 640px; min-height: 27px; margin: 10px 0 0; font: 400 21px/27px var(--book); }
+.getting .leaf ul { display: grid; grid-template-columns: repeat(auto-fit, 150px); justify-content: center; width: 100%; margin-top: 24px; } .getting .leaf h2 + ul { margin-top: 61px; }
+.getting .leaf li { display: grid; grid-template-columns: auto 16px; justify-content: center; align-content: start; gap: 0 8px; height: 52px; font-size: 17px; } .getting .leaf li + li { border: 0; }
+.getting .leaf li span { margin: 0 0 0 24px; padding-bottom: 2px; border-bottom: 2px solid transparent; color: var(--ink); } .getting .leaf .going span { border-color: currentColor; } .getting .leaf .mark { grid-area: 1 / 2; align-self: center; }
+.getting .leaf em { grid-area: 2 / 1 / auto / span 2; }
+#setup .getting .help p { max-width: 520px; margin: 4px 0 0; } .getting .help .acts { justify-content: center; margin: 14px 0 0; }
+.getting .read { position: absolute; z-index: 3; inset: calc(var(--from) + 330px) 28px auto; flex-wrap: wrap; justify-content: center; gap: 6px; padding: 0; border: 0; }
+.getting .read .course { flex: none; transition: none; max-width: 100%; overflow: hidden; padding: 6px 12px; border-radius: 5px; background: #ffffffa6; color: #4d4759; font-size: 14px; font-weight: 600; text-overflow: ellipsis; }
+.getting .read .done { background: var(--soft); color: var(--ink); box-shadow: 0 0 0 1px #1e1a2630; } .getting .read .here { background: var(--deep, var(--ink)); color: #fff; box-shadow: none; }
 .cards { margin: 20px 0 24px; } .card { padding: 14px 18px 14px 20px; border-left: 6px solid var(--deep, var(--ink)); border-radius: 3px 8px 8px 3px; background: color-mix(in srgb, var(--soft, #ece9f1) 34%, #fff); } .card + .card { margin-top: 10px; }
 .card h2 { margin-bottom: 8px; } .card h2 .course { padding: 0; background: none; color: var(--deep, var(--ink)); font: 600 20px/1.2 var(--book); }
 .card dl { display: grid; gap: 5px; margin: 0; } .card dl > div { display: grid; grid-template-columns: 124px minmax(0, 1fr); gap: 12px; } .card dt { color: #514b5e; overflow-wrap: anywhere; } .card dd { margin: 0; font-weight: 600; } .card dd > span { display: block; } .card dd:has(.link) > span:has(+ .link) { display: inline; } .card .link { margin-left: 8px; padding: 0; font-size: 14px; }

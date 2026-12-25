@@ -7,7 +7,7 @@ Work is on the branch `claude/deadline-poc`. The app signs in to LEARN, outline.
 **Passed**
 
 - 223 Rust tests, 3 more that need private files.
-- 112 frontend tests. Most open the built pages in Chromium, with the app's real security rules, and click through them against the real Rust code and a real SQLite file. Only the sites and the sign-in windows are made up.
+- 115 frontend tests. Most open the built pages in Chromium, with the app's real security rules, and click through them against the real Rust code and a real SQLite file. Only the sites and the sign-in windows are made up.
 - A random test: 1,160 made-up semesters of 25 steps each, with sites changing dates or failing while extensions are asked for, approved, refused and undone. After every step it checks that her date is never lost, that every new date is announced, and that Undo restores everything. Two faults put into the code on purpose were both caught.
 - A whole made-up term with five first-year planning classes, from signing in to June: extensions, changed dates, sites that disagree or fail. The list, the calendar and Needs attention are compared with the database along the way.
 - A random user on the built pages (`test/monkey.test.ts`): clicks, typing, resizing, sites changing and days passing. After each step nothing may be cut off, covered or outside the window, and the pages must match the database.

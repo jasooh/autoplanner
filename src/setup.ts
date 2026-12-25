@@ -4,7 +4,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { compact, inWaterloo, dated as dayName, full, later, earlier, monthName, oclock } from "./days.ts";
 import { html, put, type Html } from "./html.ts";
 import { $, turn } from "./motion.ts";
-import { checkAll, idle, openBook, state } from "./checking.ts";
+import { checkAll, GETTING, idle, openBook, state } from "./checking.ts";
 import { kindName, type Choice as Sections } from "./plan.ts";
 import { draw, pickSection } from "./planner.ts";
 import { cancelWindow, DUO_HINT, DUO_HINT_AFTER, showWindow, signInAll, sites, TODO } from "./signin.ts";
@@ -118,6 +118,7 @@ async function readSemesters(replace = false) {
   if (app.saved.semester) choose(found, true); else confirm(found);
 }
 const nameOf = (c: Choice) => (c.name === c.code || c.name.startsWith(`${c.code} -`) ? c.code : `${c.code} ${c.name}`);
+const titleOf = (c: Choice) => nameOf(c).slice(c.code.length).replace(/^[\s-]+/, "");
 const problems = (f: Semesters) => html`${f.outline_problem && html`<p class="wrong">${why(f.outline_problem, "Outline")}</p>`}${f.crowdmark_problem && html`<p class="wrong">${why(f.crowdmark_problem, "Crowdmark")}</p>`}`;
 
 /** The first time, the app picks the semester and the classes, and asks only
@@ -129,7 +130,7 @@ function confirm(found: Semesters) {
   // The same colours that they have from then on.
   const codes = [...new Set(ticked.map((c) => c.code))].sort();
   show("confirm", html`<h1>Are these your ${term.name} classes?</h1><p>${months(term.code)}</p>${problems(found)}
-    <ul class="classes">${ticked.map((c) => html`<li><span class="course c${codes.indexOf(c.code) % 8}">${c.code}</span><b>${nameOf(c).slice(c.code.length).replace(/^[\s-]+/, "")}</b>${choiceNote(c) && html`<small>${choiceNote(c)}</small>`}</li>`)}</ul>
+    <ul class="classes">${ticked.map((c) => html`<li><span class="course c${codes.indexOf(c.code) % 8}">${c.code}</span><b>${titleOf(c)}</b>${choiceNote(c) && html`<small>${choiceNote(c)}</small>`}</li>`)}</ul>
     <div class="acts">${does("yes", "Yes, get my deadlines", "check")}${does("no", "No, change them")}</div>`, {
     yes: () => run(() => pick(term.code, {}, true)),
     no: () => choose(found, true),
@@ -145,12 +146,13 @@ function months(code: string) {
 /** The first check of a semester. What only she knows is asked right after,
  * and then she sees what was found before her planner opens. */
 async function firstCheck(signedIn = false) {
-  show("first check", html`<h1>Getting your ${app.saved.semester!.name} deadlines</h1><div class="slot">${does("watch", "Show how it's going")}</div>`, { watch: openBook });
-  const fine = await checkAll({ setup: true, signedIn });
+  const known = await invoke<Semesters | null>("known_semesters");
+  const all = [...(known?.semesters.flatMap((s) => (s.term.code === app.saved.semester!.code ? s.courses : [])) ?? []), ...(known?.other ?? [])];
+  show("first check", html`<div class="getting"><h1>Getting your ${app.saved.semester!.name} deadlines</h1>${GETTING}</div>`);
+  const fine = await checkAll({ setup: new Map(all.map((c) => [c.code, titleOf(c)])), signedIn });
   const book = $(".checking");
   if (!document.body.classList.contains("setup") || shown !== "first check") return;
   if (!fine) { planner(); if (book.childElementCount) openBook(); return; }
-  if (book.matches(":popover-open")) book.hidePopover();
   askSections(unsettled());
 }
 state.first = () => run(() => firstCheck());
