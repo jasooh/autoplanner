@@ -32,6 +32,20 @@ export const busy = [
   ["2026-11-20", "11:59 p.m.", "SE 101", "Design report", "Crowdmark", "20%"],
   ["2026-11-27", "11:59 p.m.", "ENGL 119", "Final essay", "Outline", "30%"],
 ].map(([day, time, course, title, from, worth], n) => ({ id: 20 + n, day, time, course, title, from, worth }));
+/** Weekly classes, the way Outline lists them: days, times in minutes, room.
+    Monday is 1. Like Outline's date ranges, they skip reading week. */
+export const lessons = [
+  ["CS 136", "Lecture", [2, 4], 600, 680, "QX 2012"],
+  ["CS 136", "Tutorial", [3], 870, 920, "QX 1085"],
+  ["EARTH 121", "Lecture", [2, 4], 870, 950, "QX 0142"],
+  ["EARTH 121", "Lab", [5], 510, 620, "QX 1310"],
+  ["ENGL 119", "Lecture", [1, 3], 600, 680, "QX 3410"],
+  ["SE 101", "Lecture", [2, 4], 780, 860, "QX 3353"],
+  ["SE 101", "Seminar", [1], 900, 950, "QX 3353"],
+  ["STAT 230", "Lecture", [1, 3, 5], 810, 860, "QX 0350"],
+].map(([course, kind, on, from, to, room]) => ({ course, kind, on, from, to, room }));
+export const lessonsOn = (day) => day < "2026-09-09" || day > "2026-12-08" || (day > "2026-10-09" && day < "2026-10-19") ? []
+  : lessons.filter((l) => l.on.includes(at(day).getDay())).map((l) => ({ ...l, day, id: `${l.course} ${day} ${l.from}` })).sort((a, b) => a.from - b.from);
 const essay = { id: 10, time: "Any time", course: "ENGL 119", title: "Essay draft", from: "you" };
 
 const at = (day) => new Date(day + "T12:00");

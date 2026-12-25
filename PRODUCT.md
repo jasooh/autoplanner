@@ -48,6 +48,9 @@ It reads the places where Waterloo deadlines really are: LEARN, the course outli
 - The deadlines page is a list with the details of one item beside it, chosen because it isn't crowded and is easy to see and use.
 - No captions that explain the interface, such as "Tests are dark" or "Click the right date". Small text is only for facts about her work, or for what is missing.
 - Say "Outline", not "the outline".
+- Each class has one colour, on its badge everywhere. Picking a class shows only that class.
+- In lists, the badge comes right after the date, before the title, and the columns have headers.
+- The calendar shows her weekly classes, with times and rooms from Outline's Class Schedule table.
 
 ## Product Principles
 
