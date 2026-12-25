@@ -1,0 +1,49 @@
+/* Tests are tickets, with the room and seat printed big. Each course keeps
+   its own pastel. */
+@font-face { font-family: Shrikhand; src: url("fonts/shrikhand-latin-400-normal.woff2"); }
+@font-face { font-family: Barlow; src: url("fonts/barlow-semi-condensed-latin-400-normal.woff2"); font-weight: 400; }
+@font-face { font-family: Barlow; src: url("fonts/barlow-semi-condensed-latin-600-normal.woff2"); font-weight: 600; }
+@font-face { font-family: Barlow; src: url("fonts/barlow-semi-condensed-latin-700-normal.woff2"); font-weight: 700; }
+:root {
+  --ink: #2c1850; --quiet: #5d4a80; --violet: #6236b8; --focus: var(--violet);
+  font: 400 18px/1.45 Barlow, sans-serif; color: var(--ink); background: #e4d9fd;
+}
+.lilac { --c: #b79cf5; } .mint { --c: #a5e5c8; } .sky { --c: #a9d6fb; } .peach { --c: #ffbd9f; } .lemon { --c: #ffe07a; }
+main { max-width: 1120px; margin: 0 auto; padding: 20px 32px 40px; }
+.top .term { font-weight: 700; }
+.top [role=status] { color: var(--quiet); }
+.check, .choices button:not(.link) { font-weight: 600; border: 0; border-radius: 8px; padding: 9px 18px; background: var(--ink); color: #fff; transition: background-color .15s; }
+.check:hover, .choices button:not(.link):hover { background: var(--violet); }
+.check:disabled { background: var(--quiet); cursor: default; }
+.next { padding: 48px 0 12px; }
+h1 { font: 400 clamp(46px, 9vw, 104px)/1 Shrikhand, serif; color: var(--violet); }
+.next p { font-size: 26px; font-weight: 600; margin-top: 10px; }
+h2 { font: 400 32px/1.1 Shrikhand, serif; margin: 44px 0 16px; }
+.tests { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 20px; }
+.ticket { --r: 13px; --stub: 142px; display: grid; grid-template-columns: 1fr var(--stub); background: var(--c); border-radius: 14px; min-height: 208px;
+  mask: radial-gradient(circle var(--r) at calc(100% - var(--stub)) 0, #0000 98%, #000) top / 100% 51% no-repeat, radial-gradient(circle var(--r) at calc(100% - var(--stub)) 100%, #0000 98%, #000) bottom / 100% 51% no-repeat; }
+.main { padding: 20px 14px 20px 24px; display: flex; flex-direction: column; }
+.main h3 { font-size: 33px; font-weight: 700; line-height: 1.05; }
+.when { margin-top: auto; padding-top: 18px; }
+dl { margin: 18px 0; padding: 4px 12px 4px 20px; border-left: 3px dotted var(--ink); display: grid; align-content: space-between; }
+dt { font-size: 16px; }
+dd { margin: 0; font-size: 32px; font-weight: 700; line-height: 1; white-space: nowrap; }
+dd.none { font-size: 19px; line-height: 1.15; white-space: normal; }
+.work { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px; }
+.work h3 { font-size: 20px; font-weight: 700; margin-bottom: 10px; }
+.work li { background: #fff; border-radius: 12px; padding: 14px 18px; }
+.work li + li { margin-top: 10px; }
+.work strong { display: block; font-size: 23px; line-height: 1.2; margin: 7px 0 2px; }
+.course { display: inline-block; background: var(--c); border-radius: 6px; padding: 1px 9px; font-weight: 600; font-size: 16px; }
+.note { display: block; margin-top: 8px; color: #8a3010; }
+.missing { margin-top: 32px; color: #7a2a0c; font-weight: 600; }
+.ask { --c: #ffbd9f; margin-top: 32px; background: #fff; border-radius: 16px; padding: 26px 28px; }
+.ask h2 { margin: 0 0 10px; }
+.quiet { color: var(--quiet); }
+input { font: inherit; color: inherit; padding: 7px 12px; border-radius: 8px; border: 2px solid var(--quiet); }
+@media (max-width: 760px) {
+  main { padding: 16px 16px 32px; }
+  .tests { grid-template-columns: 1fr; }
+  .work { grid-template-columns: 1fr; gap: 24px; }
+  .next { padding-top: 28px; } .next p { font-size: 21px; }
+}

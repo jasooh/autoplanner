@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Autoplanner draft: Tickets</title>
+<link rel="stylesheet" href="shared.css">
+<link rel="stylesheet" href="tickets.css">
+</head>
+<body>
+<main>
+  <header class="top"></header>
+  <section class="next"></section>
+  <section><h2>Your tests</h2><ul class="tests"></ul></section>
+  <section><h2>To hand in</h2><div class="work"></div></section>
+  <p class="missing"></p>
+  <section class="ask"></section>
+</main>
+<script type="module">
+  import { asks, date, days, near, sorted, weekday } from "./demo.js";
+  import { $, frame, left, missing, starts, when } from "./shared.js";
+  const colour = { "SE 101": "lilac", "STAT 230": "mint", "CS 136": "sky", "ENGL 119": "peach", "EARTH 121": "lemon" };
+  const ticket = (i) => `<li class="ticket ${colour[i.course]}"><div class="main"><p>${i.course}</p><h3>${i.title}</h3>
+      <p class="when"><strong>${weekday(i.day)}, ${date(i.day)}</strong><br>${i.time}</p></div>
+    <dl><div><dt>Room</dt><dd>${i.room}</dd></div><div><dt>Seat</dt><dd class="${i.seat ? "" : "none"}">${i.seat ?? "Not posted yet"}</dd></div></dl></li>`;
+  const line = (i) => `<li class="${colour[i.course]}"><span class="course">${i.course}</span><strong>${i.title}</strong>
+    <span>${days(i.day) < 7 ? near(i.day) : `${weekday(i.day, "short")}, ${date(i.day)}`}, ${starts(i)}</span>${i.note ? `<span class="note">${i.note}</span>` : ""}</li>`;
+  const groups = [["This week", (n) => n < 7], ["Next week", (n) => n > 6 && n < 14], ["Later", (n) => n > 13]];
+  function draw() {
+    const all = sorted(), first = all[0], work = all.filter((i) => !i.test);
+    $(".next").innerHTML = `<h1>${first.title}</h1><p>${first.course}, due ${when(first)}${first.test ? "" : ` by ${first.time}`}</p>`;
+    $(".tests").innerHTML = all.filter((i) => i.test).map(ticket).join("");
+    $(".work").innerHTML = groups.map(([name, fits]) => {
+      const here = work.filter((i) => fits(days(i.day)));
+      return `<div><h3>${name}</h3>${here.length ? `<ul>${here.map(line).join("")}</ul>` : "<p>Nothing due</p>"}</div>`;
+    }).join("");
+  }
+  $(".missing").textContent = missing;
+  frame("tickets"); draw(); asks($(".ask"), draw);
+</script>
+</body>
+</html>

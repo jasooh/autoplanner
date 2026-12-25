@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Autoplanner draft: Bakery</title>
+<link rel="stylesheet" href="shared.css">
+<link rel="stylesheet" href="bakery.css">
+</head>
+<body>
+<div class="awning" aria-hidden="true"></div>
+<main>
+  <header class="top"></header>
+  <section class="next"></section>
+  <section class="days"></section>
+  <section class="ask"></section>
+  <section class="later"></section>
+</main>
+<script type="module">
+  import { asks, date, days, place, sorted, weekday } from "./demo.js";
+  import { $, frame, missing, near, starts, when } from "./shared.js";
+  // A circle with a scalloped edge, like a paper doily.
+  const doily = (() => {
+    const n = 14, at = (k, r) => [50 + r * Math.cos(k * Math.PI / n), 50 + r * Math.sin(k * Math.PI / n)].map((v) => v.toFixed(2));
+    let d = `M${at(0, 42)}`;
+    for (let k = 2; k <= 2 * n; k += 2) d += `A9.6 9.6 0 0 1 ${at(k, 42)}`;
+    return `<svg viewBox="0 0 100 100" aria-hidden="true"><path d="${d}Z"/></svg>`;
+  })();
+  const item = (i) => `<li class="${i.test ? "test" : ""}"><div><h3>${i.title}</h3><p>${i.course}${i.worth ? `, worth ${i.worth}` : ""}</p>
+    ${place(i) ? `<p class="place">${place(i)}</p>` : ""}${i.note ? `<p class="note">${i.note}</p>` : ""}</div><span class="time">${i.time}</span></li>`;
+  const byDay = (list) => [...new Set(list.map((i) => i.day))].map((day) => {
+    const here = list.filter((i) => i.day === day);
+    return `<li class="day${here.some((i) => i.test) ? " has-test" : ""}"><div class="date">${doily}<span><b>${date(day).split(" ")[1]}</b>${date(day).split(" ")[0]}</span></div>
+      <div><p class="name">${near(day)}</p><ul>${here.map(item).join("")}</ul></div></li>`;
+  }).join("");
+  const shelf = (name, list) => list.length ? `<h2>${name}</h2><ul class="shelf">${byDay(list)}</ul>` : "";
+  function draw() {
+    const all = sorted(), [first, ...rest] = all, test = all.find((i) => i.test);
+    $(".next").innerHTML = `<h1>${first.title} is due ${when(first)}</h1><p>${first.course}, by ${first.time}</p>
+      <p class="soon">Your next test is <strong>${test.course} ${test.title}</strong>, ${when(test)} at ${starts(test)} <span>${place(test)}</span></p>`;
+    $(".days").innerHTML = shelf("The rest of this week", rest.filter((i) => days(i.day) < 7)) + `<p class="missing">${missing}</p>`
+      + shelf("Next week", rest.filter((i) => days(i.day) > 6 && days(i.day) < 14));
+    $(".later").innerHTML = shelf("Later", rest.filter((i) => days(i.day) > 13));
+  }
+  frame("bakery"); draw(); asks($(".ask"), draw);
+</script>
+</body>
+</html>
