@@ -152,7 +152,7 @@
       <span class="time">${i.time === "Any time" ? "No time given" : `${starts(i)}${i.time.includes(" to ") ? `<small>to ${i.time.split(" to ")[1]}</small>` : ""}`}</span><span class="away">${!days(i.day) ? until(i) : away(days(i.day))}</span></button>
     ${under() && !shut && i.id === chosen ? `<div class="detail inside">${full(i)}</div>` : ""}</li>`;
   const plusButton = '<button class="add" data-add="">+ Add</button>';
-  const list = (all) => (line.open ? "" : plusButton) + rowsOf(all) + '<button class="link replay" data-tour>Show the tutorial</button>';
+  const list = (all) => (line.open ? "" : plusButton) + rowsOf(all);
   const rowsOf = (all) => !all.length ? `<p class="empty">Nothing left${only ? ` for ${only}` : ""}</p>${bin()}` : groups.map(([name, fits]) => {
     const here = all.filter((i) => fits(days(i.day)));
     return here.length ? `<h2>${name}</h2><ul class="rows${name === "Today" ? " hot" : ""}">${here.map(row).join("")}</ul>` : "";
@@ -384,7 +384,7 @@
     const typing = tab === "list" && line.open;
     box.hidden = tab === "attention";
     box.innerHTML = `<button data-class="" aria-pressed="${!only}">All classes</button>${
-      courses.map((c, n) => `<button data-class="${c}" class="c${n}" aria-pressed="${c === only}">${c}</button>`).join("")}`;
+      courses.map((c, n) => `<button data-class="${c}" class="c${n}" aria-pressed="${c === only}">${c}</button>`).join("")}<button class="link replay" data-tour>Tutorial</button>`;
     $(".line").hidden = !typing;
     $(".page").classList.toggle("marks", !narrow.matches && tab !== "attention");
   }
@@ -1008,11 +1008,11 @@
     return [[quiz, "Your seat is B-07"], [item(60), `New, due ${weekday("2026-10-29", "short")}, ${date("2026-10-29")}`]];
   };
   async function checkAll() {
-    const status = $(".top [role=status]"), pages = [
+    const status = $(".top [role=status]"), before = status.innerHTML, trying = !!tour, pages = [
       { name: "Your classes", lines: ["LEARN", "Outline"] },
       ...courses.map((c) => ({ course: c, name: c, lines: ["LEARN", "Outline", "Crowdmark"] })),
       { name: "Rooms and seats", lines: ["Odyssey"] }];
-    running = true; checks++;
+    running = true; if (!trying) checks++;
     $(".check").classList.add("busy"); $(".check").textContent = "Checking";
     book.innerHTML = `<div class="book">${leaf("", pages[0].name, steps(pages[0].lines))}</div>
       <div class="read">${courses.map((c, n) => `<span class="course c${n}" data-read="${c}">${c}</span>`).join("")}</div>`;
@@ -1021,20 +1021,20 @@
       status.textContent = page.course ? `Reading ${page.course}` : n ? "Reading Odyssey" : "Finding your classes";
       if (n) { turn(".leaf:not(.leaving)", () => { $(".leaf").outerHTML = leaf(page.course ? colour(page) : "", page.name, steps(page.lines)); }); await wait(260); }
       for (let k = 0; k < page.lines.length; k++) {
-        const line = book.querySelectorAll(".leaf:not(.leaving) li")[k], bad = page.course === "EARTH 121" && !k;
+        const line = book.querySelectorAll(".leaf:not(.leaving) li")[k], bad = !trying && page.course === "EARTH 121" && !k;
         line.classList.add("going"); await wait(240);
         line.classList.remove("going"); line.insertAdjacentHTML("beforeend", (bad ? "<em>Couldn't be read</em>" : "") + mark[bad ? "no" : "yes"]);
       }
       if (page.course) book.querySelector(`[data-read="${page.course}"]`).classList.add("done");
       await wait(180);
     }
-    const found = news(); draw();
+    const found = trying ? [] : news(); if (!trying) draw();
     const said = found.length ? `${found.length} change${found.length > 1 ? "s" : ""}` : "Nothing changed";
     turn(".leaf:not(.leaving)", () => {
       $(".leaf").outerHTML = leaf(" end", said, `${found.map(([i, text]) => `<button data-go="${i.id}"><span class="course${colour(i)}">${i.course}</span><b>${clean(i.title)}</b><small>${text}</small></button>`).join("")}
-        <p>${tag({ course: "EARTH 121" })} LEARN couldn't be read</p>`);
+        ${trying ? "" : `<p>${tag({ course: "EARTH 121" })} LEARN couldn't be read</p>`}`);
     });
-    status.innerHTML = found.length ? `<button class="link">${said}</button>` : "Checked just now";
+    status.innerHTML = trying ? before : found.length ? `<button class="link">${said}</button>` : "Checked just now";
     running = false; $(".check").classList.remove("busy"); $(".check").textContent = "Check for changes";
   }
   $(".check").onclick = () => running ? beside(book, $(".check").getBoundingClientRect()) : checkAll();
@@ -1042,33 +1042,35 @@
   book.addEventListener("click", ({ target }) => { if (target.closest("[data-go]")) book.hidePopover(); });
   // The tutorial: one thing at a time on her own page, with the real buttons.
   // `done` moves on by itself once she has done it. `help` does it for her.
-  // Whatever she adds along the way is only for practice and goes at the end.
+  // Whatever she adds along the way is only for practice and goes at the end,
+  // and so is the check: it finds nothing and changes nothing.
   const card = $(".tour"), ring = $(".ring");
   const example = "stat 230 quiz 4 fri 5pm";
   let tour;
   const practice = () => items.find((i) => !tour.had.has(i.id));
   const second = () => sorted().find((i) => i.day > TODAY)?.id;
   const lessonPlan = [
-    { title: "Welcome", text: "Here's a quick look around. You'll use the real buttons, and nothing you add is kept.", next: "Start" },
-    { on: ".top .check", title: "Get your deadlines", text: "Press this any time. It reads LEARN, Outline, Crowdmark and Odyssey for you." },
-    { on: () => `.filter [data-class="${courses[0]}"]`, title: "One class at a time", text: `Click ${courses[0]} to see only that class. Click it again to see everything.`, done: () => only, leave: () => { only = ""; draw(); } },
-    { on: () => `#list [data-id="${second()}"]`, title: "See the details", text: "Click a deadline to see more about it.", start: () => { shut = true; if (chosen === second()) chosen = undefined; }, done: () => tour.hit },
-    { on: () => `${where()} [data-piece="day"]`, title: "Fix anything that's wrong", text: "The pencil changes a date, a time or a name. Your version stays after every check." },
-    { on: "#list > .add", title: "Add your own", text: "Press + Add.", done: () => line.open },
-    { on: ".line", title: "Type it the short way", text: `Try “${example}”, then press Enter.`, done: practice, rest: 1100, lost: 1, help: async () => {
+    { title: "Hey Isabella!", text: "This planner was made just for you, let's go through your dashboard together.", next: "Let's go" },
+    { on: ".top .check", title: "This is the big one", text: "It gets all your deadlines, test dates and seats in one go. Give it a press!", done: () => book.matches(":popover-open") },
+    { on: ".checking", title: "Now it reads for you", text: "It's going through each of your classes. If something's new or a date moved, you'll see it right here.", lost: 1, leave: () => book.matches(":popover-open") && book.hidePopover() },
+    { on: () => `.filter [data-class="${courses[0]}"]`, title: "Too much at once?", text: `Click ${courses[0]} and the other classes step aside. Click it again to bring them back.`, done: () => only, leave: () => { only = ""; draw(); } },
+    { on: () => `#list [data-id="${second()}"]`, title: "Want to know more?", text: "Click this one to see when it is, where it is and how much it's worth.", start: () => { shut = true; if (chosen === second()) chosen = undefined; }, done: () => tour.hit },
+    { on: () => `${where()} [data-piece="day"]`, title: "Something look off?", text: "Click a pencil to fix it. Your change stays put, even after the next check." },
+    { on: "#list > .add", title: "Got something to add?", text: "Press + Add. We're only practising, so it won't stay on your list.", done: () => line.open },
+    { on: ".line", title: "Jot it down like a note", text: `Try “${example}” and press Enter. It figures out the class, day and time.`, done: practice, rest: 1100, lost: 1, help: async () => {
       const box = $(".line input");
       box.focus();
       for (let k = 1; k <= example.length; k++) { box.value = example.slice(0, k); box.dispatchEvent(new Event("input")); if (!still.matches) await wait(35); }
       await wait(400); if (tour && line.open) $(".line").requestSubmit();
     } },
-    { on: () => `${where()} [data-deal="new"]`, title: "When you get more time", text: "Press Extension.", start: () => { chosen = practice().id; shut = false; draw(); }, done: () => $(".extend").matches(":popover-open") },
-    { on: ".extend", title: "Pick the new day", text: "Then say if it's approved. Until it is, the old date still counts.", done: () => practice()?.ext || practice()?.ask, rest: 1100, lost: 1, help: async () => {
+    { on: () => `${where()} [data-deal="new"]`, title: "Got an extension?", text: "Let's pretend you got more time for this quiz. Press Extension.", start: () => { chosen = practice().id; shut = false; draw(); }, done: () => $(".extend").matches(":popover-open") },
+    { on: ".extend", title: "When's it due now?", text: "Pick a day, then say if it's approved. If you're still waiting to hear, the old date stays for now.", done: () => practice()?.ext || practice()?.ask, rest: 1100, lost: 1, help: async () => {
       if (!$(".extend").matches(":popover-open")) $(`${where()} [data-deal="new"]`).click();
       [...$(".extend").querySelectorAll("[data-to]:not(:disabled)")].slice(0, 3).at(-1).click(); await wait(500); $('.extend [data-end="yes"]').click();
     } },
-    { on: "#tab-calendar", title: "See it on a calendar", text: "Click Calendar. Your classes are on it too.", done: () => tab === "calendar", rest: 1300 },
-    { on: "#tab-attention", title: "When a date isn't clear", text: "Click Needs attention. Anything without a clear date waits there until you pick one.", done: () => tab === "attention", rest: 1300 },
-    { title: "That's everything", text: "Your practice entry is gone. You can see this again at the bottom of the list.", next: "Done", start: () => tidy() },
+    { on: "#tab-calendar", title: "Rather see your week?", text: "Click Calendar. Your classes are on there too.", done: () => tab === "calendar", rest: 1300 },
+    { on: "#tab-attention", title: "Some dates need you", text: "Click Needs attention. If a date is missing, or two places disagree, it waits here for you to pick.", done: () => tab === "attention", rest: 1300 },
+    { on: ".replay", title: "That's it, you're all set!", text: "I took your practice quiz off the list. If you ever want to do this again, it's right here.", next: "Done", start: () => tidy() },
   ];
   const target = () => { const q = tour.step.on; return q && $(typeof q === "function" ? q() : q); };
   // Puts her page back the way it was.
@@ -1152,7 +1154,7 @@
     const at = target(), inside = at?.contains(e.target) || e.target === at;
     if (e.target.closest(".picker") || tour.helping || (inside && tour.step.done && !tour.busy)) { if (inside && kind === "click") tour.hit = true; return; }
     e.preventDefault(); e.stopImmediatePropagation();
-    if (inside && kind === "click" && !tour.step.done) step(tour.n + 1);
+    if (inside && kind === "click" && !tour.step.done) card.querySelector("[data-next]").click();
   }, true);
   addEventListener("keydown", (e) => {
     if (tour && e.key === "Escape" && !line.open && !$(".picker:popover-open")) { e.stopImmediatePropagation(); finished(); }

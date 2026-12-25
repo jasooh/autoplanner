@@ -279,7 +279,8 @@ button.add[data-add] { height: 28px; padding: 0 12px; border: 1px solid; border-
 .inside :is(.two, .deal, .longer, .delete) { grid-column: 1 / -1; justify-self: start; margin-top: 6px; }
 
 /* The tutorial. */
-.replay { display: block; margin-top: 22px; color: var(--quiet); }
+.page > .filter .replay, .page > .filter .replay:hover { width: auto; height: auto; margin-left: 6px; padding: 4px 0; border: 0; background: none; color: var(--quiet); font-weight: 400; font-size: 14px; }
+.marks > .filter .replay { align-self: flex-start; margin: 10px 0 0 10px; }
 .ring { position: fixed; z-index: 5; border-radius: 8px; box-shadow: 0 0 0 2px #fff, 0 0 0 4px var(--plum), 0 0 0 200vmax #1e1a2666; pointer-events: none; transition: left .24s, top .24s, width .24s, height .24s, box-shadow .2s; } .ring.stuck { transition: box-shadow .2s; } .tour.stuck { transition: opacity .15s; } .ring.rest { box-shadow: 0 0 0 2px #fff0, 0 0 0 4px #54329b00, 0 0 0 200vmax #1e1a2600; }
 .tour { position: fixed; z-index: 6; width: 312px; overflow: hidden; border-radius: 8px; background: #fff; box-shadow: 0 8px 30px #1e1a2640; transition: left .24s, top .24s, opacity .15s; } .ring.rest + .tour, .tour.helping { opacity: 0; pointer-events: none; }
 .tour .leaf { display: flex; flex-direction: column; min-height: 158px; padding: 18px 18px 16px; background: #fff; } .tour h2 { font: 600 20px/1.25 var(--book); } .tour p { margin: 6px 0 14px; }
