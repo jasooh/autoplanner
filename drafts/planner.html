@@ -360,12 +360,20 @@
   // Pick the work on the left, then its day on the same calendar as the
   // Calendar tab. The days a source suggests are marked.
   const wanted = () => needs.filter((n) => !item(n.id)?.gone);
+  // Still up to her. What she doesn't know yet waits, and stops counting.
+  const unsure = (n) => pending(n) && !n.later;
+  const sites = { LEARN: "https://learn.uwaterloo.ca/d2l/home", Outline: "https://outline.uwaterloo.ca", Odyssey: "https://odyssey.uwaterloo.ca/teaching/schedule", Crowdmark: "https://app.crowdmark.com/student/courses" };
+  const out = '<svg viewBox="0 0 10 10" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 1h6v6M9 1L1 9"/></svg>';
+  const site = (name) => `<a href="${sites[name]}" target="_blank" rel="noreferrer">${name}${out}</a>`;
+  let missing = "yes";
   function attention() {
-    const all = wanted(), open = all.filter(pending);
+    const all = wanted(), open = all.filter(unsure);
     const head = `<h2>${open.length > 1 ? `${open.length} things need a date` : open.length ? "One thing needs a date" : "Nothing needs a date"}</h2>`;
-    const missing = `<div class="notice"><h2>Something may be missing</h2><p>${tag({ course: "EARTH 121" })} LEARN couldn't be read this time.</p></div>`;
-    if (!all.length) return head + missing;
-    const n = all.find((x) => x.id === at) ?? all[0], good = options(n), held = pending(n) ? "" : item(n.id).day;
+    const note = missing ? `<div class="notice"><h2>${missing === "read" ? "Nothing is missing" : "Something may be missing"}</h2>
+      <p>${tag({ course: "EARTH 121" })} LEARN ${missing === "read" ? "has been read." : "couldn't be read this time."}</p>
+      ${missing === "read" ? "" : `<div class="sites"><button class="plain" data-retry ${missing === "trying" ? "disabled" : ""}>${missing === "trying" ? "Trying" : "Try again"}</button>${site("LEARN")}</div>`}</div>` : "";
+    if (!all.length) return head + note;
+    const n = all.find((x) => x.id === at) ?? open[0] ?? all[0], good = options(n), held = pending(n) ? "" : item(n.id).day;
     at = n.id; sheet ??= (held || good[0]?.[0] || soonest).slice(0, 7);
     const cell = (day) => {
       const hint = good.find(([x]) => x === day), due = others(day, n.id), here = day === held;
@@ -373,10 +381,14 @@
         ${free(day) ? `<button class="cover" data-answer="${day}" data-need="${n.id}" aria-pressed="${here}" aria-label="${weekday(day)}, ${date(day)}${hint ? `, from ${hint[1] ?? "Outline"}` : ""}, ${due.length} due"></button>` : ""}`,
         hint?.[1] ? `<em>${hint[1]}</em>` : ""];
     };
-    return `${head}<div class="desk"><ul>${all.map((x) => `<li><button data-at="${x.id}" aria-pressed="${x.id === at}">${tag(x)}<b>${clean(item(x.id)?.title ?? x.title)}</b><span>${pending(x) ? source(x) : set(x)}</span></button>${pending(x) ? "" : `<span class="more-links">${again(x)}</span>`}</li>`).join("")}</ul>
-      <div class="sheet"><div class="month"><h2>${monthName(sheet)}</h2>
+    const name = clean(item(n.id)?.title ?? n.title), from = [...new Set(n.two ? n.two.map(([f]) => f) : ["Outline"])].filter((f) => sites[f]);
+    const page = `<div class="sheet"><div class="ask"><h2>${pending(n) ? `When is ${name} due?` : `${name} is due ${dated(held)}`}</h2>
+        <div class="sites">${unsure(n) && !n.two ? `<button class="plain" data-later="${n.id}">Don't know yet</button>` : ""}${from.map(site).join("")}</div></div>
+      <div class="month"><h3>${monthName(sheet)}</h3>
         <button data-sheet="-1" ${sheet <= soonest.slice(0, 7) ? "disabled" : ""}>Previous</button><button data-sheet="1" ${sheet >= TERM.last.slice(0, 7) ? "disabled" : ""}>Next</button></div>
-      ${monthOf(sheet, cell)}</div></div>${missing}`;
+      ${monthOf(sheet, cell)}</div>`;
+    const links = (x) => !pending(x) ? again(x) : x.later ? `<button class="link" data-back="${x.id}" aria-label="Undo waiting for ${x.title}">Undo</button>` : "";
+    return `${head}<div class="desk"><div class="waiting"><ul>${all.map((x) => `<li><div class="row"><button data-at="${x.id}" aria-pressed="${x.id === at}">${tag(x)}<b>${clean(item(x.id)?.title ?? x.title)}</b><span>${!pending(x) ? set(x) : x.later ? "<strong>Waiting for a date</strong>" : source(x)}</span></button>${links(x) ? `<span class="more-links">${links(x)}</span>` : ""}</div>${under() && x.id === at ? page : ""}</li>`).join("")}</ul>${note}</div>${under() ? "" : page}</div>`;
   }
 
   function filter() {
@@ -400,10 +412,10 @@
     $("#calendar").innerHTML = calendar(all);
     filter(); upcoming();
     $("#attention").innerHTML = attention();
-    const count = wanted().filter(pending).length + 1;
+    const count = wanted().filter(unsure).length + (missing && missing !== "read" ? 1 : 0);
     const badge = $("#tab-attention b");
     if (badge.textContent && +badge.textContent !== count) move("#tab-attention b", { transform: "scale(1.35)" }, 260);
-    badge.textContent = count;
+    badge.textContent = count || ""; badge.hidden = !count;
     $("main > .detail").innerHTML = adding && tab === "calendar" ? addForm() : !now ? "" : now.kind ? fullLesson(now) : full(now);
     for (const t of tabs) {
       const on = t.id === `tab-${tab}`;
@@ -419,7 +431,11 @@
   const show = (day) => { month = day.slice(0, 7); week = monday(day); };
   const open = (name) => {
     if (tab === name) return;
-    go(name, () => { if (name === "calendar") show(items.find((i) => i.id === chosen).day); tab = name; draw(); });
+    go(name, () => { if (name === "calendar") show(items.find((i) => i.id === chosen).day);
+      if (missing === "read") missing = "";
+      const next = wanted().find(unsure);
+      if (name === "attention" && next && !wanted().some((n) => n.id === at && unsure(n))) { at = next.id; sheet = undefined; }
+      tab = name; draw(); });
   };
   $(".tabs").onclick = ({ target }) => { const t = target.closest("[role=tab]"); if (t) open(t.id.slice(4)); };
   $(".tabs").onkeydown = (e) => {
@@ -439,6 +455,21 @@
     change(); draw();
     $(`#attention [data-undo-date="${id}"], #attention [data-at="${id}"]`)?.focus({ preventScroll: true });
   }
+  function turnTo(id) {
+    const next = needs.find((n) => n.id === id), to = (pending(next) ? options(next)[0]?.[0] ?? soonest : item(id).day).slice(0, 7);
+    const change = () => { at = id; sheet = to; draw(); };
+    if (to === sheet || under()) change(); else turn(".sheet table:not(.leaving)", change, to < sheet);
+  }
+  // Once one is settled and she has seen it land, the next one comes up.
+  const onward = (id) => setTimeout(() => {
+    const all = wanted(), k = all.findIndex((n) => n.id === id);
+    if (tab !== "attention" || at !== id || k < 0 || unsure(all[k])) return;
+    const next = [...all.slice(k + 1), ...all.slice(0, k)].find(unsure);
+    if (!next) return;
+    turnTo(next.id);
+    if (under()) $(`[data-at="${at}"]`).scrollIntoView({ block: "start", behavior: still.matches ? "auto" : "smooth" });
+    if (!tour && !$(".picker:popover-open")) $(`[data-at="${at}"]`).focus({ preventScroll: true });
+  }, 900);
   $("#attention").onclick = (e) => {
     const hit = e.target.closest("button"), d = hit?.dataset;
     if (!hit) return;
@@ -447,15 +478,20 @@
     if (d.answer) {
       const id = +d.need;
       reply(() => answer(id, d.answer), id); move(".mine", { transform: "scale(.92)" });
-      if (!timed(item(id))) ask(id, $(".mine"));
+      delete needs.find((n) => n.id === id).later;
+      if (timed(item(id))) return onward(id);
+      ask(id, $(".mine"));
+      const box = $(".timer"), shut = (e) => { if (e.newState === "closed") { box.removeEventListener("toggle", shut); onward(id); } };
+      box.addEventListener("toggle", shut);
     }
     else if (d.addTime) ask(+d.addTime, hit);
     else if (d.undoDate) reply(() => { unanswer(+d.undoDate); at = +d.undoDate; sheet = undefined; }, +d.undoDate);
-    else if (d.at) {
-      const next = needs.find((n) => n.id === +d.at), month = (pending(next) ? options(next)[0]?.[0] ?? soonest : item(next.id).day).slice(0, 7);
-      const to = () => { at = +d.at; sheet = month; draw(); };
-      if (month === sheet) to(); else turn(".sheet table:not(.leaving)", to, month < sheet);
-      $(`[data-at="${at}"]`).focus({ preventScroll: true });
+    else if (d.at) { turnTo(+d.at); $(`[data-at="${at}"]`).focus({ preventScroll: true }); }
+    else if (d.later) { needs.find((n) => n.id === +d.later).later = true; draw(); $(`[data-back="${d.later}"]`).focus({ preventScroll: true }); onward(+d.later); }
+    else if (d.back) { delete needs.find((n) => n.id === +d.back).later; turnTo(+d.back); $(`[data-at="${at}"]`).focus({ preventScroll: true }); }
+    else if ("retry" in d) {
+      missing = "trying"; draw();
+      setTimeout(() => { missing = "read"; draw(); move(".notice", { opacity: 0 }); }, 900);
     }
     else if (d.sheet) {
       const step = +d.sheet, [y, m] = sheet.split("-").map(Number);
@@ -975,10 +1011,7 @@
   narrow.onchange = draw; addEventListener("resize", underline); document.fonts.ready.then(underline);
   
   // The sites themselves, one click away in the browser.
-  const out = '<svg viewBox="0 0 10 10" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><path d="M3 1h6v6M9 1L1 9"/></svg>';
-  $(".top [role=status]").insertAdjacentHTML("beforebegin", `<nav class="sites" aria-label="Websites">${[
-    ["LEARN", "https://learn.uwaterloo.ca/d2l/home"], ["Odyssey", "https://odyssey.uwaterloo.ca/teaching/schedule"], ["Crowdmark", "https://app.crowdmark.com/student/courses"],
-  ].map(([n, url]) => `<a href="${url}" target="_blank" rel="noreferrer">${n}${out}</a>`).join("")}</nav>`);
+  $(".top [role=status]").insertAdjacentHTML("beforebegin", `<nav class="sites" aria-label="Websites">${["LEARN", "Odyssey", "Crowdmark"].map(site).join("")}</nav>`);
   $(".top [role=status]").textContent = "Checked 8:40 a.m.";
   $(".top > .link").textContent = "Change"; $(".top > .link").ariaLabel = "Change semester or courses";
 
@@ -1012,7 +1045,7 @@
       { name: "Your classes", lines: ["LEARN", "Outline"] },
       ...courses.map((c) => ({ course: c, name: c, lines: ["LEARN", "Outline", "Crowdmark"] })),
       { name: "Rooms and seats", lines: ["Odyssey"] }];
-    running = true; if (!trying) checks++;
+    running = true; if (!trying) { checks++; missing = "yes"; }
     $(".check").classList.add("busy"); $(".check").textContent = "Checking";
     book.innerHTML = `<div class="book">${leaf("", pages[0].name, steps(pages[0].lines))}</div>
       <div class="read">${courses.map((c, n) => `<span class="course c${n}" data-read="${c}">${c}</span>`).join("")}</div>`;
@@ -1051,7 +1084,7 @@
   const second = () => sorted().find((i) => i.day > TODAY)?.id;
   // What it can show her in Needs attention: work with no exact day, and work
   // with two. Those steps are left out if she has settled them all.
-  const vague = () => wanted().find((n) => pending(n) && !n.two && options(n).length);
+  const vague = () => wanted().find((n) => unsure(n) && !n.two && options(n).length);
   const split = () => wanted().find((n) => pending(n) && n.two && !n.clash);
   const lessonPlan = [
     { title: "Hey Isabella!", text: "This planner was made just for you, let's go through your dashboard together.", next: "Let's go" },
@@ -1078,11 +1111,11 @@
       text: () => `Outline only says “${needs.find((n) => n.id === tour.need).says}” for ${clean(needs.find((n) => n.id === tour.need).title)}, so those days are purple. Click the one it's due.`,
       start: () => { tour.need = at = vague().id; sheet = undefined; }, done: () => item(tour.need), help: () => target().querySelector(".cover").click() },
     { when: () => $(".timer").matches(":popover-open"), on: ".timer", title: "And what time?", text: "Pick one. If you don't know yet, No time is fine.", done: () => !$(".timer").matches(":popover-open"), rest: 700, help: () => $(".timer [data-time]").click() },
-    { when: () => item(tour.need), on: () => `#attention li:has([data-at="${tour.need}"])`, title: "Sorted!", text: "It's on your list and calendar now, and there's one less thing waiting. Picked the wrong day? Undo brings it back." },
+    { when: () => item(tour.need), on: () => `#attention .row:has([data-at="${tour.need}"])`, title: "Sorted!", text: "It's on your list and calendar now. Wrong day? Press Undo. And if you can't tell when something's due, press Don't know yet and it'll wait." },
     { when: split, on: () => `[data-at="${tour.two}"]`, title: "Two different dates?", text: () => `Sometimes two places disagree. Click ${clean(split().title)} to see both.`, start: () => { tour.two = split().id; }, done: () => tour.hit },
     { when: () => tour.two, on: "#attention .hint", all: true, title: "You pick the right one", text: () => `${options(split())[0][1]} says one day and ${options(split())[1][1]} says the other. Click the one you trust, and that's the date the planner keeps.`,
       done: () => !split() || split().id !== tour.two, rest: 1100, help: () => target().querySelector(".cover").click() },
-    { when: () => $("#attention .notice"), on: "#attention .notice", title: "Couldn't get in?", text: "If a class couldn't be read, it says so here. Press Check for changes to try again, or have a look on the site yourself." },
+    { when: () => $("#attention [data-retry]"), on: "#attention .notice", title: "Couldn't get in?", text: "If a class couldn't be read, it says so here. Press Try again, or open the site and have a look yourself." },
     { on: ".replay", title: "That's it, you're all set!", text: "Everything we practised with is back the way it was. If you ever want to do this again, it's right here.", next: "Done", start: () => tidy() },
   ];
   const live = (x) => typeof x === "function" ? x() : x;
