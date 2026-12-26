@@ -153,7 +153,10 @@ impl Stay {
     /// Counts a refusal. `true` once it can no longer be a slow sign-in.
     fn refused_at(&mut self, page: &Url) -> bool {
         if self.page.as_ref() != Some(page) {
-            *self = Stay { page: Some(page.clone()), refusals: 0 };
+            *self = Stay {
+                page: Some(page.clone()),
+                refusals: 0,
+            };
         }
         self.refusals += 1;
         self.refusals >= TRIES
@@ -188,7 +191,9 @@ fn open(app: &AppHandle, site: Site) -> anyhow::Result<()> {
 }
 
 fn windows(app: &AppHandle) -> impl Iterator<Item = WebviewWindow> + '_ {
-    Site::ALL.into_iter().filter_map(|site| app.get_webview_window(site.window()))
+    Site::ALL
+        .into_iter()
+        .filter_map(|site| app.get_webview_window(site.window()))
 }
 
 /// The window the student is using, not one kept hidden for its session.
@@ -242,16 +247,28 @@ mod tests {
         for (site, url, expected) in [
             (Site::Learn, "https://learn.uwaterloo.ca/d2l/home", true),
             (Site::Learn, "https://learn.uwaterloo.ca/d2l/home/6606", true),
-            (Site::Learn, "https://learn.uwaterloo.ca/d2l/login?sessionExpired=1", false),
+            (
+                Site::Learn,
+                "https://learn.uwaterloo.ca/d2l/login?sessionExpired=1",
+                false,
+            ),
             (Site::Learn, "https://adfs.uwaterloo.ca/d2l/home", false),
             (Site::Learn, "http://learn.uwaterloo.ca/d2l/home", false),
             (Site::Outline, "https://outline.uwaterloo.ca/viewer/", true),
-            (Site::Outline, "https://outline.uwaterloo.ca/oidc/login/?next=/viewer/", false),
+            (
+                Site::Outline,
+                "https://outline.uwaterloo.ca/oidc/login/?next=/viewer/",
+                false,
+            ),
             (Site::Crowdmark, "https://app.crowdmark.com/student/courses", true),
             (Site::Crowdmark, "https://app.crowdmark.com/sign-in/waterloo", false),
             (Site::Crowdmark, "https://learn.uwaterloo.ca/student", false),
             (Site::Odyssey, "https://odyssey.uwaterloo.ca/teaching/schedule", true),
-            (Site::Odyssey, "https://odyssey.uwaterloo.ca/mellon/login?ReturnTo=x", false),
+            (
+                Site::Odyssey,
+                "https://odyssey.uwaterloo.ca/mellon/login?ReturnTo=x",
+                false,
+            ),
         ] {
             assert_eq!(site.arrived(&url.parse().unwrap()), expected, "{url}");
         }

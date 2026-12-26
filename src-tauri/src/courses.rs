@@ -68,11 +68,17 @@ impl Course {
             When::OpensLater(at) => Some(OnLearn::OpensLater(at)),
             _ => None,
         });
-        later.unwrap_or(if self.units.is_empty() { OnLearn::Missing } else { OnLearn::Closed })
+        later.unwrap_or(if self.units.is_empty() {
+            OnLearn::Missing
+        } else {
+            OnLearn::Closed
+        })
     }
 
     pub fn open_units(&self) -> impl Iterator<Item = &Unit> {
-        self.units.iter().filter(|u| matches!(u.when, When::Current | When::Older))
+        self.units
+            .iter()
+            .filter(|u| matches!(u.when, When::Current | When::Older))
     }
 }
 
@@ -81,7 +87,11 @@ pub fn combine(units: Vec<Unit>, outlines: Vec<Listed>) -> Vec<Course> {
     for unit in units {
         let same = all.iter_mut().find(|c| {
             c.term == unit.term
-                && if unit.term.is_some() { c.code == unit.code } else { c.name == unit.name }
+                && if unit.term.is_some() {
+                    c.code == unit.code
+                } else {
+                    c.name == unit.name
+                }
         });
         match same {
             Some(course) => course.units.push(unit),
@@ -97,9 +107,9 @@ pub fn combine(units: Vec<Unit>, outlines: Vec<Listed>) -> Vec<Course> {
         }
     }
     for listed in outlines {
-        let same = all.iter_mut().find(|c| {
-            c.term == Some(listed.term) && c.codes.iter().any(|code| listed.codes.contains(code))
-        });
+        let same = all
+            .iter_mut()
+            .find(|c| c.term == Some(listed.term) && c.codes.iter().any(|code| listed.codes.contains(code)));
         match same {
             Some(course) => {
                 course.codes = with_codes(&course.codes, &listed.codes);
@@ -131,9 +141,9 @@ fn with_codes(codes: &[String], others: &[String]) -> Vec<String> {
 /// Adds what only Crowdmark has.
 pub fn add_crowdmark(all: &mut Vec<Course>, enrolled: Vec<Enrolled>) {
     for e in enrolled {
-        let same = all.iter_mut().find(|c| {
-            e.term.is_some() && c.term == e.term && c.codes.iter().any(|code| e.codes.contains(code))
-        });
+        let same = all
+            .iter_mut()
+            .find(|c| e.term.is_some() && c.term == e.term && c.codes.iter().any(|code| e.codes.contains(code)));
         match same {
             Some(course) => {
                 course.codes = with_codes(&course.codes, &e.codes);
@@ -213,8 +223,11 @@ pub fn semesters(list: &CourseList, choices: &Choices, now: DateTime<Utc>) -> Se
         name: c.outlines.first().map_or(&c.name, |l| &l.title).clone(),
         checked: c.picked(choices),
         on_learn: c.on_learn(),
-        added_from: (c.outlines.is_empty() && outlined(c.term))
-            .then_some(if c.units.is_empty() { "Crowdmark" } else { "LEARN" }),
+        added_from: (c.outlines.is_empty() && outlined(c.term)).then_some(if c.units.is_empty() {
+            "Crowdmark"
+        } else {
+            "LEARN"
+        }),
     };
     let suggested = suggested(courses, now);
     let mut terms: Vec<Term> = courses.iter().filter_map(|c| c.term).chain([suggested]).collect();
@@ -229,7 +242,10 @@ pub fn semesters(list: &CourseList, choices: &Choices, now: DateTime<Utc>) -> Se
         semesters: terms
             .into_iter()
             .rev()
-            .map(|term| Semester { term, courses: of(Some(term)) })
+            .map(|term| Semester {
+                term,
+                courses: of(Some(term)),
+            })
             .collect(),
         suggested,
         other: of(None),
@@ -247,7 +263,11 @@ pub fn suggested(courses: &[Course], now: DateTime<Utc>) -> Term {
     let in_crowdmark = courses.iter().filter(|c| c.crowdmark).filter_map(|c| c.term);
     let current = in_crowdmark.max().filter(|t| *t >= Term::at(now));
     let anywhere = courses.iter().filter_map(|c| c.term);
-    on_outline_site.max().or(current).or_else(|| anywhere.max()).unwrap_or_else(|| Term::at(now))
+    on_outline_site
+        .max()
+        .or(current)
+        .or_else(|| anywhere.max())
+        .unwrap_or_else(|| Term::at(now))
 }
 
 #[cfg(test)]
@@ -282,7 +302,12 @@ pub(crate) mod tests {
     }
 
     fn list(courses: Vec<Course>) -> CourseList {
-        CourseList { courses, outline_problem: None, crowdmark_problem: None, listed_at: now() }
+        CourseList {
+            courses,
+            outline_problem: None,
+            crowdmark_problem: None,
+            listed_at: now(),
+        }
     }
 
     fn sample() -> Vec<Course> {
@@ -300,8 +325,10 @@ pub(crate) mod tests {
     #[test]
     fn both_sites_are_joined_by_course_and_semester() {
         let all = sample();
-        let shown: Vec<_> =
-            all.iter().map(|c| (c.code.as_str(), c.units.len(), c.outlines.len())).collect();
+        let shown: Vec<_> = all
+            .iter()
+            .map(|c| (c.code.as_str(), c.units.len(), c.outlines.len()))
+            .collect();
         assert_eq!(
             shown,
             [
@@ -314,10 +341,16 @@ pub(crate) mod tests {
             ]
         );
         let retake = combine(
-            vec![unit(1, "CS 136 - Fall 2026", When::Older), unit(2, "CS 136 - Winter 2027", When::Current)],
+            vec![
+                unit(1, "CS 136 - Fall 2026", When::Older),
+                unit(2, "CS 136 - Winter 2027", When::Current),
+            ],
             vec![listed(&["CS 136"], "1271")],
         );
-        assert_eq!((retake.len(), retake[0].outlines.len(), retake[1].outlines.len()), (2, 0, 1));
+        assert_eq!(
+            (retake.len(), retake[0].outlines.len(), retake[1].outlines.len()),
+            (2, 0, 1)
+        );
     }
 
     #[test]
@@ -328,7 +361,10 @@ pub(crate) mod tests {
         };
         assert_eq!(states(vec![]), OnLearn::Missing);
         assert_eq!(states(vec![When::Closed]), OnLearn::Closed);
-        assert_eq!(states(vec![When::Closed, When::OpensLater(None)]), OnLearn::OpensLater(None));
+        assert_eq!(
+            states(vec![When::Closed, When::OpensLater(None)]),
+            OnLearn::OpensLater(None)
+        );
         assert_eq!(states(vec![When::OpensLater(None), When::Older]), OnLearn::Open);
     }
 
@@ -338,8 +374,11 @@ pub(crate) mod tests {
         assert_eq!(s.suggested, term("1271"));
         let names: Vec<_> = s.semesters.iter().map(|s| s.term.name()).collect();
         assert_eq!(names, ["Winter 2027", "Fall 2026"]);
-        let winter: Vec<_> =
-            s.semesters[0].courses.iter().map(|c| (c.code.as_str(), c.checked)).collect();
+        let winter: Vec<_> = s.semesters[0]
+            .courses
+            .iter()
+            .map(|c| (c.code.as_str(), c.checked))
+            .collect();
         assert_eq!(winter, [("SE 212", true), ("STAT 230", true)]);
         let other: Vec<_> = s.other.iter().map(|c| (c.code.as_str(), c.checked)).collect();
         assert_eq!(other, [("Co-op Community", false), ("Old Club", false)]);
@@ -350,7 +389,10 @@ pub(crate) mod tests {
     #[test]
     fn choices_are_remembered_for_one_semester_only() {
         let all = combine(
-            vec![unit(1, "CS 136 - Fall 2026", When::Current), unit(2, "CS 136 - Winter 2027", When::Current)],
+            vec![
+                unit(1, "CS 136 - Fall 2026", When::Current),
+                unit(2, "CS 136 - Winter 2027", When::Current),
+            ],
             vec![],
         );
         let choices = Choices::from([(all[0].id(), false)]);
@@ -358,17 +400,27 @@ pub(crate) mod tests {
     }
 
     fn enrolled(name: &str) -> Enrolled {
-        Enrolled { codes: course_codes(name), name: name.into(), term: Term::find(name) }
+        Enrolled {
+            codes: course_codes(name),
+            name: name.into(),
+            term: Term::find(name),
+        }
     }
 
     #[test]
     fn the_sites_complete_each_other() {
         let mut all = sample();
-        add_crowdmark(&mut all, vec![enrolled("CS 212 - Winter 2027"), enrolled("MATH 138 (Winter 2027)")]);
+        add_crowdmark(
+            &mut all,
+            vec![enrolled("CS 212 - Winter 2027"), enrolled("MATH 138 (Winter 2027)")],
+        );
         all.extend(combine(vec![unit(9, "ENGL 119 - Winter 2027", When::Current)], vec![]));
         let s = semesters(&list(all), &Choices::new(), now());
-        let shown: Vec<_> =
-            s.semesters[0].courses.iter().map(|c| (c.code.as_str(), c.checked, c.added_from)).collect();
+        let shown: Vec<_> = s.semesters[0]
+            .courses
+            .iter()
+            .map(|c| (c.code.as_str(), c.checked, c.added_from))
+            .collect();
         // CS 212 is joined to SE 212 through the outline that has both.
         assert_eq!(
             shown,
@@ -380,7 +432,11 @@ pub(crate) mod tests {
             ]
         );
         let fall = &s.semesters[1].courses[0];
-        assert_eq!((fall.checked, fall.added_from), (true, None), "the outline site has nothing for this semester");
+        assert_eq!(
+            (fall.checked, fall.added_from),
+            (true, None),
+            "the outline site has nothing for this semester"
+        );
     }
 
     #[test]
@@ -389,7 +445,10 @@ pub(crate) mod tests {
         assert_eq!(hidden(&sample(), term("1271"), &choices), ["STAT 230"]);
         // The same course can also be a page without a semester.
         let all = combine(
-            vec![unit(1, "CS 136 - Winter 2027", When::Current), unit(2, "CS 136", When::Current)],
+            vec![
+                unit(1, "CS 136 - Winter 2027", When::Current),
+                unit(2, "CS 136", When::Current),
+            ],
             vec![],
         );
         let choices = Choices::from([("CS 136".into(), false)]);
@@ -399,11 +458,18 @@ pub(crate) mod tests {
     #[test]
     fn the_outline_site_picks_the_semester() {
         let mut all = sample();
-        add_crowdmark(&mut all, vec![enrolled("CS 246 (Fall 2026)"), enrolled("CS 350 (Spring 2027)")]);
+        add_crowdmark(
+            &mut all,
+            vec![enrolled("CS 246 (Fall 2026)"), enrolled("CS 350 (Spring 2027)")],
+        );
         assert_eq!(suggested(&all, now()), term("1271"));
         let mut all = combine(vec![unit(1, "CS 136 - Winter 2027", When::OpensLater(None))], vec![]);
         add_crowdmark(&mut all, vec![enrolled("CS 135 (Fall 2025)")]);
-        assert_eq!(suggested(&all, now()), term("1271"), "without it, the newest one anywhere");
+        assert_eq!(
+            suggested(&all, now()),
+            term("1271"),
+            "without it, the newest one anywhere"
+        );
         // LEARN lists courses long before they start.
         add_crowdmark(&mut all, vec![enrolled("CS 246 (Fall 2026)")]);
         assert_eq!(suggested(&all, now()), term("1269"));

@@ -21,7 +21,11 @@ pub struct Suggestion {
 
 /// The dates in a line. Each inner list is one date, or the days of one range.
 pub fn dates(text: &str, term: Term) -> Vec<Vec<Suggestion>> {
-    let mut text = text.to_lowercase().replace("a.m.", "am").replace("p.m.", "pm").replace(['–', '—'], "-");
+    let mut text = text
+        .to_lowercase()
+        .replace("a.m.", "am")
+        .replace("p.m.", "pm")
+        .replace(['–', '—'], "-");
     let mut found = named(&text, term);
     if found.is_empty() {
         found = slashed(&text, term);
@@ -35,8 +39,14 @@ pub fn dates(text: &str, term: Term) -> Vec<Vec<Suggestion>> {
         time = None;
     }
     let time = time.map(|t| t.format("%H:%M").to_string());
-    let offer = |day| Suggestion { day, time: time.clone() };
-    found.into_iter().map(|(_, days)| days.into_iter().map(offer).collect()).collect()
+    let offer = |day| Suggestion {
+        day,
+        time: time.clone(),
+    };
+    found
+        .into_iter()
+        .map(|(_, days)| days.into_iter().map(offer).collect())
+        .collect()
 }
 
 type Found = Vec<(Range<usize>, Vec<NaiveDate>)>;
@@ -46,8 +56,7 @@ fn named(text: &str, term: Term) -> Found {
     static JOINED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\s*(?:-|to|until|through)\s*$").unwrap());
     static LAST: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"^\s*(?:-|to)\s*(\d{1,2})(?:st|nd|rd|th)?\b(\s*(?:[:%]|am\b|pm\b))?").unwrap());
-    static FIRST: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"\b(\d{1,2})(?:st|nd|rd|th)?(?:-| to )$").unwrap());
+    static FIRST: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(\d{1,2})(?:st|nd|rd|th)?(?:-| to )$").unwrap());
 
     let in_term = |day: &NaiveDate| day.year() == term.year() && term.months().contains(&day.month());
     let mut found: Found = vec![];
@@ -55,12 +64,15 @@ fn named(text: &str, term: Term) -> Found {
     let mut open: Option<(usize, NaiveDate)> = None;
     for date in ANY_DATE.find_iter(text) {
         let captures = DATES.iter().find_map(|r| r.captures(date.as_str()));
-        let day = captures.and_then(|c| named_day(&c, term.year(), &term.months())).filter(in_term);
+        let day = captures
+            .and_then(|c| named_day(&c, term.year(), &term.months()))
+            .filter(in_term);
         let Some(day) = day else {
             open = None;
             continue;
         };
-        if let Some((_, start)) = open.filter(|(end, start)| JOINED.is_match(&text[*end..date.start()]) && *start < day) {
+        if let Some((_, start)) = open.filter(|(end, start)| JOINED.is_match(&text[*end..date.start()]) && *start < day)
+        {
             let (range, days) = found.last_mut().expect("a range starts with a date");
             *range = range.start..date.end();
             *days = span(start, day);
@@ -70,8 +82,12 @@ fn named(text: &str, term: Term) -> Found {
 
         let number = |c: regex::Captures| c[1].parse().ok().and_then(|d| day.with_day(d));
         let day_first = date.as_str().starts_with(|c: char| c.is_ascii_digit());
-        let before = FIRST.captures(&text[..date.start()]).filter(|_| day_first && !date.as_str().contains('-'));
-        let after = LAST.captures(&text[date.end()..]).filter(|c| !day_first && c.get(2).is_none());
+        let before = FIRST
+            .captures(&text[..date.start()])
+            .filter(|_| day_first && !date.as_str().contains('-'));
+        let after = LAST
+            .captures(&text[date.end()..])
+            .filter(|c| !day_first && c.get(2).is_none());
         let before = before.map(|c| (c[0].len(), number(c)));
         let after = after.map(|c| (c[0].len(), number(c)));
         let entry = match (before, after) {
@@ -102,7 +118,10 @@ fn slashed(text: &str, term: Term) -> Found {
     let days = SLASHED.captures_iter(text).filter_map(|c| {
         let (a, b): (u32, u32) = (c[1].parse().ok()?, c[2].parse().ok()?);
         let read = |month, day| {
-            term.months().contains(&month).then(|| NaiveDate::from_ymd_opt(term.year(), month, day)).flatten()
+            term.months()
+                .contains(&month)
+                .then(|| NaiveDate::from_ymd_opt(term.year(), month, day))
+                .flatten()
         };
         let mut days: Vec<_> = [read(a, b), read(b, a)].into_iter().flatten().collect();
         days.sort();
@@ -118,7 +137,11 @@ fn span(first: NaiveDate, last: NaiveDate) -> Vec<NaiveDate> {
         return vec![first, last];
     }
     let weekend = |d: &NaiveDate| matches!(d.weekday(), Weekday::Sat | Weekday::Sun);
-    first.iter_days().take_while(|d| *d <= last).filter(|d| *d == first || *d == last || !weekend(d)).collect()
+    first
+        .iter_days()
+        .take_while(|d| *d <= last)
+        .filter(|d| *d == first || *d == last || !weekend(d))
+        .collect()
 }
 
 /// What the line seems to be about, such as "Lab 3".
@@ -139,10 +162,15 @@ pub fn names(line: &str) -> Vec<String> {
 /// The same, and whether each has a number.
 fn named_work(line: &str) -> Vec<(bool, String)> {
     static NAME: LazyLock<Regex> = LazyLock::new(|| {
-        Regex::new(&format!(r"(?i)\b(?:mini-\s?)?{TASK}\b(?P<n>\s*#?\s*\d{{1,2}}\b(?P<not>\s*(?:[:/%]\d?|am\b|pm\b))?)?")).unwrap()
+        Regex::new(&format!(
+            r"(?i)\b(?:mini-\s?)?{TASK}\b(?P<n>\s*#?\s*\d{{1,2}}\b(?P<not>\s*(?:[:/%]\d?|am\b|pm\b))?)?"
+        ))
+        .unwrap()
     });
     let names = NAME.captures_iter(line).map(|c| {
-        let number = c.name("n").filter(|_| c.name("not").is_none_or(|n| n.as_str().trim() == ":"));
+        let number = c
+            .name("n")
+            .filter(|_| c.name("not").is_none_or(|n| n.as_str().trim() == ":"));
         let end = number.map_or(c.name("n").map_or(c[0].len(), |n| c[0].len() - n.len()), |_| {
             c[0].len() - c.name("not").map_or(0, |n| n.len())
         });
@@ -162,7 +190,11 @@ mod tests {
             format!("{}{time}", s.day.format("%b %-d"))
         };
         let found = dates(text, Term::from_code("1269").unwrap());
-        found.iter().map(|g| g.iter().map(show).collect::<Vec<_>>().join(" | ")).collect::<Vec<_>>().join(" / ")
+        found
+            .iter()
+            .map(|g| g.iter().map(show).collect::<Vec<_>>().join(" | "))
+            .collect::<Vec<_>>()
+            .join(" / ")
     }
 
     #[test]
@@ -199,7 +231,11 @@ mod tests {
             "5-9 October, Quiz 2",
             "Oct 5 - 11, Quiz 2",
         ] {
-            let expected = if line.contains("11") { format!("{week} | Oct 11") } else { week.to_owned() };
+            let expected = if line.contains("11") {
+                format!("{week} | Oct 11")
+            } else {
+                week.to_owned()
+            };
             assert_eq!(offered(line), expected, "{line}");
         }
         assert_eq!(offered("Sept 28 - Oct 2"), "Sep 28 | Sep 29 | Sep 30 | Oct 1 | Oct 2");

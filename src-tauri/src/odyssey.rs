@@ -36,10 +36,16 @@ pub async fn read(access: &Access, base: &Url) -> Result<Vec<Exam>, Problem> {
 
 fn parse(html: &str) -> Result<Vec<Exam>, Problem> {
     let page = Html::parse_document(html);
-    let titled = page.select(&css("h1")).any(|h| words(h).contains("Assessment Schedule"));
+    let titled = page
+        .select(&css("h1"))
+        .any(|h| words(h).contains("Assessment Schedule"));
     if !titled {
         let inside = html.contains("/mellon/logout");
-        return Err(if inside { Problem::Unreadable } else { Problem::SignedOut });
+        return Err(if inside {
+            Problem::Unreadable
+        } else {
+            Problem::SignedOut
+        });
     }
     let tables: Vec<ElementRef> = page.select(&css("table")).collect();
     if tables.is_empty() {
@@ -75,7 +81,11 @@ fn exams(table: ElementRef) -> Option<Vec<Exam>> {
         let mut at = 0;
         let mut placed = vec![];
         for cell in row.select(&cells) {
-            let wide: usize = cell.attr("colspan").and_then(|n| n.parse().ok()).unwrap_or(1).clamp(1, 20);
+            let wide: usize = cell
+                .attr("colspan")
+                .and_then(|n| n.parse().ok())
+                .unwrap_or(1)
+                .clamp(1, 20);
             placed.push((at, wide, cell));
             at += wide;
         }
@@ -85,11 +95,19 @@ fn exams(table: ElementRef) -> Option<Vec<Exam>> {
         let name = known(words(cell(exam)?.2))?;
         let (codes, title) = split_name(&name);
         let (due_at, all_day, ends_at) = cell(when).map_or((None, false, None), |c| times(&words(c.2)));
-        let mut sitting = Sitting { ends_at, sequence: text("sequence"), ..Sitting::default() };
+        let mut sitting = Sitting {
+            ends_at,
+            sequence: text("sequence"),
+            ..Sitting::default()
+        };
         match column("room").and_then(cell) {
             Some((_, wide, cell)) if *wide > 1 => {
                 let steps: Vec<_> = cell.select(&css("li")).map(words).collect();
-                sitting.directions = if steps.is_empty() { known(words(*cell)).into_iter().collect() } else { steps };
+                sitting.directions = if steps.is_empty() {
+                    known(words(*cell)).into_iter().collect()
+                } else {
+                    steps
+                };
             }
             _ => (sitting.room, sitting.seat) = (text("room"), text("seat")),
         }
@@ -113,12 +131,16 @@ fn exams(table: ElementRef) -> Option<Vec<Exam>> {
 
 /// "CS 136 Midterm 1" is the course and the name.
 fn split_name(name: &str) -> (Vec<String>, String) {
-    static CODES: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"^[A-Z]{2,8} ?\d{3}[A-Z]?(?:\s*[/,&]\s*[A-Z]{2,8} ?\d{3}[A-Z]?)*\b\s*[-:]?\s*").unwrap());
+    static CODES: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"^[A-Z]{2,8} ?\d{3}[A-Z]?(?:\s*[/,&]\s*[A-Z]{2,8} ?\d{3}[A-Z]?)*\b\s*[-:]?\s*").unwrap()
+    });
     match CODES.find(name) {
         Some(found) => {
             let title = &name[found.end()..];
-            (course_codes(found.as_str()), if title.is_empty() { name } else { title }.to_owned())
+            (
+                course_codes(found.as_str()),
+                if title.is_empty() { name } else { title }.to_owned(),
+            )
         }
         None => (vec!["Other".into()], name.to_owned()),
     }
@@ -130,11 +152,28 @@ fn times(text: &str) -> (Option<DateTime<Utc>>, bool, Option<DateTime<Utc>>) {
     static WHEN: LazyLock<Regex> = LazyLock::new(|| {
         Regex::new(r"^(\d{4}-\d{2}-\d{2})(?:\s+(\d{1,2}:\d{2})(?:\s*[–—-]\s*(\d{1,2}:\d{2}))?)?$").unwrap()
     });
-    let Some(found) = WHEN.captures(text) else { return (None, false, None) };
-    let Ok(day) = found[1].parse::<NaiveDate>() else { return (None, false, None) };
-    let clock = |i| found.get(i).and_then(|t| NaiveTime::parse_from_str(t.as_str(), "%H:%M").ok());
-    let at = |day: NaiveDate, time| Some(day.and_time(time).and_local_timezone(Toronto).earliest()?.with_timezone(&Utc));
-    let Some(start) = clock(2) else { return (at(day, NaiveTime::MIN), true, None) };
+    let Some(found) = WHEN.captures(text) else {
+        return (None, false, None);
+    };
+    let Ok(day) = found[1].parse::<NaiveDate>() else {
+        return (None, false, None);
+    };
+    let clock = |i| {
+        found
+            .get(i)
+            .and_then(|t| NaiveTime::parse_from_str(t.as_str(), "%H:%M").ok())
+    };
+    let at = |day: NaiveDate, time| {
+        Some(
+            day.and_time(time)
+                .and_local_timezone(Toronto)
+                .earliest()?
+                .with_timezone(&Utc),
+        )
+    };
+    let Some(start) = clock(2) else {
+        return (at(day, NaiveTime::MIN), true, None);
+    };
     let end = clock(3).and_then(|end| at(if end < start { day + Days::new(1) } else { day }, end));
     (at(day, start), false, end)
 }
@@ -151,7 +190,17 @@ enum Kind {
 fn kind(title: &str) -> Option<Kind> {
     let title = title.to_lowercase();
     let has = |words: &[&str]| words.iter().any(|w| title.contains(w));
-    if has(&["project", "report", "presentation", "essay", "paper", "review", "assignment", "lab", "study"]) {
+    if has(&[
+        "project",
+        "report",
+        "presentation",
+        "essay",
+        "paper",
+        "review",
+        "assignment",
+        "lab",
+        "study",
+    ]) {
         return None;
     }
     Some(match () {
@@ -165,12 +214,17 @@ fn kind(title: &str) -> Option<Kind> {
 
 fn number(title: &str) -> Option<String> {
     let title = normal_title(title);
-    title.split(' ').find(|w| w.starts_with(|c: char| c.is_ascii_digit())).map(Into::into)
+    title
+        .split(' ')
+        .find(|w| w.starts_with(|c: char| c.is_ascii_digit()))
+        .map(Into::into)
 }
 
 /// Whether two names can be the same test, if they are on the same day.
 pub fn alike(a: &str, b: &str) -> bool {
-    let (Some(x), Some(y)) = (kind(a), kind(b)) else { return false };
+    let (Some(x), Some(y)) = (kind(a), kind(b)) else {
+        return false;
+    };
     let numbers = number(a).zip(number(b)).is_none_or(|(a, b)| a == b);
     numbers && (x == y || x == Kind::Any || y == Kind::Any)
 }
@@ -187,14 +241,19 @@ pub fn share_names(exams: &[Deadline], others: &mut [Deadline]) {
         for exam in exams {
             for &source in &sources {
                 let same = |d: &Deadline| d.source == source && d.course == exam.course;
-                if others.iter().any(|d| same(d) && normal_title(&d.title) == normal_title(&exam.title)) {
+                if others
+                    .iter()
+                    .any(|d| same(d) && normal_title(&d.title) == normal_title(&exam.title))
+                {
                     continue;
                 }
                 let matches = |d: &Deadline| {
                     if by_day {
                         day(d).is_some() && day(d) == day(exam) && alike(&d.title, &exam.title)
                     } else {
-                        kind(&d.title).is_some() && kind(&d.title) == kind(&exam.title) && number(&d.title) == number(&exam.title)
+                        kind(&d.title).is_some()
+                            && kind(&d.title) == kind(&exam.title)
+                            && number(&d.title) == number(&exam.title)
                     }
                 };
                 let mut found = (0..others.len()).filter(|&i| !used[i] && same(&others[i]) && matches(&others[i]));
@@ -228,10 +287,15 @@ mod tests {
 
     #[test]
     fn a_row_gives_time_room_and_seat() {
-        let exam = one("<tr><td>CS 136 Midterm 1</td><td>1 hour </td><td>2027-02-03 18:00–19:10</td>\
-                        <td>ABC 123</td><td>K-99</td><td>Ab12</td></tr>");
+        let exam = one(
+            "<tr><td>CS 136 Midterm 1</td><td>1 hour </td><td>2027-02-03 18:00–19:10</td>\
+                        <td>ABC 123</td><td>K-99</td><td>Ab12</td></tr>",
+        );
         let d = &exam.deadline;
-        assert_eq!((d.course.as_str(), d.title.as_str(), d.source), ("CS 136", "Midterm 1", Source::Odyssey));
+        assert_eq!(
+            (d.course.as_str(), d.title.as_str(), d.source),
+            ("CS 136", "Midterm 1", Source::Odyssey)
+        );
         assert_eq!((d.due_at, d.all_day), (at("2027-02-03T23:00:00Z"), false));
         let s = d.sitting.as_ref().unwrap();
         assert_eq!(s.ends_at, at("2027-02-04T00:10:00Z"));
@@ -241,8 +305,10 @@ mod tests {
 
     #[test]
     fn directions_can_replace_the_room_and_seat() {
-        let exam = one("<tr><td>CS 136 Final</td><td>2 hours</td><td>2027-04-16 09:00–11:30</td><td colspan=\"2\"><ol>\
-                        <li>Go to the PAC</li><li>Find seat UP Z-99</li></ol></td><td>Xy34</td></tr>");
+        let exam = one(
+            "<tr><td>CS 136 Final</td><td>2 hours</td><td>2027-04-16 09:00–11:30</td><td colspan=\"2\"><ol>\
+                        <li>Go to the PAC</li><li>Find seat UP Z-99</li></ol></td><td>Xy34</td></tr>",
+        );
         let s = exam.deadline.sitting.unwrap();
         assert_eq!(s.directions, ["Go to the PAC", "Find seat UP Z-99"]);
         assert_eq!((s.room, s.seat, s.sequence.as_deref()), (None, None, Some("Xy34")));
@@ -250,17 +316,24 @@ mod tests {
 
     #[test]
     fn what_is_not_known_yet_is_left_empty() {
-        let rows = "<tr><td>CS 136 Midterm</td><td></td><td>2027-02-03 23:00–00:30</td><td>TBA</td><td></td><td></td></tr>\
+        let rows =
+            "<tr><td>CS 136 Midterm</td><td></td><td>2027-02-03 23:00–00:30</td><td>TBA</td><td></td><td></td></tr>\
                     <tr><td>CS 136/MATH 138 Final</td><td></td><td>TBA</td><td>TBA</td><td></td></tr>\
                     <tr><td>Placement test</td><td></td><td>2027-02-03</td></tr>";
         let exams = parse(&page(rows)).unwrap();
         let s = exams[0].deadline.sitting.clone().unwrap();
         assert_eq!((s.room, s.seat, s.sequence), (None, None, None));
         assert_eq!(s.ends_at, at("2027-02-04T05:30:00Z"), "after midnight");
-        assert_eq!((exams[1].deadline.due_at, &exams[1].codes), (None, &vec!["CS 136".into(), "MATH 138".into()]));
+        assert_eq!(
+            (exams[1].deadline.due_at, &exams[1].codes),
+            (None, &vec!["CS 136".into(), "MATH 138".into()])
+        );
         assert_eq!(exams[1].deadline.title, "Final");
         let last = &exams[2].deadline;
-        assert_eq!((last.title.as_str(), last.due_at, last.all_day), ("Placement test", at(FEB3_DAY), true));
+        assert_eq!(
+            (last.title.as_str(), last.due_at, last.all_day),
+            ("Placement test", at(FEB3_DAY), true)
+        );
     }
 
     #[tokio::test]
@@ -272,7 +345,10 @@ mod tests {
             (none.as_str(), Ok(vec![])),
             (changed.as_str(), Err(Problem::Unreadable)),
             ("<form>Continue to sign in</form>", Err(Problem::SignedOut)),
-            ("<a href='/mellon/logout?ReturnTo=/'>Log out</a>", Err(Problem::Unreadable)),
+            (
+                "<a href='/mellon/logout?ReturnTo=/'>Log out</a>",
+                Err(Problem::Unreadable),
+            ),
         ] {
             let body = body.to_owned();
             let server = TestServer::start(move |path| {
@@ -285,14 +361,19 @@ mod tests {
     }
 
     fn exam(title: &str, due: &str) -> Deadline {
-        Deadline { source: Source::Odyssey, ..learn(title, title, due) }
+        Deadline {
+            source: Source::Odyssey,
+            ..learn(title, title, due)
+        }
     }
 
     /// What is left after joining, as "title sources".
     fn joined(exams: Vec<Deadline>, mut others: Vec<Deadline>) -> Vec<String> {
         share_names(&exams, &mut others);
         let all = merge(exams, others);
-        all.iter().map(|m| format!("{} {}", m.deadline.title, m.sources.len())).collect()
+        all.iter()
+            .map(|m| format!("{} {}", m.deadline.title, m.sources.len()))
+            .collect()
     }
 
     #[test]
@@ -305,7 +386,10 @@ mod tests {
             ("Midterm 1", "Midterm Exam 1"),
             ("Quiz 1", "Quiz #1"),
         ] {
-            assert_eq!(joined(vec![exam(ours, FEB3_LATE)], vec![outline("1", theirs, None)]), [format!("{ours} 2")]);
+            assert_eq!(
+                joined(vec![exam(ours, FEB3_LATE)], vec![outline("1", theirs, None)]),
+                [format!("{ours} 2")]
+            );
         }
         // By day.
         let days = vec![
@@ -324,9 +408,15 @@ mod tests {
             let found = joined(vec![exam("Midterm 1", FEB3_LATE)], vec![outline("1", theirs, None)]);
             assert_eq!(found.len(), 2, "{theirs}");
         }
-        let project = joined(vec![exam("Final", FEB3_LATE)], vec![outline("1", "Final project", Some(FEB3_DAY))]);
+        let project = joined(
+            vec![exam("Final", FEB3_LATE)],
+            vec![outline("1", "Final project", Some(FEB3_DAY))],
+        );
         assert_eq!(project.len(), 2);
-        let other = Deadline { course: "MATH 138".into(), ..outline("1", "Final", None) };
+        let other = Deadline {
+            course: "MATH 138".into(),
+            ..outline("1", "Final", None)
+        };
         assert_eq!(joined(vec![exam("Final", FEB3_LATE)], vec![other]).len(), 2);
     }
 

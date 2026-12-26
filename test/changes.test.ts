@@ -184,16 +184,19 @@ test("on the calendar it stays where it is, crossed out", async () => {
   await page.locator('td[data-day="2027-02-05"] [data-id]').click();
   await side().locator('[data-do="done"]').click();
   await has(".toast", "Essay is done");
-  assert.match(await page.locator('td[data-day="2027-02-05"] [data-id]').getAttribute("aria-label") ?? "", /, done/);
-  assert.match(await page.locator('td[data-day="2027-02-05"]').getAttribute("aria-label") ?? "", /nothing due/);
+  assert.match((await page.locator('td[data-day="2027-02-05"] [data-id]').getAttribute("aria-label")) ?? "", /, done/);
+  assert.match((await page.locator('td[data-day="2027-02-05"]').getAttribute("aria-label")) ?? "", /nothing due/);
 });
 
 test("a test has no box, and what is done doesn't count as crowding", async () => {
-  await start({ courses: ["CS 136"], items: [
-    { source: "Odyssey", course: "CS 136", title: "Midterm", when: on("02-08 19:00-20:50"), test: true },
-    { source: "LearnDropbox", course: "CS 136", title: "Essay", when: on("02-05 23:59") },
-    { source: "LearnDropbox", course: "CS 136", title: "Lab", when: on("02-06 23:59") },
-  ] });
+  await start({
+    courses: ["CS 136"],
+    items: [
+      { source: "Odyssey", course: "CS 136", title: "Midterm", when: on("02-08 19:00-20:50"), test: true },
+      { source: "LearnDropbox", course: "CS 136", title: "Essay", when: on("02-05 23:59") },
+      { source: "LearnDropbox", course: "CS 136", title: "Lab", when: on("02-06 23:59") },
+    ],
+  });
   assert.equal(await box("Midterm").count(), 0);
   await row("Midterm").click();
   assert.equal(await side().locator('[data-do="done"]').count(), 0);

@@ -1,21 +1,63 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { add, addMonths, between, compact, dated, dayOfWeek, full, inWaterloo, monday, passed, spoken, type When } from "../src/days.ts";
-import { abreast, byDate, group, hasHours, lessonsOn, listed, mayBeDue, nextLesson, question, stand, usual, type Entry, type Meeting } from "../src/plan.ts";
+import {
+  abreast,
+  byDate,
+  group,
+  hasHours,
+  lessonsOn,
+  listed,
+  mayBeDue,
+  nextLesson,
+  question,
+  stand,
+  usual,
+  type Entry,
+  type Meeting,
+} from "../src/plan.ts";
 import { Html, html } from "../src/html.ts";
 
 /** "02-05", "02-05 23:59" or "02-05 14:30-15:20", in 2027. */
 const when = (text: string): When => {
-  const [day, times = ""] = text.split(" "), [time, until] = times.split("-");
+  const [day, times = ""] = text.split(" "),
+    [time, until] = times.split("-");
   return { day: `2027-${day}`, time: time || null, until: until ?? null };
 };
 const entry = (text: string | null, more: Partial<Entry> = {}): Entry => ({
-  id: "x", mark: "", course: "CS 136", title: "A3", test: false, when: text ? when(text) : null, room: null, seat: null, sequence: null, directions: [], worth: null,
-  from: "LEARN", two: [], open: false, picked: false, was: null, ext: null, ask: null, clash: [], differs: [], added: false, gone: false, done: false, closes: null, need: null, ...more,
+  id: "x",
+  mark: "",
+  course: "CS 136",
+  title: "A3",
+  test: false,
+  when: text ? when(text) : null,
+  room: null,
+  seat: null,
+  sequence: null,
+  directions: [],
+  worth: null,
+  from: "LEARN",
+  two: [],
+  open: false,
+  picked: false,
+  was: null,
+  ext: null,
+  ask: null,
+  clash: [],
+  differs: [],
+  added: false,
+  gone: false,
+  done: false,
+  closes: null,
+  need: null,
+  ...more,
 });
 const said = (...dates: string[]) => dates.map((d, n) => ({ from: ["LEARN", "Outline", "Crowdmark"][n], when: when(d) }));
 const now = { day: "2027-02-05", minute: 600 };
-const at = (e: Entry) => { const i = stand(e, now); return `${i.at?.day.slice(5) ?? "none"}${i.past ? " past" : ""}`; };
+const at = (e: Entry) => {
+  const i = stand(e, now);
+  return `${i.at?.day.slice(5) ?? "none"}${i.past ? " past" : ""}`;
+};
 
 test("now is Waterloo's, whatever the computer says", () => {
   assert.deepEqual(inWaterloo(new Date("2027-02-06T04:59:00Z")), { day: "2027-02-05", minute: 1439 });
@@ -74,7 +116,8 @@ test("what is done asks nothing, isn't due and isn't in the list", () => {
   const done = (text: string | null, more: Partial<Entry> = {}) => stand(entry(text, { done: true, ...more }), now);
   assert.ok(!mayBeDue(done("02-05 23:59"), "2027-02-05", now));
   assert.ok(!listed(done("02-08")) && !listed(done("02-04", { ask: when("02-09") })));
-  for (const more of [{ clash: said("02-09") }, { open: true, two: said("02-08", "02-09") }]) assert.equal(question(done("02-08", more)), null);
+  for (const more of [{ clash: said("02-09") }, { open: true, two: said("02-08", "02-09") }])
+    assert.equal(question(done("02-08", more)), null);
   assert.equal(question(done(null, { need: { says: null, days: [], later: false, line: false, noted: [] } })), null);
 });
 
@@ -96,9 +139,19 @@ test("an unanswered request stays in the list after the date", () => {
 
 test("groups of the list", () => {
   const name = (d: string) => group(stand(entry(d), now), now);
-  assert.deepEqual(["02-05", "02-06", "02-11", "02-12", "02-18", "02-19"].map(name), ["Today", "This week", "This week", "Next week", "Next week", "Later"]);
+  assert.deepEqual(["02-05", "02-06", "02-11", "02-12", "02-18", "02-19"].map(name), [
+    "Today",
+    "This week",
+    "This week",
+    "Next week",
+    "Next week",
+    "Later",
+  ]);
   const order = byDate([entry("02-06"), entry("02-06 17:00"), entry("02-05 23:59"), entry(null)].map((e) => stand(e, now)));
-  assert.deepEqual(order.map((i) => i.at), [when("02-05 23:59"), when("02-06 17:00"), when("02-06")]);
+  assert.deepEqual(
+    order.map((i) => i.at),
+    [when("02-05 23:59"), when("02-06 17:00"), when("02-06")],
+  );
 });
 
 test("without a date it is a question until it has closed", () => {
@@ -109,13 +162,26 @@ test("without a date it is a question until it has closed", () => {
 });
 
 const meeting = (more: Partial<Meeting> = {}): { course: string } & Meeting => ({
-  course: "CS 136", section: "001", kind: "LEC", days: [2, 4], dates: [["2027-01-05", "2027-02-12"], ["2027-02-22", "2027-04-06"]],
-  from: "10:00", until: "11:20", room: "QX 1", ...more,
+  course: "CS 136",
+  section: "001",
+  kind: "LEC",
+  days: [2, 4],
+  dates: [
+    ["2027-01-05", "2027-02-12"],
+    ["2027-02-22", "2027-04-06"],
+  ],
+  from: "10:00",
+  until: "11:20",
+  room: "QX 1",
+  ...more,
 });
 
 test("classes skip the break, and one-time classes are on their day", () => {
   const on = (d: string, all = [meeting()]) => lessonsOn(all, `2027-${d}`).length;
-  assert.deepEqual([on("01-05"), on("02-11"), on("02-16"), on("02-23"), on("04-06"), on("04-08"), on("01-04"), on("02-10")], [1, 1, 0, 1, 1, 0, 0, 0]);
+  assert.deepEqual(
+    [on("01-05"), on("02-11"), on("02-16"), on("02-23"), on("04-06"), on("04-08"), on("01-04"), on("02-10")],
+    [1, 1, 0, 1, 1, 0, 0, 0],
+  );
   const once = meeting({ days: [], dates: [["2027-02-12", "2027-02-12"]] });
   assert.deepEqual([on("02-12", [once]), on("02-13", [once])], [1, 0]);
   assert.equal(on("01-05", [meeting(), meeting()]), 1, "listed twice");
@@ -123,7 +189,10 @@ test("classes skip the break, and one-time classes are on their day", () => {
 
 test("the next class", () => {
   const all = [meeting(), meeting({ kind: "TUT", days: [5], from: "09:30", until: "10:20" })];
-  const next = (day: string, minute: number) => { const l = nextLesson(all, { day: `2027-${day}`, minute }, "2027-04-30"); return l && `${l.day.slice(5)} ${l.kind}`; };
+  const next = (day: string, minute: number) => {
+    const l = nextLesson(all, { day: `2027-${day}`, minute }, "2027-04-30");
+    return l && `${l.day.slice(5)} ${l.kind}`;
+  };
   assert.equal(next("02-05", 600), "02-05 Tutorial", "she is in it");
   assert.equal(next("02-05", 620), "02-09 Lecture");
   assert.equal(next("02-12", 700), "02-23 Lecture", "after the break");
@@ -143,11 +212,20 @@ test("things at the same time are side by side", () => {
 
 test("a test without a time is not put on the hours", () => {
   const sits = (d: string, test: boolean) => hasHours(stand(entry(d, { test }), now));
-  assert.deepEqual([sits("02-08", true), sits("02-08 14:30", true), sits("02-08 14:30-15:20", false), sits("02-08 23:59", false)], [false, true, true, false]);
+  assert.deepEqual(
+    [sits("02-08", true), sits("02-08 14:30", true), sits("02-08 14:30-15:20", false), sits("02-08 23:59", false)],
+    [false, true, true, false],
+  );
 });
 
 test("the usual time of a class", () => {
-  const items = [entry("02-08 21:00"), entry("02-09 21:00"), entry("02-10 23:59"), entry("02-11 23:59", { gone: true }), entry("02-11 23:59", { test: true })].map((e) => stand(e, now));
+  const items = [
+    entry("02-08 21:00"),
+    entry("02-09 21:00"),
+    entry("02-10 23:59"),
+    entry("02-11 23:59", { gone: true }),
+    entry("02-11 23:59", { test: true }),
+  ].map((e) => stand(e, now));
   assert.equal(usual(items, "CS 136"), "21:00");
   assert.equal(usual(items, "STAT 230"), undefined);
 });

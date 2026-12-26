@@ -88,7 +88,8 @@ test("an extension can't go past the end of the semester or into the past", asyn
   await reopen();
   await side().locator("[data-extend]").click();
   assert.ok(span!.last < "2027-05-01");
-  for (const day of ["2027-04-21", "2027-04-22", "2027-04-27"]) assert.equal(await page.isDisabled(`.extend [data-to="${day}"]`), day > span!.last, day);
+  for (const day of ["2027-04-21", "2027-04-22", "2027-04-27"])
+    assert.equal(await page.isDisabled(`.extend [data-to="${day}"]`), day > span!.last, day);
   await shut();
   await click(".past-list summary");
   await row("Late one").click();
@@ -102,7 +103,10 @@ test("an extension can't go past the end of the semester or into the past", asyn
 
 test("it warns when other work is due on the new day", async () => {
   const sites = one("02-05 23:59");
-  sites.items.push({ source: "LearnDropbox", course: "STAT 230", title: "Quiz", when: on("02-07 12:00") }, { source: "LearnDropbox", course: "CS 136", title: "Lab", when: on("02-07 17:00") });
+  sites.items.push(
+    { source: "LearnDropbox", course: "STAT 230", title: "Quiz", when: on("02-07 12:00") },
+    { source: "LearnDropbox", course: "CS 136", title: "Lab", when: on("02-07 17:00") },
+  );
   await start(sites);
   await side().locator("[data-extend]").click();
   await has('.extend [data-to="2027-02-07"]', "2 others due");

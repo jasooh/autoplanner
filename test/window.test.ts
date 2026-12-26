@@ -39,7 +39,7 @@ test("a section can be left for later, and changed before the planner opens", as
   await click('[data-does="yes"]');
   await click('[data-does="later"]');
   await has("#setup .card", "Not picked yet");
-  await page.locator('#setup [data-pick-section]').click();
+  await page.locator("#setup [data-pick-section]").click();
   await click('[data-section="001"]');
   await has("#setup .card", "Lecture 001 Mon, Wed, Fri 11:30 a.m. to 12:20 p.m.");
   await click('[data-does="change"]');
@@ -49,19 +49,32 @@ test("a section can be left for later, and changed before the planner opens", as
 test("a first check that fails says so, with the planner behind it", async () => {
   await first(semester());
   await click('[data-does="start"]');
-  await page.evaluate(() => { (window as any).fake.fail = { check: { reason: "Problem", detail: "Offline" } }; });
+  await page.evaluate(() => {
+    (window as any).fake.fail = { check: { reason: "Problem", detail: "Offline" } };
+  });
   await click('[data-does="yes"]');
   await has(".checking", "Couldn't check");
   assert.ok(await page.isVisible("#planner"));
-  await page.evaluate(() => { (window as any).fake.fail = {}; });
+  await page.evaluate(() => {
+    (window as any).fake.fail = {};
+  });
   await click(".checking [data-again]");
   await has("#setup h1", "Which STAT 230 lecture is yours?");
 });
 
 test("while her first deadlines are read, each class fills the page", async () => {
-  await first({ ...semester(), names: { "CS 136": "Elementary Algorithm Design" }, failing: { "EARTH 121": [{ part: "Assignments", problem: "Down" }] } }, { motion: true });
+  await first(
+    {
+      ...semester(),
+      names: { "CS 136": "Elementary Algorithm Design" },
+      failing: { "EARTH 121": [{ part: "Assignments", problem: "Down" }] },
+    },
+    { motion: true },
+  );
   await click('[data-does="start"]');
-  await page.evaluate(() => { (window as any).fake.slow = 900; });
+  await page.evaluate(() => {
+    (window as any).fake.slow = 900;
+  });
   await click('[data-does="yes"]');
   const leaf = ".getting .leaf:not(.leaving)";
   await has(`${leaf} h2`, "CS 136");
@@ -69,7 +82,14 @@ test("while her first deadlines are read, each class fills the page", async () =
   await has("#setup h1", "Getting your Winter 2027 deadlines");
   await has(".getting .read", /CS 136.*EARTH 121.*ENGL 119.*STAT 230.*Exams and seats/);
   assert.equal(await page.locator(".checking:popover-open").count(), 0, "no pop-up on top of it");
-  const at = () => page.locator(".getting h1, .getting .read > *").evaluateAll((all) => all.map((n) => { const r = n.getBoundingClientRect(); return [r.left, r.top, r.width]; })), was = await at();
+  const at = () =>
+      page.locator(".getting h1, .getting .read > *").evaluateAll((all) =>
+        all.map((n) => {
+          const r = n.getBoundingClientRect();
+          return [r.left, r.top, r.width];
+        }),
+      ),
+    was = await at();
   await has(`${leaf} h2`, "EARTH 121");
   await has(leaf, "Couldn't be read");
   assert.deepEqual(await at(), was, "what stays on the page doesn't move");
@@ -81,10 +101,19 @@ test("while her first deadlines are read, each class fills the page", async () =
 test("a first check that has to sign in again asks on the page itself", async () => {
   await first(semester());
   await click('[data-does="start"]');
-  await page.evaluate(() => { (window as any).fake.fail = { check: { reason: "Problem", detail: "SignedOut" } }; });
+  await page.evaluate(() => {
+    (window as any).fake.fail = { check: { reason: "Problem", detail: "SignedOut" } };
+  });
   await click('[data-does="yes"]');
   await has(".checking", "Sign in again to look for changes.");
-  await page.evaluate(() => { const f = (window as any).fake; f.fail = {}; f.signIn.learn = () => new Promise((r) => { f.done = r; }); });
+  await page.evaluate(() => {
+    const f = (window as any).fake;
+    f.fail = {};
+    f.signIn.learn = () =>
+      new Promise((r) => {
+        f.done = r;
+      });
+  });
   await click(".checking [data-again]");
   await has(".getting .leaf", "In the other window, sign in with your Waterloo account.");
   assert.equal(await page.locator(".checking:popover-open").count(), 0);
@@ -120,7 +149,10 @@ test("the calendar can be used with the keyboard", async () => {
   await click("#tab-calendar");
   await click('[data-view="month"]');
   const at = () => page.evaluate(() => (document.activeElement as HTMLElement).closest<HTMLElement>("[data-day]")?.dataset.day);
-  const press = async (...keys: string[]) => { for (const k of keys) await page.keyboard.press(k); return at(); };
+  const press = async (...keys: string[]) => {
+    for (const k of keys) await page.keyboard.press(k);
+    return at();
+  };
   assert.equal(await press("ArrowRight"), "2027-02-03", "starts at today");
   assert.equal(await press("ArrowRight"), "2027-02-04");
   assert.equal(await press("ArrowDown"), "2027-02-11");
@@ -161,18 +193,25 @@ test("the week answers to the same keys, and Today comes back", async () => {
 test("the window can't be made smaller than its pages need", async () => {
   const { readFile } = await import("node:fs/promises");
   // The Windows and Mac files have a list of windows that replaces the shared one.
-  const [w, ...others] = await Promise.all(["", ".windows", ".macos"].map(async (os) =>
-    JSON.parse(await readFile(new URL(`../src-tauri/tauri${os}.conf.json`, import.meta.url), "utf8")).app.windows[0]));
+  const [w, ...others] = await Promise.all(
+    ["", ".windows", ".macos"].map(
+      async (os) => JSON.parse(await readFile(new URL(`../src-tauri/tauri${os}.conf.json`, import.meta.url), "utf8")).app.windows[0],
+    ),
+  );
   assert.ok(w.minWidth >= 960 && w.minHeight >= 600 && w.minWidth / w.minHeight >= 1.5);
   for (const other of others) for (const key of Object.keys(w)) assert.deepEqual(other[key], w[key], key);
   await start(semester(), { width: w.minWidth, height: w.minHeight });
   await click("#tab-calendar");
-  assert.ok(await page.evaluate(() => [document.documentElement, document.querySelector("#scroll")!].every((n) => n.scrollWidth <= n.clientWidth)));
+  assert.ok(
+    await page.evaluate(() => [document.documentElement, document.querySelector("#scroll")!].every((n) => n.scrollWidth <= n.clientWidth)),
+  );
 });
 
 test("closing the window on the first run says that nothing changed", async () => {
   await first(semester());
-  await page.evaluate(() => { (window as any).fake.signIn.learn = false; });
+  await page.evaluate(() => {
+    (window as any).fake.signIn.learn = false;
+  });
   await click('[data-does="start"]');
   await has("#setup", "Sign-in wasn't finished. Nothing was changed.");
   assert.ok(await page.isEnabled('[data-does="start"]'));
@@ -180,7 +219,13 @@ test("closing the window on the first run says that nothing changed", async () =
 
 test("the sign-in page says what to do, and a site can be skipped", async () => {
   await first(semester());
-  await page.evaluate(() => { const f = (window as any).fake; f.signIn.outline = () => new Promise((r) => { f.cancel = () => r(false); }); });
+  await page.evaluate(() => {
+    const f = (window as any).fake;
+    f.signIn.outline = () =>
+      new Promise((r) => {
+        f.cancel = () => r(false);
+      });
+  });
   await click('[data-does="start"]');
   await has("#setup", "If the other window asks, sign in the same way.");
   await click('[data-does="skip"]');
@@ -189,7 +234,8 @@ test("the sign-in page says what to do, and a site can be skipped", async () => 
 
 test("the tutorial does every step and leaves her planner as it was", { timeout: 90_000 }, async () => {
   await start(semester());
-  const before = await b.call<Saved>("saved"), seen: string[] = [];
+  const before = await b.call<Saved>("saved"),
+    seen: string[] = [];
   await click("[data-tour]");
   await page.waitForSelector(".tour h2");
   for (let k = 0; k < 40 && (await page.isVisible(".tour")); k++) {
@@ -197,19 +243,32 @@ test("the tutorial does every step and leaves her planner as it was", { timeout:
     if (seen.at(-1) !== title) seen.push(title);
     const next = page.locator(".tour [data-next], .tour [data-help]").first();
     await next.click();
-    await page.waitForFunction((t) => { const c = document.querySelector<HTMLElement>(".tour")!; return c.hidden || c.querySelector(".leaf:not(.leaving) h2")!.textContent !== t; }, title, { timeout: 8000 })
+    await page
+      .waitForFunction(
+        (t) => {
+          const c = document.querySelector<HTMLElement>(".tour")!;
+          return c.hidden || c.querySelector(".leaf:not(.leaving) h2")!.textContent !== t;
+        },
+        title,
+        { timeout: 8000 },
+      )
       .catch(() => assert.fail(`The tutorial stops at "${title}"`));
   }
   assert.deepEqual([seen[0], seen.at(-1)], ["Hey Isabella!", "That's it, you're all set!"]);
   assert.ok(seen.length >= 18, seen.join(", "));
-  assert.ok(seen.indexOf("Finished it?") > seen.indexOf("When's it due now?") && seen.indexOf("Finished it?") < seen.indexOf("Rather see your week?"), seen.join(", "));
+  assert.ok(
+    seen.indexOf("Finished it?") > seen.indexOf("When's it due now?") &&
+      seen.indexOf("Finished it?") < seen.indexOf("Rather see your week?"),
+    seen.join(", "),
+  );
   assert.deepEqual(await b.call("saved"), before);
   await lacks("#list", /quiz 4/i);
 });
 
 test("in the tutorial she ticks off the practice quiz herself, and nothing stays ticked", { timeout: 60_000 }, async () => {
   await start(semester());
-  const before = await b.call<Saved>("saved"), title = ".tour .leaf:not(.leaving) h2";
+  const before = await b.call<Saved>("saved"),
+    title = ".tour .leaf:not(.leaving) h2";
   await click("[data-tour]");
   await page.waitForSelector(title);
   while ((await page.locator(title).innerText()) !== "Finished it?") {
@@ -243,7 +302,11 @@ test("the window's own buttons are there on Windows only", async () => {
   await click('[aria-label="Maximize"]');
   await click('[data-site="Odyssey"]');
   const calls = (await page.evaluate(() => (window as any).fake.calls)) as [string, any][];
-  for (const name of ["plugin:window|minimize", "plugin:window|toggle_maximize"]) assert.ok(calls.some((c) => c[0] === name), name);
+  for (const name of ["plugin:window|minimize", "plugin:window|toggle_maximize"])
+    assert.ok(
+      calls.some((c) => c[0] === name),
+      name,
+    );
   assert.deepEqual(calls.find((c) => c[0] === "open_site")![1], { site: "Odyssey" });
   await page.context().close();
   await reopen({ agent: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)" });
@@ -254,9 +317,13 @@ test("the window's own buttons are there on Windows only", async () => {
 
 test("names from a site are shown as text, never run", async () => {
   const nasty = `<img src=x onerror=alert(1)> "A" & 'B'`;
-  await start({ courses: ["CS 136"], items: [
-    { source: "LearnDropbox", course: "CS 136", title: nasty, when: on("02-05 23:59") },
-    { source: "Outline", course: "CS 136", title: `${nasty} 2`, says: `<b>"Soon"</b>` }] });
+  await start({
+    courses: ["CS 136"],
+    items: [
+      { source: "LearnDropbox", course: "CS 136", title: nasty, when: on("02-05 23:59") },
+      { source: "Outline", course: "CS 136", title: `${nasty} 2`, says: `<b>"Soon"</b>` },
+    ],
+  });
   await has("#list strong", nasty);
   await click('[data-piece="title"]');
   assert.equal(await page.inputValue(".typing input"), nasty);
@@ -291,12 +358,19 @@ test("everything fits a narrow and a wide window", async () => {
     await start(semester(), { width, height: 700 });
     for (const tab of ["list", "calendar", "attention"]) {
       await click(`#tab-${tab}`);
-      const over = await page.evaluate(() => Math.max(...[document.documentElement, document.querySelector("#scroll")!].map((n) => n.scrollWidth - n.clientWidth)));
+      const over = await page.evaluate(() =>
+        Math.max(...[document.documentElement, document.querySelector("#scroll")!].map((n) => n.scrollWidth - n.clientWidth)),
+      );
       assert.ok(over <= 0, `${tab} at ${width} is ${over}px too wide`);
     }
     await click("#tab-calendar");
     await click('[data-view="month"]');
-    assert.ok(await page.evaluate(() => [document.documentElement, document.querySelector("#scroll")!].every((n) => n.scrollWidth <= n.clientWidth)), `month at ${width}`);
+    assert.ok(
+      await page.evaluate(() =>
+        [document.documentElement, document.querySelector("#scroll")!].every((n) => n.scrollWidth <= n.clientWidth),
+      ),
+      `month at ${width}`,
+    );
     await page.context().close();
   }
 });
@@ -311,7 +385,9 @@ test("one class at a time, and the calendar stays inside the semester", async ()
   await click('[data-step="-1"]');
   await has("#calendar h2", "January 2027");
   assert.ok(await page.isDisabled('[data-step="-1"]'));
-  await click('[data-step="1"]'); await click('[data-step="1"]'); await click('[data-step="1"]');
+  await click('[data-step="1"]');
+  await click('[data-step="1"]');
+  await click('[data-step="1"]');
   await has("#calendar h2", "April 2027");
   assert.ok(await page.isDisabled('[data-step="1"]'));
 });
@@ -321,10 +397,18 @@ test("what is selected shows, and is read out", async () => {
   await row("Lab report 1").click();
   assert.equal(await row("Lab report 1").getAttribute("aria-pressed"), "true");
   assert.equal(await row("Midterm").getAttribute("aria-pressed"), "false");
-  assert.notEqual(...(await Promise.all(["Lab report 1", "Midterm"].map((t) => row(t).evaluate((n) => getComputedStyle(n).backgroundColor)))) as [string, string]);
+  assert.notEqual(
+    ...((await Promise.all(["Lab report 1", "Midterm"].map((t) => row(t).evaluate((n) => getComputedStyle(n).backgroundColor)))) as [
+      string,
+      string,
+    ]),
+  );
   assert.equal(await page.getAttribute('[data-class=""]', "aria-pressed"), "true");
   await click("#tab-calendar");
-  assert.deepEqual([await page.getAttribute('[data-view="week"]', "aria-pressed"), await page.getAttribute('[data-view="month"]', "aria-pressed")], ["true", "false"]);
+  assert.deepEqual(
+    [await page.getAttribute('[data-view="week"]', "aria-pressed"), await page.getAttribute('[data-view="month"]', "aria-pressed")],
+    ["true", "false"],
+  );
 });
 
 test("with animations on, and clicked faster than they run, everything ends up right", async () => {
@@ -349,7 +433,9 @@ test("left open overnight, it moves on to the new day by itself", { timeout: 40_
   await start(semester());
   await has(".now", "Assignment 3 is due today");
   await page.clock.setFixedTime(new Date("2027-02-04T08:00:00-05:00"));
-  await page.waitForFunction(() => document.querySelector(".now")!.textContent!.includes("Assignment 2 is due today"), undefined, { timeout: 20_000 });
+  await page.waitForFunction(() => document.querySelector(".now")!.textContent!.includes("Assignment 2 is due today"), undefined, {
+    timeout: 20_000,
+  });
   await has("#list", "2 past");
 });
 

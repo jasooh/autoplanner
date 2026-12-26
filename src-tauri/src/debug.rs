@@ -15,12 +15,7 @@ use crate::term::Term;
 
 /// Asks the outline site again, saves every page and the report, and gives
 /// the report's place.
-pub async fn outlines(
-    sites: &Sites<'_>,
-    listing: &Listing,
-    term: Term,
-    choices: &Choices,
-) -> anyhow::Result<PathBuf> {
+pub async fn outlines(sites: &Sites<'_>, listing: &Listing, term: Term, choices: &Choices) -> anyhow::Result<PathBuf> {
     let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../fixtures/private/outline-debug");
     // Only files from an earlier report are here.
     if folder.exists() {
@@ -34,9 +29,7 @@ pub async fn outlines(
         Access::Window(_) => "through the signed-in window",
     };
     let front = match outline_site::page(access, base, "/viewer/").await {
-        Ok(page) if page.contains("/oidc/logout") => {
-            "its front page shows you as signed in".to_owned()
-        }
+        Ok(page) if page.contains("/oidc/logout") => "its front page shows you as signed in".to_owned(),
         Ok(_) => "<span class=bad>its front page does not show you as signed in</span>".to_owned(),
         Err(problem) => format!("<span class=bad>its front page could not be opened: {problem:?}</span>"),
     };
@@ -46,7 +39,10 @@ pub async fn outlines(
     );
     html += &lists(listing, term, choices);
 
-    let picked = listing.courses.iter().filter(|c| c.term.is_none_or(|t| t == term) && c.picked(choices));
+    let picked = listing
+        .courses
+        .iter()
+        .filter(|c| c.term.is_none_or(|t| t == term) && c.picked(choices));
     for (n, course) in picked.enumerate() {
         html += &format!("<h2>{}</h2>", escape(&course.code));
         let found = match outlines_of(sites, course).await {
@@ -122,7 +118,10 @@ fn lists(listing: &Listing, term: Term, choices: &Choices) -> String {
         None => "<p class=bad>Crowdmark is turned off.</p>".into(),
         Some(Err(p)) => format!("<p class=bad>Crowdmark could not be read: {p:?}</p>"),
         Some(Ok(found)) => {
-            let rows = found.courses.iter().map(|c| (c.name.clone(), name(c.term), c.term == Some(term)));
+            let rows = found
+                .courses
+                .iter()
+                .map(|c| (c.name.clone(), name(c.term), c.term == Some(term)));
             table(rows.collect())
         }
     };
@@ -130,11 +129,16 @@ fn lists(listing: &Listing, term: Term, choices: &Choices) -> String {
     html += &match &listing.enrolled {
         Err(p) => format!("<p class=bad>The outline site didn't give this list: {p:?}</p>"),
         Ok(found) => {
-            let rows = found.iter().map(|l| (l.codes.join(", "), l.term.name(), l.term == term));
+            let rows = found
+                .iter()
+                .map(|l| (l.codes.join(", "), l.term.name(), l.term == term));
             table(rows.collect())
         }
     };
-    let skipped = listing.courses.iter().filter(|c| c.term == Some(term) && !c.picked(choices));
+    let skipped = listing
+        .courses
+        .iter()
+        .filter(|c| c.term == Some(term) && !c.picked(choices));
     let skipped: Vec<_> = skipped.map(|c| c.code.as_str()).collect();
     if !skipped.is_empty() {
         html += &format!("<p>Not ticked, so not read: {}.</p>", escape(&skipped.join(", ")));
@@ -185,7 +189,11 @@ fn describe(found: &Explained, term: Term) -> String {
     }
     for part in &found.parts {
         let left_out = part.lines.iter().filter(|l| l.fate == Fate::DateIgnored).count();
-        let note = if left_out > 0 { format!(", {left_out} left out with a date") } else { String::new() };
+        let note = if left_out > 0 {
+            format!(", {left_out} left out with a date")
+        } else {
+            String::new()
+        };
         let open = if left_out > 0 { " open" } else { "" };
         html += &format!(
             "<details{open}><summary>{}: {} lines{note}</summary><table>",
@@ -200,7 +208,11 @@ fn describe(found: &Explained, term: Term) -> String {
                 Fate::DateIgnored => ("bad", "Left out".into()),
                 Fate::Ignored => ("none", String::new()),
             };
-            html += &format!("<tr class={class}><td>{}<td>{}</tr>", escape(&words), escape(&line.text));
+            html += &format!(
+                "<tr class={class}><td>{}<td>{}</tr>",
+                escape(&words),
+                escape(&line.text)
+            );
         }
         html += "</table></details>";
     }
@@ -209,7 +221,10 @@ fn describe(found: &Explained, term: Term) -> String {
 
 /// The outline's words must show as text, never run as a page.
 fn escape(text: &str) -> String {
-    text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;")
+    text.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
 }
 
 #[cfg(test)]
@@ -222,7 +237,10 @@ mod tests {
     #[test]
     fn the_report_says_what_happened_to_each_line() {
         let html = describe(&explain(PAGE), Term::from_code("1269").unwrap());
-        assert!(html.contains("<tr class=read><td>Quiz 1: Fri Sep 18, 2026<td>Quiz 1 Sept 18</tr>"), "{html}");
+        assert!(
+            html.contains("<tr class=read><td>Quiz 1: Fri Sep 18, 2026<td>Quiz 1 Sept 18</tr>"),
+            "{html}"
+        );
         assert!(html.contains("<tr class=shown><td>Shown as it is<td>Lab 2 is due in week 8.</tr>"));
         assert!(html.contains("<tr class=bad><td>Left out<td>Pick &lt;b&gt;a topic&lt;/b&gt; by Oct 2.</tr>"));
         assert!(html.contains("1 left out with a date"));

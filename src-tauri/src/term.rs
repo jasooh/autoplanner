@@ -20,9 +20,8 @@ impl Term {
     /// Finds "Winter 2027", or the number at the end of "CS136_1271". `None`
     /// if the text names more than one.
     pub fn find(text: &str) -> Option<Term> {
-        static NAMED: LazyLock<Regex> = LazyLock::new(|| {
-            Regex::new(r"(?i)\b(winter|spring|fall) 20(\d\d)\b|_(1\d\d[159])(?:_|$)").unwrap()
-        });
+        static NAMED: LazyLock<Regex> =
+            LazyLock::new(|| Regex::new(r"(?i)\b(winter|spring|fall) 20(\d\d)\b|_(1\d\d[159])(?:_|$)").unwrap());
         let mut found = NAMED.captures_iter(text).filter_map(|c| match c.get(3) {
             Some(code) => Term::from_code(code.as_str()),
             None => {
@@ -100,7 +99,11 @@ impl Serialize for Term {
             code: String,
             name: String,
         }
-        Shown { code: self.code(), name: self.name() }.serialize(s)
+        Shown {
+            code: self.code(),
+            name: self.name(),
+        }
+        .serialize(s)
     }
 }
 

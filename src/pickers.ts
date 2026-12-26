@@ -17,9 +17,11 @@ function title(day: string) {
 }
 cal().addEventListener("focusday", (e) => title((e as CustomEvent<Date>).detail.toISOString().slice(0, 10)));
 $(".dates .month").onclick = ({ target }) => {
-  const button = target as HTMLButtonElement, step = Number(button.dataset.flip);
+  const button = target as HTMLButtonElement,
+    step = Number(button.dataset.flip);
   if (!step) return;
-  const c = cal(), to = later(`${addMonths((c.focusedDate ?? c.min).slice(0, 7), step)}-01`, c.min);
+  const c = cal(),
+    to = later(`${addMonths((c.focusedDate ?? c.min).slice(0, 7), step)}-01`, c.min);
   c.focusedDate = to;
   title(to);
   if (button.disabled) $(`[data-flip="${-step}"]`).focus();
@@ -27,7 +29,9 @@ $(".dates .month").onclick = ({ target }) => {
 
 /** A small calendar next to what opened it. */
 export function choose(link: Where, day: string | undefined, done: (day: string) => void, { empty = false, first = soonest() } = {}) {
-  const box = $(".dates"), c = cal(), { last } = span();
+  const box = $(".dates"),
+    c = cal(),
+    { last } = span();
   c.today = app.now.day;
   c.min = first < last ? first : last;
   c.max = last;
@@ -35,7 +39,10 @@ export function choose(link: Where, day: string | undefined, done: (day: string)
   c.value = !empty && start === day ? day : "";
   c.focusedDate = start;
   title(start);
-  c.onchange = () => { box.hidePopover(); done(c.value); };
+  c.onchange = () => {
+    box.hidePopover();
+    done(c.value);
+  };
   beside(box, link);
   c.focus();
 }
@@ -45,8 +52,11 @@ export const clocks = (from: string, to: string, test: boolean) => html`
   <label><span class="starts">${test || to ? "Starts" : "Time"}</span><input type="time" name="from" value="${from}"${test ? html` required` : ""}></label>
   <label><span>${test ? "Ends" : "Ends (optional)"}</span><input type="time" name="to" value="${to}"></label>`;
 document.addEventListener("input", ({ target }) => {
-  const box = target as HTMLInputElement, form = box.name === "to" && box.closest<HTMLFormElement>(".edit");
-  if (form) form.querySelector(".starts")!.textContent = box.value || form.querySelector<HTMLInputElement>("[name=from]")!.required ? "Starts" : "Time";
+  const box = target as HTMLInputElement,
+    form = box.name === "to" && box.closest<HTMLFormElement>(".edit");
+  if (form)
+    form.querySelector(".starts")!.textContent =
+      box.value || form.querySelector<HTMLInputElement>("[name=from]")!.required ? "Starts" : "Time";
 });
 
 /** Nothing ends before it starts. */
@@ -64,10 +74,17 @@ function fine(from: HTMLInputElement, to: HTMLInputElement): boolean {
 
 /** A time: the class's usual one, none, or any other. */
 export function clockFor(link: Where, i: { course: string; test: boolean } & Clock, done: (time: Clock) => void) {
-  const box = $(".timer"), common = usual(app.items, i.course);
-  put(box, html`${i.test ? "" : html`<div class="quick">${common && html`<button data-time="${common}">${oclock(minutes(common))}</button>`}<button data-time="">No time</button></div>`}
-    <form class="edit">${clocks(i.time ?? "", i.until ?? "", i.test)}<button class="check">Save</button></form>`);
-  const give = (time: string, until = "") => { box.hidePopover(); done({ time: time || null, until: (time && until) || null }); };
+  const box = $(".timer"),
+    common = usual(app.items, i.course);
+  put(
+    box,
+    html`${i.test ? "" : html`<div class="quick">${common && html`<button data-time="${common}">${oclock(minutes(common))}</button>`}<button data-time="">No time</button></div>`}
+    <form class="edit">${clocks(i.time ?? "", i.until ?? "", i.test)}<button class="check">Save</button></form>`,
+  );
+  const give = (time: string, until = "") => {
+    box.hidePopover();
+    done({ time: time || null, until: (time && until) || null });
+  };
   box.onclick = ({ target }) => {
     const time = (target as HTMLElement).dataset.time;
     if (time !== undefined) give(time);
@@ -88,7 +105,10 @@ export function pickOne(link: Where, all: { text: Html | string; is: () => void 
   box.onsubmit = null;
   box.onclick = ({ target }) => {
     const n = (target as HTMLElement).closest<HTMLElement>("[data-n]")?.dataset.n;
-    if (n) { box.hidePopover(); all[+n].is(); }
+    if (n) {
+      box.hidePopover();
+      all[+n].is();
+    }
   };
   beside(box, link);
   box.querySelector("button")!.focus();
@@ -101,22 +121,42 @@ export const others = (day: string, id: string) =>
 /** An extension: the new day, with what else is due then, and whether it is
  * approved. Only an approved one moves the entry. */
 export function extend(link: Where, i: Item, done: (day: string, approved: boolean) => void) {
-  const box = $(".extend"), due = i.when!.day, first = later(add(due, 1), soonest()), at = pin(link);
-  let picked: string | undefined, own = false;
+  const box = $(".extend"),
+    due = i.when!.day,
+    first = later(add(due, 1), soonest()),
+    at = pin(link);
+  let picked: string | undefined,
+    own = false;
   const load = (day: string) => {
     const n = others(day, i.id).length;
     return html`${dayName(day)}<small class="${n > 1 ? "crowded" : ""}">${n ? `${n} other${n > 1 ? "s" : ""} due` : "Nothing else due"}</small>`;
   };
-  const quick = ([["+1 day", 1], ["+2 days", 2], ["+1 week", 7]] as const).map(([name, n]) => [name, add(due, n)] as const);
+  const quick = (
+    [
+      ["+1 day", 1],
+      ["+2 days", 2],
+      ["+1 week", 7],
+    ] as const
+  ).map(([name, n]) => [name, add(due, n)] as const);
   const paint = () => {
     const with_ = picked ? others(picked, i.id) : [];
-    put(box, html`<h2>${i.title}</h2><p>Due ${dayName(due)}</p>
-      <div class="days">${quick.map(([name, day]) => html`<button data-to="${day}" aria-pressed="${!own && day === picked}"${free(day) ? "" : html` disabled`}><b>${name}</b>${
-        free(day) ? load(day) : day > span().last ? "After the term" : "Already past"}</button>`)}
+    put(
+      box,
+      html`<h2>${i.title}</h2><p>Due ${dayName(due)}</p>
+      <div class="days">${quick.map(
+        ([name, day]) =>
+          html`<button data-to="${day}" aria-pressed="${!own && day === picked}"${free(day) ? "" : html` disabled`}><b>${name}</b>${
+            free(day) ? load(day) : day > span().last ? "After the term" : "Already past"
+          }</button>`,
+      )}
         <button data-to="" aria-pressed="${own}"><b>Another day</b>${own && picked ? load(picked) : "Pick a date"}</button></div>
-      <div class="load" aria-live="polite">${with_.length ? html`<h3>Also due ${dayName(picked!)}</h3><ul>${with_.map((x) => html`<li><span class="course${colour(x.course)}">${x.course}</span>${x.title}</li>`)}</ul>`
-        : picked && html`<h3>Nothing else due ${dayName(picked)}</h3>`}</div>
-      <div class="acts"><button class="yes" data-end="yes"${picked ? "" : html` disabled`}>It's approved</button><button data-end="ask"${picked ? "" : html` disabled`}>Waiting to hear</button></div>`);
+      <div class="load" aria-live="polite">${
+        with_.length
+          ? html`<h3>Also due ${dayName(picked!)}</h3><ul>${with_.map((x) => html`<li><span class="course${colour(x.course)}">${x.course}</span>${x.title}</li>`)}</ul>`
+          : picked && html`<h3>Nothing else due ${dayName(picked)}</h3>`
+      }</div>
+      <div class="acts"><button class="yes" data-end="yes"${picked ? "" : html` disabled`}>It's approved</button><button data-end="ask"${picked ? "" : html` disabled`}>Waiting to hear</button></div>`,
+    );
   };
   const open = () => {
     paint();
@@ -137,7 +177,16 @@ export function extend(link: Where, i: Item, done: (day: string, approved: boole
       return box.querySelector<HTMLElement>(`[data-to="${picked}"]`)!.focus();
     }
     box.hidePopover();
-    choose(at, own ? picked : undefined, (day) => { picked = day; own = true; open(); }, { empty: !own, first });
+    choose(
+      at,
+      own ? picked : undefined,
+      (day) => {
+        picked = day;
+        own = true;
+        open();
+      },
+      { empty: !own, first },
+    );
   };
   open();
 }

@@ -62,7 +62,11 @@ impl At {
     fn on(&self, day: NaiveDate) -> Option<At> {
         let clock = |t: DateTime<Utc>| t.with_timezone(&Toronto).time();
         let ends_at = self.ends_at.map(|t| utc(day, clock(t))).unwrap_or(None);
-        Some(At { due_at: utc(day, clock(self.due_at))?, all_day: self.all_day, ends_at })
+        Some(At {
+            due_at: utc(day, clock(self.due_at))?,
+            all_day: self.all_day,
+            ends_at,
+        })
     }
 
     /// `None` if there is no such time, it ends before it starts, or the day is
@@ -81,18 +85,35 @@ impl At {
             Some(end) => Some(utc(when.day, end)?),
             None => None,
         };
-        Some(At { due_at: utc(when.day, time.unwrap_or(NaiveTime::MIN))?, all_day: time.is_none(), ends_at })
+        Some(At {
+            due_at: utc(when.day, time.unwrap_or(NaiveTime::MIN))?,
+            all_day: time.is_none(),
+            ends_at,
+        })
     }
 
     pub fn show(&self) -> When {
         let clock = |t: DateTime<Utc>| t.with_timezone(&Toronto).format("%H:%M").to_string();
         // An end on another day can't be shown as a time of this one.
-        let until = self.ends_at.filter(|e| *e > self.due_at && day_of(*e) == self.day() && !self.all_day);
-        When { day: self.day(), time: (!self.all_day).then(|| clock(self.due_at)), until: until.map(clock) }
+        let until = self
+            .ends_at
+            .filter(|e| *e > self.due_at && day_of(*e) == self.day() && !self.all_day);
+        When {
+            day: self.day(),
+            time: (!self.all_day).then(|| clock(self.due_at)),
+            until: until.map(clock),
+        }
     }
 
     fn agrees(&self, said: &SourceDate) -> bool {
-        agree(&SourceDate { source: said.source, due_at: self.due_at, all_day: self.all_day }, said)
+        agree(
+            &SourceDate {
+                source: said.source,
+                due_at: self.due_at,
+                all_day: self.all_day,
+            },
+            said,
+        )
     }
 }
 
@@ -173,7 +194,21 @@ pub struct Mine {
 
 impl Mine {
     fn new(id: i64, course: &str, about: About, facts: Facts) -> Mine {
-        Mine { id, course: course.into(), about, facts, title: None, room: None, seat: None, date: None, ext: None, ask: None, gone: false, done: false, later: None }
+        Mine {
+            id,
+            course: course.into(),
+            about,
+            facts,
+            title: None,
+            room: None,
+            seat: None,
+            date: None,
+            ext: None,
+            ask: None,
+            gone: false,
+            done: false,
+            later: None,
+        }
     }
 
     fn is_item(&self) -> bool {
@@ -312,9 +347,8 @@ fn different(dates: &[SourceDate]) -> Vec<SourceDate> {
 /// "Monday", that is news, even if another said "Monday" all along.
 fn unseen(dates: &[SourceDate], seen: &[SourceDate], hers: &At) -> Vec<SourceDate> {
     // "Friday" was not yet the whole story if it now says "Friday at 5".
-    let known = |s: &SourceDate, d: &SourceDate| {
-        agree(s, d) && !(s.all_day && !d.all_day && day_of(d.due_at) == hers.day())
-    };
+    let known =
+        |s: &SourceDate, d: &SourceDate| agree(s, d) && !(s.all_day && !d.all_day && day_of(d.due_at) == hers.day());
     let new = |d: &&SourceDate| match seen.iter().find(|s| s.source == d.source) {
         Some(before) => !known(before, d),
         None => !seen.iter().any(|s| known(s, d)),
@@ -327,7 +361,11 @@ fn unseen(dates: &[SourceDate], seen: &[SourceDate], hers: &At) -> Vec<SourceDat
 fn at_of(m: Option<&Merged>, d: &SourceDate) -> At {
     let ends_at = m.and_then(|m| m.deadline.sitting.as_ref()?.ends_at);
     let ends_at = ends_at.filter(|e| !d.all_day && *e > d.due_at && day_of(*e) == day_of(d.due_at));
-    At { due_at: d.due_at, all_day: d.all_day, ends_at }
+    At {
+        due_at: d.due_at,
+        all_day: d.all_day,
+        ends_at,
+    }
 }
 
 /// How the dates of one thing stand.
@@ -355,7 +393,11 @@ fn dates(m: Option<&Merged>, mine: Option<&Mine>) -> Dates {
     // earliest if there are several.
     let complete = |hers: At, seen: &[SourceDate]| {
         let new = |d: &&SourceDate| !d.all_day && hers.agrees(d) && !seen.contains(d);
-        if hers.all_day { said.iter().filter(new).min_by_key(|d| d.due_at).map(at).unwrap_or(hers) } else { hers }
+        if hers.all_day {
+            said.iter().filter(new).min_by_key(|d| d.due_at).map(at).unwrap_or(hers)
+        } else {
+            hers
+        }
     };
 
     let own = mine.filter(|r| !r.is_item()).and_then(|r| r.facts.at);
@@ -369,13 +411,30 @@ fn dates(m: Option<&Merged>, mine: Option<&Mine>) -> Dates {
         (None, None) => vec![],
     };
     // Once it is due no earlier than she asked for, there is nothing to ask.
-    let ask = mine.and_then(|r| r.ask).filter(|a| now.is_some_and(|n| n.day() < a.day()));
+    let ask = mine
+        .and_then(|r| r.ask)
+        .filter(|a| now.is_some_and(|n| n.day() < a.day()));
     let open = sites.len() > 1 && date.is_none() && ext.is_none();
-    Dates { sites, published, base, now, clash, ask, open }
+    Dates {
+        sites,
+        published,
+        base,
+        now,
+        clash,
+        ask,
+        open,
+    }
 }
 
 fn same_words(a: &Option<String>, b: &Option<String>) -> bool {
-    let plain = |t: &Option<String>| t.as_deref().unwrap_or_default().split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+    let plain = |t: &Option<String>| {
+        t.as_deref()
+            .unwrap_or_default()
+            .split_whitespace()
+            .collect::<Vec<_>>()
+            .join(" ")
+            .to_lowercase()
+    };
     plain(a) == plain(b)
 }
 
@@ -393,15 +452,26 @@ fn is_test(m: &Merged) -> bool {
     use std::sync::LazyLock;
     static TEST: LazyLock<regex::Regex> =
         LazyLock::new(|| regex::Regex::new(r"(?i)\b(?:mid-?terms?|exams?|tests?)\b|^\s*finals?\s*$").unwrap());
-    static NOT: LazyLock<regex::Regex> = LazyLock::new(|| regex::Regex::new(r"(?i)take[- ]?home|\bonline\b|\breview\b|\bpractice\b|\bbooking\b").unwrap());
+    static NOT: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r"(?i)take[- ]?home|\bonline\b|\breview\b|\bpractice\b|\bbooking\b").unwrap()
+    });
     let d = &m.deadline;
-    let handed_in = m.sources.iter().any(|(s, _)| matches!(s, Source::LearnDropbox | Source::LearnQuiz | Source::Crowdmark));
+    let handed_in = m
+        .sources
+        .iter()
+        .any(|(s, _)| matches!(s, Source::LearnDropbox | Source::LearnQuiz | Source::Crowdmark));
     d.sitting.is_some() || (!handed_in && TEST.is_match(&d.title) && !NOT.is_match(&d.title))
 }
 
 fn facts(m: &Merged) -> Facts {
     let sitting = m.deadline.sitting.clone().unwrap_or_default();
-    Facts { title: m.deadline.title.clone(), at: dates(Some(m), None).published, room: sitting.room, seat: sitting.seat, test: is_test(m) }
+    Facts {
+        title: m.deadline.title.clone(),
+        at: dates(Some(m), None).published,
+        room: sitting.room,
+        seat: sitting.seat,
+        test: is_test(m),
+    }
 }
 
 fn need(text: Option<&str>, used: &[NaiveDate], term: Term, later: bool, line: bool) -> Need {
@@ -409,12 +479,21 @@ fn need(text: Option<&str>, used: &[NaiveDate], term: Term, later: bool, line: b
     days.sort_by_key(|s| s.day);
     days.dedup_by_key(|s| s.day);
     days.retain(|s| !used.contains(&s.day));
-    Need { says: text.map(Into::into), days, later, line, noted: vec![] }
+    Need {
+        says: text.map(Into::into),
+        days,
+        later,
+        line,
+        noted: vec![],
+    }
 }
 
 fn entry(m: Option<&Merged>, mine: Option<&Mine>, term: Term) -> Entry {
     let deadline = m.map(|m| &m.deadline);
-    let published = m.map(facts).or_else(|| mine.map(|r| r.facts.clone())).expect("an entry is about something");
+    let published = m
+        .map(facts)
+        .or_else(|| mine.map(|r| r.facts.clone()))
+        .expect("an entry is about something");
     let d = dates(m, mine);
     let item = mine.is_none_or(|r| matches!(r.about, About::Item(_)));
     let edit = |f: fn(&Mine) -> &Option<Edit>| mine.and_then(|r| f(r).as_ref());
@@ -422,10 +501,19 @@ fn entry(m: Option<&Merged>, mine: Option<&Mine>, term: Term) -> Entry {
 
     let said = |d: &SourceDate| Said {
         from: d.source.site().into(),
-        when: At { due_at: d.due_at, all_day: d.all_day, ends_at: None }.show(),
+        when: At {
+            due_at: d.due_at,
+            all_day: d.all_day,
+            ends_at: None,
+        }
+        .show(),
     };
     let clash: Vec<Said> = d.clash.iter().map(said).collect();
-    let two: Vec<Said> = if d.sites.len() > 1 { d.sites.iter().map(said).collect() } else { vec![] };
+    let two: Vec<Said> = if d.sites.len() > 1 {
+        d.sites.iter().map(said).collect()
+    } else {
+        vec![]
+    };
     let her_date = mine.and_then(|r| r.date.as_ref());
     let from_sites = her_date.is_some_and(|h| d.sites.iter().any(|s| h.at.agrees(s)));
     let picked = her_date.is_some() && item && (from_sites && !two.is_empty() || d.sites.is_empty());
@@ -439,18 +527,30 @@ fn entry(m: Option<&Merged>, mine: Option<&Mine>, term: Term) -> Entry {
     });
     let who = || {
         let odyssey = m.is_some_and(|m| m.sources.iter().any(|(s, _)| *s == Source::Odyssey));
-        if odyssey { "Odyssey".to_owned() } else { deadline.map_or("LEARN", |d| d.source.site()).to_owned() }
+        if odyssey {
+            "Odyssey".to_owned()
+        } else {
+            deadline.map_or("LEARN", |d| d.source.site()).to_owned()
+        }
     };
     let news = [(Fact::Room, &published.room, room), (Fact::Seat, &published.seat, seat)];
     let news = news.into_iter().filter(|(_, p, e)| m.is_some() && differs(p, *e));
-    let news = news.map(|(what, p, _)| Differs { what, from: who(), value: p.clone().unwrap_or_default() }).collect();
+    let news = news
+        .map(|(what, p, _)| Differs {
+            what,
+            from: who(),
+            value: p.clone().unwrap_or_default(),
+        })
+        .collect();
 
     let when = d.now.map(|a| a.show());
     let ext = mine.and_then(|r| r.ext.as_ref()).map(|e| e.from.show());
     let ask = d.ask.map(|a| a.show());
     let need = when.is_none().then(|| {
         let text = deadline.and_then(|d| d.date_text.as_deref());
-        let later = mine.and_then(|r| r.later.as_deref()).is_some_and(|t| t == text.unwrap_or_default());
+        let later = mine
+            .and_then(|r| r.later.as_deref())
+            .is_some_and(|t| t == text.unwrap_or_default());
         need(text, &[], term, later, false)
     });
     let id = match (deadline, mine) {
@@ -460,14 +560,19 @@ fn entry(m: Option<&Merged>, mine: Option<&Mine>, term: Term) -> Entry {
     Entry {
         mark: mark(&(&when, &two, &clash, &ext, &ask, &need.as_ref().map(|n| &n.says))),
         id,
-        course: deadline.map_or_else(|| mine.map(|r| r.course.clone()).unwrap_or_default(), |d| d.course.clone()),
+        course: deadline.map_or_else(
+            || mine.map(|r| r.course.clone()).unwrap_or_default(),
+            |d| d.course.clone(),
+        ),
         title: value(&Some(published.title.clone()), title).unwrap_or(published.title.clone()),
         test: published.test,
         when,
         room: value(&published.room, room),
         seat: value(&published.seat, seat),
         sequence: deadline.and_then(|d| d.sitting.as_ref()?.sequence.clone()),
-        directions: deadline.and_then(|d| Some(d.sitting.as_ref()?.directions.clone())).unwrap_or_default(),
+        directions: deadline
+            .and_then(|d| Some(d.sitting.as_ref()?.directions.clone()))
+            .unwrap_or_default(),
         worth: deadline.and_then(|d| d.weight.clone()),
         from: m.map(|m| m.dates.first().map_or(m.deadline.source, |d| d.source).site().into()),
         two,
@@ -481,7 +586,14 @@ fn entry(m: Option<&Merged>, mine: Option<&Mine>, term: Term) -> Entry {
         added: !item,
         gone: false,
         done: !published.test && mine.is_some_and(|r| r.done),
-        closes: deadline.and_then(|d| d.closes_at).map(|t| At { due_at: t, all_day: false, ends_at: None }.show()),
+        closes: deadline.and_then(|d| d.closes_at).map(|t| {
+            At {
+                due_at: t,
+                all_day: false,
+                ends_at: None,
+            }
+            .show()
+        }),
         need,
         sources: m.map(|m| m.sources.clone()).unwrap_or_default(),
         record: mine.map(|r| r.id),
@@ -491,7 +603,9 @@ fn entry(m: Option<&Merged>, mine: Option<&Mine>, term: Term) -> Entry {
 
 fn mark(of: &impl std::fmt::Debug) -> String {
     // FNV-1a. It has to be the same in every version of the app.
-    let hash = format!("{of:?}").bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3));
+    let hash = format!("{of:?}").bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
+    });
     format!("{hash:016x}")
 }
 
@@ -505,7 +619,9 @@ fn pair(saved: &[Merged], mine: &[Mine]) -> Vec<Option<usize>> {
     for r in order {
         let About::Item(ids) = &mine[r].about else { continue };
         let free = |i: &usize| pairs[*i].is_none() && mine[r].knows(&saved[*i]);
-        let main = (0..saved.len()).filter(free).find(|&i| ids.first().is_some_and(|id| saved[i].sources.contains(id)));
+        let main = (0..saved.len())
+            .filter(free)
+            .find(|&i| ids.first().is_some_and(|id| saved[i].sources.contains(id)));
         if let Some(i) = main.or_else(|| (0..saved.len()).find(free)) {
             pairs[i] = Some(r);
         }
@@ -529,7 +645,9 @@ pub fn view(saved: &[Merged], mine: &[Mine], lines: &Lines, term: Term) -> Vec<E
     }
 
     let used = |course: &str, line: &str| {
-        let on_line = mine.iter().filter(|r| r.course == course && r.about == About::Line(line.into()) && !r.gone);
+        let on_line = mine
+            .iter()
+            .filter(|r| r.course == course && r.about == About::Line(line.into()) && !r.gone);
         on_line.filter_map(|r| r.facts.at).map(|a| a.day()).collect::<Vec<_>>()
     };
     for (n, r) in mine.iter().enumerate() {
@@ -538,21 +656,33 @@ pub fn view(saved: &[Merged], mine: &[Mine], lines: &Lines, term: Term) -> Vec<E
         let same = |e: &Entry| {
             let same_name = merge::key_of(&e.course, &e.title) == merge::key_of(&r.course, &r.facts.title);
             let same_day = e.when.as_ref().map(|w| w.day) == r.facts.at.map(|a| a.day());
-            e.record.is_none() && !e.sources.is_empty() && e.course == r.course && same_day
+            e.record.is_none()
+                && !e.sources.is_empty()
+                && e.course == r.course
+                && same_day
                 && (same_name || (e.test && alike(&e.title, &r.facts.title)))
         };
         let shown = match r.about {
             About::Line(_) if r.ext.is_none() && r.ask.is_none() && !r.gone && all.iter().any(same) => false,
-            About::Item(_) => !pairs.contains(&Some(n)) && (r.date.is_some() || r.ext.is_some()) && !saved.iter().any(|m| r.gone && r.knows(m)),
+            About::Item(_) => {
+                !pairs.contains(&Some(n))
+                    && (r.date.is_some() || r.ext.is_some())
+                    && !saved.iter().any(|m| r.gone && r.knows(m))
+            }
             _ => r.facts.at.is_some(),
         };
         if shown {
-            all.push(Entry { gone: r.gone, ..entry(None, Some(r), term) });
+            all.push(Entry {
+                gone: r.gone,
+                ..entry(None, Some(r), term)
+            });
         }
     }
     for (course, lines) in lines {
         for line in lines {
-            let state = mine.iter().find(|r| r.course == *course && r.about == About::Line(line.clone()) && r.facts.at.is_none());
+            let state = mine
+                .iter()
+                .find(|r| r.course == *course && r.about == About::Line(line.clone()) && r.facts.at.is_none());
             let days = used(course, line);
             let several = suggest::dates(line, term).len() > 1;
             let need = need(Some(line), &days, term, state.is_some_and(|r| r.later.is_some()), true);
@@ -562,7 +692,15 @@ pub fn view(saved: &[Merged], mine: &[Mine], lines: &Lines, term: Term) -> Vec<E
             }
             let id = format!("line/{course}/{line}");
             let title = suggest::title(line).unwrap_or_default();
-            let blank = Mine::new(0, course, About::Line(line.clone()), Facts { title, ..Facts::default() });
+            let blank = Mine::new(
+                0,
+                course,
+                About::Line(line.clone()),
+                Facts {
+                    title,
+                    ..Facts::default()
+                },
+            );
             all.push(Entry {
                 mark: mark(&(&id, &days)),
                 id,
@@ -585,7 +723,10 @@ pub fn view(saved: &[Merged], mine: &[Mine], lines: &Lines, term: Term) -> Vec<E
 #[serde(rename_all = "snake_case")]
 pub enum Action {
     /// A name, a room or a seat. Empty to say that there is none.
-    Write { what: Fact, value: String },
+    Write {
+        what: Fact,
+        value: String,
+    },
     /// Answers a question about the date, or corrects it. Something extended
     /// gets the day as its new extension. `title` only for a line.
     Date {
@@ -661,7 +802,13 @@ pub fn add(new: &New, id: i64, term: Term) -> Result<Mine, Refused> {
         return Err(Refused::BadDate);
     }
     let place = |text: &Option<String>| text.as_deref().and_then(written).filter(|_| new.test);
-    let facts = Facts { title, at: Some(at), room: place(&new.room), seat: place(&new.seat), test: new.test };
+    let facts = Facts {
+        title,
+        at: Some(at),
+        room: place(&new.room),
+        seat: place(&new.seat),
+        test: new.test,
+    };
     Ok(Mine::new(id, &new.course, About::Added, facts))
 }
 
@@ -681,11 +828,21 @@ pub fn change(
     let all = view(saved, mine, lines, term);
     let e = all.iter().find(|e| e.id == id).ok_or(Refused::Changed)?;
     // Whatever is about a date is an answer to what she saw.
-    let whenever = matches!(action, Action::Write { .. } | Action::Delete | Action::PutBack | Action::Done(_) | Action::KeepWritten(_) | Action::UseWritten(_));
+    let whenever = matches!(
+        action,
+        Action::Write { .. }
+            | Action::Delete
+            | Action::PutBack
+            | Action::Done(_)
+            | Action::KeepWritten(_)
+            | Action::UseWritten(_)
+    );
     if !whenever && e.mark != seen_mark {
         return Err(Refused::Changed);
     }
-    let m = saved.iter().find(|m| !e.sources.is_empty() && m.sources == e.sources && m.deadline.course == e.course);
+    let m = saved
+        .iter()
+        .find(|m| !e.sources.is_empty() && m.sources == e.sources && m.deadline.course == e.course);
     let known = mine.iter().find(|r| Some(r.id) == e.record);
     let mut r = known.cloned().unwrap_or_else(|| {
         let about = match (&e.line, m) {
@@ -717,24 +874,39 @@ pub fn change(
                 // Back on the day it was due: no longer an extension.
                 (Some(_), Some(base)) if at.show() == base.show() => r.ext = None,
                 (Some(x), Some(base)) if at.day() > base.day() => {
-                    r.ext = Some(Extension { at, from: x.from, seen: seen(Some(&x.seen)) });
+                    r.ext = Some(Extension {
+                        at,
+                        from: x.from,
+                        seen: seen(Some(&x.seen)),
+                    });
                 }
                 (x, _) => {
-                    let before = x.as_ref().map(|x| &x.seen).or(r.date.as_ref().map(|d| &d.seen)).cloned();
+                    let before = x
+                        .as_ref()
+                        .map(|x| &x.seen)
+                        .or(r.date.as_ref().map(|d| &d.seen))
+                        .cloned();
                     r.ext = None;
                     if !item {
                         r.facts.at = Some(at);
                     } else if d.sites.len() == 1 && d.published.is_some_and(|p| p.show() == at.show()) {
                         r.date = None;
                     } else {
-                        r.date = Some(Dated { at, seen: seen(before.as_ref()) });
+                        r.date = Some(Dated {
+                            at,
+                            seen: seen(before.as_ref()),
+                        });
                     }
                 }
             }
             let now = dates(m, Some(&r));
             if now.clash.is_empty() {
                 // Nothing is left to ask, so she has seen all that is said now.
-                let seen = r.ext.as_mut().map(|x| &mut x.seen).or(r.date.as_mut().map(|d| &mut d.seen));
+                let seen = r
+                    .ext
+                    .as_mut()
+                    .map(|x| &mut x.seen)
+                    .or(r.date.as_mut().map(|d| &mut d.seen));
                 seen.into_iter().for_each(|s| s.clone_from(&said));
             } else if *settle {
                 keep(&mut r, m, &now, said);
@@ -777,7 +949,16 @@ pub fn change(
         }
         Action::Use(when) => {
             let picked = d.clash.iter().chain(&d.sites).find(|s| {
-                At { due_at: s.due_at, all_day: s.all_day, ends_at: None }.show() == When { until: None, ..when.clone() }
+                At {
+                    due_at: s.due_at,
+                    all_day: s.all_day,
+                    ends_at: None,
+                }
+                .show()
+                    == When {
+                        until: None,
+                        ..when.clone()
+                    }
             });
             let picked = picked.ok_or(Refused::Changed)?;
             let at = at_of(m, picked);
@@ -854,7 +1035,10 @@ fn keep(r: &mut Mine, m: Option<&Merged>, d: &Dates, said: Vec<SourceDate>) {
             r.ext = None;
         }
     } else if let Some(date) = &mut r.date {
-        *date = Dated { at: d.now.unwrap_or(date.at), seen: said };
+        *date = Dated {
+            at: d.now.unwrap_or(date.at),
+            seen: said,
+        };
     }
 }
 
@@ -864,14 +1048,27 @@ fn extend(r: &mut Mine, at: At, now: At, seen: Vec<SourceDate>) {
     r.ask = None;
 }
 
-fn change_line(mut r: Mine, next_id: i64, line: &str, term: Term, action: &Action) -> Result<(i64, Option<Mine>), Refused> {
+fn change_line(
+    mut r: Mine,
+    next_id: i64,
+    line: &str,
+    term: Term,
+    action: &Action,
+) -> Result<(i64, Option<Mine>), Refused> {
     match action {
         Action::Date { when, title, .. } => {
             // A line may give several dates, and each is a thing of its own.
             let title = title.as_deref().and_then(written).ok_or(Refused::NoName)?;
             let at = At::read(when, term).ok_or(Refused::BadDate)?;
-            let facts = Facts { title, at: Some(at), ..Facts::default() };
-            return Ok((next_id, Some(Mine::new(next_id, &r.course, About::Line(line.into()), facts))));
+            let facts = Facts {
+                title,
+                at: Some(at),
+                ..Facts::default()
+            };
+            return Ok((
+                next_id,
+                Some(Mine::new(next_id, &r.course, About::Line(line.into()), facts)),
+            ));
         }
         Action::Later(yes) => r.later = yes.then(|| line.into()),
         Action::Delete => r.gone = true,
@@ -935,7 +1132,11 @@ pub fn follow(before: &[Merged], saved: &[Merged], mine: &mut [Mine]) {
         let Some(r) = r.map(|r| &mut mine[r]) else { continue };
         let About::Item(known) = &r.about else { continue };
         // A second one that she never deleted is not deleted with the first.
-        let shown_before = |s: &(Source, String)| before.iter().any(|b| b.sources.contains(s) && !b.sources.iter().all(|s| known.contains(s)));
+        let shown_before = |s: &(Source, String)| {
+            before
+                .iter()
+                .any(|b| b.sources.contains(s) && !b.sources.iter().all(|s| known.contains(s)))
+        };
         if r.gone && m.sources.iter().any(|s| !known.contains(s) && shown_before(s)) {
             continue;
         }
@@ -948,15 +1149,23 @@ pub fn follow(before: &[Merged], saved: &[Merged], mine: &mut [Mine]) {
         let key = |title: &str| merge::key_of(&r.course, title);
         let (names, added) = match &r.about {
             // The site gave it another ID, as when an outline is rewritten.
-            About::Item(known) if !saved.iter().any(|m| m.sources.iter().any(|s| known.contains(s))) => (key(&r.facts.title), false),
+            About::Item(known) if !saved.iter().any(|m| m.sources.iter().any(|s| known.contains(s))) => {
+                (key(&r.facts.title), false)
+            }
             About::Added if !r.gone => (key(&r.facts.title), true),
             _ => continue,
         };
         let same_name = |m: &Merged| merge::key(&m.deadline) == names;
         let mut named = saved.iter().enumerate().filter(|(_, m)| {
-            same_name(m) || (added && m.deadline.sitting.is_some() && m.deadline.course == r.course && alike(&m.deadline.title, &r.facts.title))
+            same_name(m)
+                || (added
+                    && m.deadline.sitting.is_some()
+                    && m.deadline.course == r.course
+                    && alike(&m.deadline.title, &r.facts.title))
         });
-        let (Some((i, m)), None) = (named.next(), named.next()) else { continue };
+        let (Some((i, m)), None) = (named.next(), named.next()) else {
+            continue;
+        };
         if taken[i] || (!added && before.iter().any(|b| b.sources.iter().any(|s| m.sources.contains(s)))) {
             continue;
         }
@@ -969,11 +1178,15 @@ pub fn follow(before: &[Merged], saved: &[Merged], mine: &mut [Mine]) {
             }
             let published = facts(m);
             let edit = |hers: &Option<String>, theirs: &Option<String>| {
-                (hers.is_some() && !same_words(hers, theirs)).then(|| Edit { value: hers.clone(), seen: None })
+                (hers.is_some() && !same_words(hers, theirs)).then(|| Edit {
+                    value: hers.clone(),
+                    seen: None,
+                })
             };
             r.room = edit(&r.facts.room, &published.room);
             r.seat = edit(&r.facts.seat, &published.seat);
-            let exact = m.dates.len() == 1 && (at.all_day || dates(Some(m), None).published.is_some_and(|p| p.due_at == at.due_at));
+            let exact = m.dates.len() == 1
+                && (at.all_day || dates(Some(m), None).published.is_some_and(|p| p.due_at == at.due_at));
             r.date = (!exact).then(|| Dated { at, seen: vec![] });
             if let Some(x) = &mut r.ext {
                 x.seen = m.dates.iter().filter(|d| at.agrees(d)).cloned().collect();
@@ -1019,18 +1232,36 @@ pub fn news(before: &[Entry], after: &[Entry]) -> Vec<News> {
     let found = after.iter().filter(|e| !e.gone).filter_map(|e| {
         let same = |b: &&Entry| {
             b.course == e.course
-                && (b.id == e.id || (e.record.is_some() && b.record == e.record) || b.sources.iter().any(|s| e.sources.contains(s)))
+                && (b.id == e.id
+                    || (e.record.is_some() && b.record == e.record)
+                    || b.sources.iter().any(|s| e.sources.contains(s)))
         };
         // Its main site may have changed, or it was two things before.
-        let was = before.iter().filter(same).find(|b| b.id == e.id).or_else(|| before.iter().find(same));
-        let news = |kind| Some(News { id: e.id.clone(), kind, was: None });
+        let was = before
+            .iter()
+            .filter(same)
+            .find(|b| b.id == e.id)
+            .or_else(|| before.iter().find(same));
+        let news = |kind| {
+            Some(News {
+                id: e.id.clone(),
+                kind,
+                was: None,
+            })
+        };
         let waiting = |e: &Entry| !e.done && e.need.as_ref().is_some_and(|n| !n.later && n.noted.is_empty());
         // It is on the calendar as something else, which is told on its own.
         if e.need.as_ref().is_some_and(|n| !n.noted.is_empty()) {
             return None;
         }
         let Some(was) = was else {
-            return news(if waiting(e) { Kind::Needs } else if e.open { Kind::Two } else { Kind::New });
+            return news(if waiting(e) {
+                Kind::Needs
+            } else if e.open {
+                Kind::Two
+            } else {
+                Kind::New
+            });
         };
         if !e.clash.is_empty() && e.clash != was.clash {
             return news(Kind::Clash);
@@ -1042,13 +1273,21 @@ pub fn news(before: &[Entry], after: &[Entry]) -> Vec<News> {
             return news(Kind::Needs);
         }
         if e.when != was.when && e.when.is_some() {
-            return Some(News { id: e.id.clone(), kind: Kind::Moved, was: was.when.clone() });
+            return Some(News {
+                id: e.id.clone(),
+                kind: Kind::Moved,
+                was: was.when.clone(),
+            });
         }
         if !e.differs.is_empty() && e.differs != was.differs {
             return news(Kind::Differs);
         }
         let place = |e: &Entry| (e.room.clone(), e.seat.clone(), e.directions.clone());
-        (place(e) != place(was) && place(e) != Default::default()).then(|| News { id: e.id.clone(), kind: Kind::Place, was: None })
+        (place(e) != place(was) && place(e) != Default::default()).then(|| News {
+            id: e.id.clone(),
+            kind: Kind::Place,
+            was: None,
+        })
     });
     found.collect()
 }
@@ -1091,15 +1330,34 @@ impl Before {
             BeforeAbout::Line(line) => About::Line(line),
         };
         let dates = self.dates.into_iter().map(|d| {
-            let at = At { due_at: d.due_at, all_day: d.all_day, ends_at: None };
+            let at = At {
+                due_at: d.due_at,
+                all_day: d.all_day,
+                ends_at: None,
+            };
             let about = about(d.about);
             let item = matches!(about, About::Item(_));
-            let facts = Facts { title: d.title, at: (!item).then_some(at), ..Facts::default() };
+            let facts = Facts {
+                title: d.title,
+                at: (!item).then_some(at),
+                ..Facts::default()
+            };
             // No site had a date when she gave hers.
-            Mine { date: item.then(|| Dated { at, seen: vec![] }), ..Mine::new(0, &d.course, about, facts) }
+            Mine {
+                date: item.then(|| Dated { at, seen: vec![] }),
+                ..Mine::new(0, &d.course, about, facts)
+            }
         });
         let hidden = self.hidden.into_iter().map(|h| {
-            let mut r = Mine::new(0, &h.course, about(h.about), Facts { title: h.title, ..Facts::default() });
+            let mut r = Mine::new(
+                0,
+                &h.course,
+                about(h.about),
+                Facts {
+                    title: h.title,
+                    ..Facts::default()
+                },
+            );
             // Something without a date was hidden only until it got one.
             match saved.iter().find(|m| r.knows(m)) {
                 Some(m) => r.later = Some(m.deadline.date_text.clone().unwrap_or_default()),
@@ -1107,7 +1365,11 @@ impl Before {
             }
             r
         });
-        dates.chain(hidden).zip(first_id..).map(|(r, id)| Mine { id, ..r }).collect()
+        dates
+            .chain(hidden)
+            .zip(first_id..)
+            .map(|(r, id)| Mine { id, ..r })
+            .collect()
     }
 }
 

@@ -60,7 +60,11 @@ pub fn session_client(app: &AppHandle, base: &Url) -> anyhow::Result<Access> {
     let cookies = cookies_for(all, base);
     log(|| {
         let names: Vec<_> = cookies.iter().map(|(name, _)| name.as_str()).collect();
-        format!("{} of {total} cookies are for {base}: {}", names.len(), names.join(", "))
+        format!(
+            "{} of {total} cookies are for {base}: {}",
+            names.len(),
+            names.join(", ")
+        )
     });
     Ok(Access::Direct(client_with_cookies(base, &cookies)?))
 }
@@ -82,10 +86,7 @@ fn cookies_for(all: Vec<Cookie<'static>>, base: &Url) -> Vec<(String, String)> {
 }
 
 /// Sends the cookies to `base` and nowhere else, even after a redirect.
-pub(crate) fn client_with_cookies(
-    base: &Url,
-    cookies: &[(String, String)],
-) -> anyhow::Result<Client> {
+pub(crate) fn client_with_cookies(base: &Url, cookies: &[(String, String)]) -> anyhow::Result<Client> {
     let pairs: Vec<_> = cookies.iter().map(|(name, value)| format!("{name}={value}")).collect();
     let mut header = HeaderValue::from_bytes(pairs.join("; ").as_bytes())
         .ok()
@@ -94,7 +95,10 @@ pub(crate) fn client_with_cookies(
 
     let origin = base.origin();
     Ok(Client::builder()
-        .cookie_provider(Arc::new(OneSite { base: base.clone(), header }))
+        .cookie_provider(Arc::new(OneSite {
+            base: base.clone(),
+            header,
+        }))
         .redirect(redirect::Policy::custom(move |next| {
             if next.url().origin() == origin && next.previous().len() < 10 {
                 next.follow()
@@ -118,8 +122,7 @@ impl CookieStore for OneSite {
     fn set_cookies(&self, _: &mut dyn Iterator<Item = &HeaderValue>, _: &Url) {}
 
     fn cookies(&self, url: &Url) -> Option<HeaderValue> {
-        (url.origin() == self.base.origin() && !self.header.is_empty())
-            .then(|| self.header.clone())
+        (url.origin() == self.base.origin() && !self.header.is_empty()).then(|| self.header.clone())
     }
 }
 
@@ -130,8 +133,7 @@ pub async fn versions(client: &Access, base: &Url) -> Result<Versions, Problem> 
         product_code: String,
         latest_version: String,
     }
-    let products: Vec<Product> =
-        get_json(client, join(base, "/d2l/api/versions/")?, JSON).await?;
+    let products: Vec<Product> = get_json(client, join(base, "/d2l/api/versions/")?, JSON).await?;
     let latest = |code: &str| {
         products
             .iter()
@@ -139,7 +141,10 @@ pub async fn versions(client: &Access, base: &Url) -> Result<Versions, Problem> 
             .map(|p| p.latest_version.clone())
             .ok_or(Problem::Unreadable)
     };
-    Ok(Versions { lp: latest("lp")?, le: latest("le")? })
+    Ok(Versions {
+        lp: latest("lp")?,
+        le: latest("le")?,
+    })
 }
 
 /// Asks LEARN whose session this is. This is the only proof of a login: LEARN
@@ -157,7 +162,10 @@ pub async fn whoami(client: &Access, base: &Url) -> Result<User, Problem> {
         get_json::<Reply>(client, url, JSON).await
     };
     match ask.await {
-        Ok(r) => Ok(User { id: r.identifier, name: r.first_name }),
+        Ok(r) => Ok(User {
+            id: r.identifier,
+            name: r.first_name,
+        }),
         Err(p @ (Problem::Offline | Problem::Down)) => Err(p),
         // A signed-out answer has many forms. The sign-in window finds out
         // whether something else is wrong.
@@ -182,11 +190,7 @@ fn describe(e: &serde_json::Error) -> String {
     }
 }
 
-pub async fn get_json<T: DeserializeOwned>(
-    client: &Access,
-    url: Url,
-    accept: &str,
-) -> Result<T, Problem> {
+pub async fn get_json<T: DeserializeOwned>(client: &Access, url: Url, accept: &str) -> Result<T, Problem> {
     let body = get(client, url, accept).await?;
     serde_json::from_str(&body).map_err(|e| {
         log(|| format!("  not the expected JSON: {}", describe(&e)));
@@ -223,11 +227,7 @@ async fn get(client: &Access, url: Url, accept: &str) -> Result<String, Problem>
 
 /// Sends a GET, trying again if the failure may be brief. Returns the final
 /// address too, because LEARN shows some errors by redirecting.
-async fn fetch(
-    access: &Access,
-    url: Url,
-    accept: &str,
-) -> Result<(StatusCode, Url, String), Problem> {
+async fn fetch(access: &Access, url: Url, accept: &str) -> Result<(StatusCode, Url, String), Problem> {
     let mut tries = 0;
     loop {
         let mut wait = pause(tries);
@@ -266,7 +266,11 @@ fn pause(tries: u32) -> Duration {
 /// Joins a path to `base`, refusing to leave that site.
 pub(crate) fn join(base: &Url, path: &str) -> Result<Url, Problem> {
     let url = base.join(path).map_err(|_| Problem::Unreadable)?;
-    if url.origin() == base.origin() { Ok(url) } else { Err(Problem::Unreadable) }
+    if url.origin() == base.origin() {
+        Ok(url)
+    } else {
+        Err(Problem::Unreadable)
+    }
 }
 
 #[cfg(test)]
@@ -278,11 +282,9 @@ pub(crate) mod testing {
         {"ProductCode":"le","LatestVersion":"1.80","SupportedVersions":["1.80"]},
         {"ProductCode":"lp","LatestVersion":"1.50","SupportedVersions":["1.49","1.50"]}
     ]"#;
-    pub const USER: &str =
-        r#"{"Identifier":"7","FirstName":"Made","LastName":"Up","UniqueName":"mup"}"#;
+    pub const USER: &str = r#"{"Identifier":"7","FirstName":"Made","LastName":"Up","UniqueName":"mup"}"#;
     /// What an expired session gets, with status 200.
-    pub const EXPIRED: &str =
-        "<html><script>window.location='/d2l/login?sessionExpired=1'</script></html>";
+    pub const EXPIRED: &str = "<html><script>window.location='/d2l/login?sessionExpired=1'</script></html>";
 
     pub fn client(server: &TestServer) -> (Access, Url) {
         let base: Url = server.url.parse().unwrap();
@@ -300,7 +302,9 @@ mod tests {
     use crate::test_server::{response, TestServer};
 
     fn http(access: &Access) -> &Client {
-        let Access::Direct(client) = access else { panic!("tests have no window") };
+        let Access::Direct(client) = access else {
+            panic!("tests have no window")
+        };
         client
     }
 
@@ -367,7 +371,13 @@ mod tests {
         });
         let (client, base) = client(&learn);
         let user = whoami(&client, &base).await.unwrap();
-        assert_eq!(user, User { id: "7".into(), name: "Made".into() });
+        assert_eq!(
+            user,
+            User {
+                id: "7".into(),
+                name: "Made".into()
+            }
+        );
     }
 
     #[tokio::test]
@@ -407,12 +417,21 @@ mod tests {
         for (reply, expected) in [
             (response("200 OK", "", EXPIRED), Problem::SignedOut),
             (response("401 Unauthorized", "", ""), Problem::SignedOut),
-            (response("302 Found", "Location: http://127.0.0.1:1/\r\n", ""), Problem::SignedOut),
+            (
+                response("302 Found", "Location: http://127.0.0.1:1/\r\n", ""),
+                Problem::SignedOut,
+            ),
             (response("403 Forbidden", "", ""), Problem::Refused),
             (response("404 Not Found", "", ""), Problem::Refused),
             (response("503 Service Unavailable", "", ""), Problem::Down),
-            (response("429 Too Many Requests", "Retry-After: 0\r\n", ""), Problem::Down),
-            (response("200 OK", "", "<html>Something else</html>"), Problem::Unreadable),
+            (
+                response("429 Too Many Requests", "Retry-After: 0\r\n", ""),
+                Problem::Down,
+            ),
+            (
+                response("200 OK", "", "<html>Something else</html>"),
+                Problem::Unreadable,
+            ),
             (response("200 OK", "", "{\"not\":\"a list\"}"), Problem::Unreadable),
             (response("200 OK", "", ""), Problem::Unreadable),
         ] {

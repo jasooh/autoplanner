@@ -5,19 +5,38 @@ import { byDate, listed, question, stand, type Category, type Entry, type Fact, 
 import { refused, type Failure, type Term } from "./words.ts";
 
 export type Action =
-  | "approve" | "refuse" | "end_extension" | "keep" | "delete" | "put_back" | "restore" | "unanswer"
+  | "approve"
+  | "refuse"
+  | "end_extension"
+  | "keep"
+  | "delete"
+  | "put_back"
+  | "restore"
+  | "unanswer"
   | { write: { what: Fact; value: string } }
   | { date: { when: When; title?: string; settle?: boolean } }
-  | { extend: string } | { ask: string }
+  | { extend: string }
+  | { ask: string }
   | { use: { day: string; time: string | null } }
-  | { keep_written: Fact } | { use_written: Fact }
-  | { later: boolean } | { done: boolean };
+  | { keep_written: Fact }
+  | { use_written: Fact }
+  | { later: boolean }
+  | { done: boolean };
 export type New = { course: string; title: string; when: When; test: boolean; room?: string; seat?: string };
 export type Undo = { id: number; rev: number };
 export type Done = { id: string | null; undo: Undo; saved: Saved };
 export type Checked = { name: string; news: News[]; first: boolean; newer: Term | null; saved: Saved };
 export type Tab = "list" | "calendar" | "attention";
-export type Adding = { title: string; course: string; day?: string; from?: string; to?: string; test?: boolean; room?: string; seat?: string };
+export type Adding = {
+  title: string;
+  course: string;
+  day?: string;
+  from?: string;
+  to?: string;
+  test?: boolean;
+  room?: string;
+  seat?: string;
+};
 
 export const app = {
   saved: undefined as unknown as Saved,
@@ -92,7 +111,8 @@ export function take(saved: Saved) {
 
 /** Moves on with the time. Says whether that changes more than the clock. */
 export function tick(): boolean {
-  const before = JSON.stringify(app.items.map((i) => [i.at, i.past, question(i)])), day = app.now.day;
+  const before = JSON.stringify(app.items.map((i) => [i.at, i.past, question(i)])),
+    day = app.now.day;
   app.now = inWaterloo(new Date());
   app.items = app.saved.entries.map((e) => stand(e, app.now));
   return day !== app.now.day || before !== JSON.stringify(app.items.map((i) => [i.at, i.past, question(i)]));
@@ -100,7 +120,9 @@ export function tick(): boolean {
 
 let queue: Promise<unknown> = Promise.resolve();
 let report = (_text: string) => {};
-export const onRefused = (f: (text: string) => void) => { report = f; };
+export const onRefused = (f: (text: string) => void) => {
+  report = f;
+};
 
 /** One thing after the other, so that a click never overtakes another. If one
  * is refused she is told, and sees how it really is now. */
@@ -108,7 +130,10 @@ export function next<T>(job: () => Promise<T>): Promise<T | undefined> {
   const run = queue.then(job);
   queue = run.catch(() => {});
   return run.catch(async (error: Failure) => {
-    if (!app.practice) await invoke<Saved>("saved").then(take).catch(() => {});
+    if (!app.practice)
+      await invoke<Saved>("saved")
+        .then(take)
+        .catch(() => {});
     report(refused(error));
     return undefined;
   });
@@ -121,7 +146,8 @@ const kept = async (change: Promise<Done | undefined>) => {
 };
 /** Does one thing to an entry, as she sees it now. */
 export function act(i: Entry, action: Action) {
-  const { id, mark } = i, { practice } = app;
+  const { id, mark } = i,
+    { practice } = app;
   return kept(next(() => invoke<Done>("change", { id, mark, action, practice })));
 }
 export function create(entry: New) {

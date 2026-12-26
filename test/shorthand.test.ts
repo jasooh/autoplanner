@@ -63,8 +63,21 @@ test("dates", () => {
 });
 
 test("one time", () => {
-  for (const [text, from] of [["5pm", "17:00"], ["5 p.m.", "17:00"], ["at 5", "17:00"], ["at 9", "09:00"], ["17:00", "17:00"], ["11:59pm", "23:59"],
-    ["noon", "12:00"], ["midnight", "23:59"], ["12pm", "12:00"], ["12am", "00:00"], ["@ 5:30", "17:30"], ["08:30", "08:30"], ["8:30", "08:30"]]) {
+  for (const [text, from] of [
+    ["5pm", "17:00"],
+    ["5 p.m.", "17:00"],
+    ["at 5", "17:00"],
+    ["at 9", "09:00"],
+    ["17:00", "17:00"],
+    ["11:59pm", "23:59"],
+    ["noon", "12:00"],
+    ["midnight", "23:59"],
+    ["12pm", "12:00"],
+    ["12am", "00:00"],
+    ["@ 5:30", "17:30"],
+    ["08:30", "08:30"],
+    ["8:30", "08:30"],
+  ]) {
     is(`essay ${text}`, { from, title: "Essay" });
   }
   is("essay 13pm", { title: "Essay 13pm" });
@@ -74,8 +87,17 @@ test("one time", () => {
 });
 
 test("a start and an end", () => {
-  for (const [text, from, to] of [["2-3pm", "14:00", "15:00"], ["2:30 to 3:20pm", "14:30", "15:20"], ["11am-1pm", "11:00", "13:00"], ["11-1pm", "11:00", "13:00"],
-    ["from 6 to 7:30", "18:00", "19:30"], ["9:30-11", "09:30", "11:00"], ["7pm - midnight", "19:00", "23:59"], ["14:00-15:20", "14:00", "15:20"], ["9am to 11", "09:00", "11:00"]]) {
+  for (const [text, from, to] of [
+    ["2-3pm", "14:00", "15:00"],
+    ["2:30 to 3:20pm", "14:30", "15:20"],
+    ["11am-1pm", "11:00", "13:00"],
+    ["11-1pm", "11:00", "13:00"],
+    ["from 6 to 7:30", "18:00", "19:30"],
+    ["9:30-11", "09:30", "11:00"],
+    ["7pm - midnight", "19:00", "23:59"],
+    ["14:00-15:20", "14:00", "15:20"],
+    ["9am to 11", "09:00", "11:00"],
+  ]) {
     is(`review ${text}`, { from, to, title: "Review" });
   }
   is("read chapters 3-4", { title: "Read chapters 3-4" });
@@ -90,9 +112,12 @@ test("a test needs its word and a time", () => {
 test("what is left is the name, where it stands in the text", () => {
   const text = "read on fri, for stat 230 chapter 2";
   const { name, title } = understand(text, known);
-  assert.deepEqual(name.map(([at, n]) => text.slice(at, at + n)), ["read", "chapter 2"]);
+  assert.deepEqual(
+    name.map(([at, n]) => text.slice(at, at + n)),
+    ["read", "chapter 2"],
+  );
   assert.equal(title, "Read chapter 2");
-  for (const odd of ["", "   ", "fri", "<b>x</b> & \"y\"", "\0", "🎉 party 5pm", "(((", "at", "stat 230"]) {
+  for (const odd of ["", "   ", "fri", '<b>x</b> & "y"', "\0", "🎉 party 5pm", "(((", "at", "stat 230"]) {
     const got = understand(odd, known);
     for (const [at, n] of got.name) assert.ok(at >= 0 && at + n <= odd.length);
   }

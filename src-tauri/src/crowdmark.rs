@@ -101,18 +101,17 @@ fn named_term(course: &Record<Course>) -> Option<Term> {
 
 fn codes(name: &str) -> Vec<String> {
     let codes = course_codes(name);
-    if codes.is_empty() { vec![name.trim().to_owned()] } else { codes }
+    if codes.is_empty() {
+        vec![name.trim().to_owned()]
+    } else {
+        codes
+    }
 }
 
 pub async fn read(client: &Access, base: &Url) -> Result<Found, Problem> {
-    let (assignments, masters) = pages::<Assignment, Master>(
-        client,
-        base,
-        "/api/v2/student/assignments?include[]=exam-master",
-    )
-    .await?;
-    let (courses, _) =
-        pages::<Course, serde_json::Value>(client, base, "/api/v2/student/courses").await?;
+    let (assignments, masters) =
+        pages::<Assignment, Master>(client, base, "/api/v2/student/assignments?include[]=exam-master").await?;
+    let (courses, _) = pages::<Course, serde_json::Value>(client, base, "/api/v2/student/courses").await?;
 
     let mut found = vec![];
     let mut latest: HashMap<&str, DateTime<Utc>> = HashMap::new();
@@ -127,8 +126,7 @@ pub async fn read(client: &Access, base: &Url) -> Result<Found, Problem> {
         if due_at.is_none() && finished {
             continue;
         }
-        let course = linked(&master.relationships.course)
-            .and_then(|id| courses.iter().find(|c| c.id == id));
+        let course = linked(&master.relationships.course).and_then(|id| courses.iter().find(|c| c.id == id));
         if let (Some(c), Some(at)) = (course, due_at) {
             let last = latest.entry(&c.id).or_insert(at);
             *last = at.max(*last);
@@ -136,36 +134,38 @@ pub async fn read(client: &Access, base: &Url) -> Result<Found, Problem> {
         let term = course.and_then(named_term);
         let course = course.map_or("Unknown course", |c| c.attributes.name.trim());
         let title = master.attributes.title.as_deref().unwrap_or("Untitled").trim();
-        found.push((term, Deadline {
-            source: Source::Crowdmark,
-            source_id: a.id,
-            course: codes(course).remove(0),
-            title: title.to_owned(),
-            due_at,
-            all_day: false,
-            closes_at: None,
-            weight: None,
-            date_text: None,
-            sitting: None,
-        }));
+        found.push((
+            term,
+            Deadline {
+                source: Source::Crowdmark,
+                source_id: a.id,
+                course: codes(course).remove(0),
+                title: title.to_owned(),
+                due_at,
+                all_day: false,
+                closes_at: None,
+                weight: None,
+                date_text: None,
+                sitting: None,
+            },
+        ));
     }
     let courses = courses.iter().map(|c| Enrolled {
         codes: codes(&c.attributes.name),
         name: c.attributes.name.trim().to_owned(),
         term: named_term(c).or_else(|| latest.get(c.id.as_str()).map(|at| Term::at(*at))),
     });
-    Ok(Found { courses: courses.collect(), deadlines: found })
+    Ok(Found {
+        courses: courses.collect(),
+        deadlines: found,
+    })
 }
 
 fn linked(link: &Option<Link>) -> Option<&str> {
     link.as_ref()?.data.as_ref().map(|d| d.id.as_str())
 }
 
-async fn pages<A, I>(
-    client: &Access,
-    base: &Url,
-    path: &str,
-) -> Result<(Vec<Record<A>>, Vec<Record<I>>), Problem>
+async fn pages<A, I>(client: &Access, base: &Url, path: &str) -> Result<(Vec<Record<A>>, Vec<Record<I>>), Problem>
 where
     A: for<'a> Deserialize<'a>,
     I: for<'a> Deserialize<'a>,
@@ -173,8 +173,9 @@ where
     let (mut data, mut included) = (vec![], vec![]);
     let mut url = join(base, path)?;
     for _ in 0..MAX_PAGES {
-        let page: Page<A, I> =
-            get_json(client, url.clone(), "application/vnd.api+json").await.map_err(|p| match p {
+        let page: Page<A, I> = get_json(client, url.clone(), "application/vnd.api+json")
+            .await
+            .map_err(|p| match p {
                 // A student may always read their own list, so a refusal means
                 // the session has ended.
                 Problem::Refused => Problem::SignedOut,
@@ -239,7 +240,10 @@ mod tests {
         let own = "\"2027-02-04T04:59:00.000Z\"";
         let body = page(
             &[assignment("1", own, "null"), assignment("2", "null", "null")],
-            &[master("1", "A3", "null"), master("2", "A4", "\"2027-02-06T04:59:00.000Z\"")],
+            &[
+                master("1", "A3", "null"),
+                master("2", "A4", "\"2027-02-06T04:59:00.000Z\""),
+            ],
             "null",
         );
         let server = server(move |_| response("200 OK", "", &body));
@@ -269,9 +273,16 @@ mod tests {
         });
         let (client, base) = client(&server);
         let found = read(&client, &base).await.unwrap().courses;
-        let found: Vec<_> =
-            found.iter().map(|c| (c.codes.join("+"), c.term.map(Term::code).unwrap_or_default())).collect();
-        let expected = [("CS 246", "1269"), ("CS 245+SE 212", "1271"), ("STAT 231", "1271"), ("Practice", "")];
+        let found: Vec<_> = found
+            .iter()
+            .map(|c| (c.codes.join("+"), c.term.map(Term::code).unwrap_or_default()))
+            .collect();
+        let expected = [
+            ("CS 246", "1269"),
+            ("CS 245+SE 212", "1271"),
+            ("STAT 231", "1271"),
+            ("Practice", ""),
+        ];
         assert_eq!(found, expected.map(|(a, b)| (a.to_owned(), b.to_owned())));
     }
 
@@ -298,11 +309,8 @@ mod tests {
             &[master("1", "A1", "null")],
             "\"/api/v2/student/assignments?page=2\"",
         );
-        let second =
-            page(&[assignment("2", "null", "null")], &[master("2", "A2", "null")], "null");
-        let server = server(move |path| {
-            response("200 OK", "", if path.contains("page=2") { &second } else { &first })
-        });
+        let second = page(&[assignment("2", "null", "null")], &[master("2", "A2", "null")], "null");
+        let server = server(move |path| response("200 OK", "", if path.contains("page=2") { &second } else { &first }));
         let (client, base) = client(&server);
         assert_eq!(read(&client, &base).await.unwrap().deadlines.len(), 2);
     }

@@ -14,9 +14,11 @@ async function right(when: string) {
   assert.deepEqual(await stays(page), [], when);
   await click("#tab-list");
 }
-const idOf = async (course: string, title: string) => (await b.call<Saved>("saved")).entries.find((e) => e.course === course && e.title.startsWith(title))!;
+const idOf = async (course: string, title: string) =>
+  (await b.call<Saved>("saved")).entries.find((e) => e.course === course && e.title.startsWith(title))!;
 const open = async (course: string, title: string) => {
-  const { id } = await idOf(course, title), at = page.locator(`#list [data-id="${id}"]`);
+  const { id } = await idOf(course, title),
+    at = page.locator(`#list [data-id="${id}"]`);
   if (!(await at.isVisible())) await click(".past-list summary");
   await at.click();
   await has("main > .detail", title);
@@ -34,7 +36,8 @@ const day = async (now: string, sites?: Sites) => {
 };
 
 test("a Planning student's term, from signing in to the last exam", { timeout: 120_000 }, async () => {
-  const sites = planning(), find = (course: string, title: string) => sites.items.filter((i) => i.course === course && i.title === title);
+  const sites = planning(),
+    find = (course: string, title: string) => sites.items.filter((i) => i.course === course && i.title === title);
   await first(sites, { now: "2027-01-11T09:15:00-05:00", width: 1200, height: 750 });
 
   // Signing in, her classes, her sections.
@@ -45,7 +48,10 @@ test("a Planning student's term, from signing in to the last exam", { timeout: 1
   await click('[data-does="yes"]');
   for (let n = 0; n < 3; n++) {
     await page.waitForSelector("#setup .sections");
-    const { of, kind } = await page.locator("#setup [data-section]").first().evaluate((x) => ({ ...(x as HTMLElement).dataset })) as { of: string; kind: string };
+    const { of, kind } = (await page
+      .locator("#setup [data-section]")
+      .first()
+      .evaluate((x) => ({ ...(x as HTMLElement).dataset }))) as { of: string; kind: string };
     assert.deepEqual(await stays(page), []);
     await click(`#setup [data-section="${SECTIONS[`${of}/${kind}`]}"]`);
     await page.waitForFunction(([o, k]) => !document.querySelector(`#setup [data-of="${o}"][data-kind="${k}"]`), [of, kind]);
@@ -144,7 +150,11 @@ test("a Planning student's term, from signing in to the last exam", { timeout: 1
   const before = await b.call<Saved>("saved");
   await day("2027-02-12T16:00:00-05:00", sites);
   const after = await b.call<Saved>("saved");
-  assert.deepEqual(after.entries.filter((e) => e.course === "PLAN 110"), before.entries.filter((e) => e.course === "PLAN 110"), "nothing of a class that couldn't be read is lost");
+  assert.deepEqual(
+    after.entries.filter((e) => e.course === "PLAN 110"),
+    before.entries.filter((e) => e.course === "PLAN 110"),
+    "nothing of a class that couldn't be read is lost",
+  );
   await right("with one class unread");
   await click("#tab-calendar");
   await click('[data-view="week"]');

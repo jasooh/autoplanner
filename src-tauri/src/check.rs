@@ -73,10 +73,19 @@ pub struct CourseReport {
 pub enum Progress<'a> {
     /// The courses that are going to be read, and the sites that could not say
     /// which there are.
-    Listed { courses: Vec<&'a str>, crowdmark: bool, failed: Vec<Part> },
-    Course { report: &'a CourseReport },
+    Listed {
+        courses: Vec<&'a str>,
+        crowdmark: bool,
+        failed: Vec<Part>,
+    },
+    Course {
+        report: &'a CourseReport,
+    },
     /// What is not about one course.
-    Rest { part: Part, ok: bool },
+    Rest {
+        part: Part,
+        ok: bool,
+    },
 }
 
 /// The sites to read. All but LEARN are extra.
@@ -138,7 +147,10 @@ impl Listing {
 
     /// Crowdmark's own list.
     pub fn in_crowdmark(&self) -> &[Enrolled] {
-        self.crowdmark.as_ref().and_then(|c| c.as_ref().ok()).map_or(&[], |c| &c.courses)
+        self.crowdmark
+            .as_ref()
+            .and_then(|c| c.as_ref().ok())
+            .map_or(&[], |c| &c.courses)
     }
 }
 
@@ -158,7 +170,11 @@ pub async fn list_courses(sites: &Sites<'_>, now: DateTime<Utc>) -> Result<Listi
         other => other?,
     };
     let courses = combine(units, enrolled.clone().unwrap_or_default());
-    let mut listing = Listing { courses, enrolled, crowdmark };
+    let mut listing = Listing {
+        courses,
+        enrolled,
+        crowdmark,
+    };
     let in_crowdmark = listing.in_crowdmark().to_vec();
     add_crowdmark(&mut listing.courses, in_crowdmark);
     Ok(listing)
@@ -201,16 +217,22 @@ pub async fn check(
         .into_iter()
         .filter(|c| c.term.is_none_or(|t| t == term))
         .partition(|c| c.picked(choices) && !already.contains(&c.id()));
-    let failed = [(Part::Outline, outline_problem), (Part::Crowdmark, list.crowdmark_problem)];
+    let failed = [
+        (Part::Outline, outline_problem),
+        (Part::Crowdmark, list.crowdmark_problem),
+    ];
     on(Progress::Listed {
         courses: courses.iter().map(|c| c.code.as_str()).collect(),
         crowdmark: listing.crowdmark.is_some(),
-        failed: failed.into_iter().filter(|(_, p)| p.is_some()).map(|(part, _)| part).collect(),
+        failed: failed
+            .into_iter()
+            .filter(|(_, p)| p.is_some())
+            .map(|(part, _)| part)
+            .collect(),
     });
     // Saved before, or not wanted.
-    let skip = |code: &String| {
-        hidden.contains(code) || others.iter().any(|c| c.code == *code && already.contains(&c.id()))
-    };
+    let skip =
+        |code: &String| hidden.contains(code) || others.iter().any(|c| c.code == *code && already.contains(&c.id()));
 
     // Set once asking LEARN for more is pointless.
     let stopped = OnceLock::new();
@@ -237,13 +259,19 @@ pub async fn check(
     let content = ask(learn, &stopped, learn.content(&units)).await;
     let mut problems = vec![];
     for (part, result) in [(Part::Calendar, calendar), (Part::Content, content)] {
-        on(Progress::Rest { part, ok: result.is_ok() });
+        on(Progress::Rest {
+            part,
+            ok: result.is_ok(),
+        });
         match result {
             Ok(found) => deadlines.extend(found),
             Err(problem) => problems.push(Trouble { part, problem }),
         }
     }
-    problems.extend(outline_problem.map(|problem| Trouble { part: Part::Outline, problem }));
+    problems.extend(outline_problem.map(|problem| Trouble {
+        part: Part::Outline,
+        problem,
+    }));
     match listing.crowdmark {
         Some(Ok(found)) => deadlines.extend(
             found
@@ -257,17 +285,25 @@ pub async fn check(
                 .map(|(_, d)| d)
                 .filter(|d| !skip(&d.course)),
         ),
-        Some(Err(problem)) => problems.push(Trouble { part: Part::Crowdmark, problem }),
+        Some(Err(problem)) => problems.push(Trouble {
+            part: Part::Crowdmark,
+            problem,
+        }),
         None => {}
     }
     if let Some((access, base)) = sites.odyssey {
         let exams = odyssey::read(access, base).await;
-        on(Progress::Rest { part: Part::Odyssey, ok: exams.is_ok() });
+        on(Progress::Rest {
+            part: Part::Odyssey,
+            ok: exams.is_ok(),
+        });
         match exams {
             Ok(exams) => {
                 // An exam without a date is from the newest semester listed.
                 let newest = exams.iter().filter_map(|e| e.deadline.due_at).max().unwrap_or(now);
-                let exams = exams.into_iter().filter(|e| Term::at(e.deadline.due_at.unwrap_or(newest)) == term);
+                let exams = exams
+                    .into_iter()
+                    .filter(|e| Term::at(e.deadline.due_at.unwrap_or(newest)) == term);
                 let exams = exams.map(|e| {
                     let course = courses.iter().chain(&others).find(|c| e.codes.contains(&c.code));
                     let course = course.map_or(e.deadline.course.clone(), |c| c.code.clone());
@@ -278,14 +314,32 @@ pub async fn check(
                 odyssey::share_names(&exams, &mut outlines);
                 deadlines.extend(exams);
             }
-            Err(problem) => problems.push(Trouble { part: Part::Odyssey, problem }),
+            Err(problem) => problems.push(Trouble {
+                part: Part::Odyssey,
+                problem,
+            }),
         }
     }
     // These cover every course, so without them none was read completely.
-    let half = problems.iter().any(|t| matches!(t.part, Part::Calendar | Part::Content | Part::Outline));
-    let read = courses.iter().zip(&reports).filter(|(_, r)| !half && r.problems.is_empty());
+    let half = problems
+        .iter()
+        .any(|t| matches!(t.part, Part::Calendar | Part::Content | Part::Outline));
+    let read = courses
+        .iter()
+        .zip(&reports)
+        .filter(|(_, r)| !half && r.problems.is_empty());
     let read = read.map(|(c, _)| c.id()).collect();
-    Ok(Check { deadlines, outlines, courses: reports, hidden, read, list, meetings, problems, newer })
+    Ok(Check {
+        deadlines,
+        outlines,
+        courses: reports,
+        hidden,
+        read,
+        list,
+        meetings,
+        problems,
+        newer,
+    })
 }
 
 async fn check_course(
@@ -312,7 +366,11 @@ async fn check_course(
 
     let (mut from_outline, mut mentions): (Vec<Deadline>, Vec<String>) = (vec![], vec![]);
     let mut meetings = None;
-    let mut outline = if no_outline_site { OutlineState::Unknown } else { OutlineState::Missing };
+    let mut outline = if no_outline_site {
+        OutlineState::Unknown
+    } else {
+        OutlineState::Missing
+    };
     let (access, base) = sites.outline;
     let mut listed = vec![];
     if !no_outline_site {
@@ -322,7 +380,10 @@ async fn check_course(
             }
             Ok(found) => listed = found,
             Err(problem) => {
-                problems.push(Trouble { part: Part::Outline, problem });
+                problems.push(Trouble {
+                    part: Part::Outline,
+                    problem,
+                });
                 outline = OutlineState::Unknown;
             }
         }
@@ -332,7 +393,10 @@ async fn check_course(
         match outline_site::read(access, base, path, listed.term).await {
             Ok(Some(read)) => {
                 let items = read.items.into_iter();
-                from_outline.extend(items.map(|d| Deadline { course: course.code.clone(), ..d }));
+                from_outline.extend(items.map(|d| Deadline {
+                    course: course.code.clone(),
+                    ..d
+                }));
                 mentions.extend(read.mentions);
                 meetings.get_or_insert_with(Vec::new).extend(read.meetings);
                 let undated = from_outline.iter().filter(|d| d.due_at.is_none()).count();
@@ -340,13 +404,19 @@ async fn check_course(
                 outline = if from_outline.is_empty() && mentions.is_empty() {
                     OutlineState::NoDates
                 } else {
-                    OutlineState::Read { found: from_outline.len(), undated }
+                    OutlineState::Read {
+                        found: from_outline.len(),
+                        undated,
+                    }
                 };
             }
             Ok(None) if outline == OutlineState::Missing => outline = OutlineState::NoDates,
             Ok(None) => {}
             Err(problem) => {
-                problems.push(Trouble { part: Part::Outline, problem });
+                problems.push(Trouble {
+                    part: Part::Outline,
+                    problem,
+                });
                 if !matches!(outline, OutlineState::Read { .. }) {
                     outline = OutlineState::Unknown;
                 }
@@ -434,13 +504,23 @@ mod tests {
     /// gives five items, because its fall dates don't belong to that semester.
     fn outlines() -> TestServer {
         TestServer::start(|path| match path {
-            "/viewer/api/search/?q=" => response("200 OK", "", r#"[
+            "/viewer/api/search/?q=" => response(
+                "200 OK",
+                "",
+                r#"[
                 {"term":"1271","courses":"CS 136","title":"Invented","url":"/viewer/view/a1"},
                 {"term":"1259","courses":"MATH 135","title":"Old","url":"/viewer/view/b2"}
-            ]"#),
+            ]"#,
+            ),
             "/viewer/view/a1" => {
                 let page = include_str!("../../fixtures/outline.html");
-                response("200 OK", "", &page.replace("Fall 2026", "Winter 2027").replace("Sep 9 - Dec 8", "Jan 6 - Apr 6"))
+                response(
+                    "200 OK",
+                    "",
+                    &page
+                        .replace("Fall 2026", "Winter 2027")
+                        .replace("Sep 9 - Dec 8", "Jan 6 - Apr 6"),
+                )
             }
             p if p.starts_with("/viewer/api/search/?q=") => response("200 OK", "", "[]"),
             other => panic!("{other} should not be opened"),
@@ -486,27 +566,50 @@ mod tests {
     async fn only_the_chosen_semester_is_checked() {
         let (server, outlines) = (server(|_| None), outlines());
         let (outline, outline_base) = client(&outlines);
-        let sites =
-            Sites { learn: &learn_at(&server), outline: (&outline, &outline_base), crowdmark: None, odyssey: None };
+        let sites = Sites {
+            learn: &learn_at(&server),
+            outline: (&outline, &outline_base),
+            crowdmark: None,
+            odyssey: None,
+        };
         let heard = Mutex::new(vec![]);
         let c = check(&sites, winter(), &Choices::new(), &[], now(), |p| {
             heard.lock().unwrap().push(match p {
-                Progress::Listed { courses, crowdmark, failed } => format!("{courses:?} {crowdmark} {failed:?}"),
+                Progress::Listed {
+                    courses,
+                    crowdmark,
+                    failed,
+                } => format!("{courses:?} {crowdmark} {failed:?}"),
                 Progress::Course { report } => report.course.clone(),
                 Progress::Rest { part, ok } => format!("{part:?} {ok}"),
             })
         })
         .await
         .unwrap();
-        let shown: Vec<_> =
-            c.courses.iter().map(|r| (r.course.as_str(), r.found, r.outline)).collect();
+        let shown: Vec<_> = c
+            .courses
+            .iter()
+            .map(|r| (r.course.as_str(), r.found, r.outline))
+            .collect();
         assert_eq!(
             shown,
-            [("CS 136", 1, OutlineState::Read { found: 5, undated: 5 }), ("STAT 230", 1, OutlineState::Missing)]
+            [
+                ("CS 136", 1, OutlineState::Read { found: 5, undated: 5 }),
+                ("STAT 230", 1, OutlineState::Missing)
+            ]
         );
         let mut heard = heard.into_inner().unwrap();
         heard[1..3].sort();
-        assert_eq!(heard, [r#"["CS 136", "STAT 230"] false []"#, "CS 136", "STAT 230", "Calendar true", "Content true"]);
+        assert_eq!(
+            heard,
+            [
+                r#"["CS 136", "STAT 230"] false []"#,
+                "CS 136",
+                "STAT 230",
+                "Calendar true",
+                "Content true"
+            ]
+        );
         assert_eq!(c.meetings["CS 136"].len(), 1);
         assert_eq!((c.deadlines.len(), c.outlines.len()), (2, 5));
         assert_eq!((c.problems, c.newer), (vec![], None));
@@ -533,13 +636,20 @@ mod tests {
                 let later = OPEN
                     .replace("\"CanAccess\":true", "\"CanAccess\":false")
                     .replace("\"StartDate\":null", "\"StartDate\":\"2027-03-01T05:00:00Z\"");
-                response("200 OK", "", &enrolments(&[enrolment(11, "CS 136 - Winter 2027", &later)]))
+                response(
+                    "200 OK",
+                    "",
+                    &enrolments(&[enrolment(11, "CS 136 - Winter 2027", &later)]),
+                )
             })
         });
         let c = run(&early, &[]).await.unwrap();
         let opens = "2027-03-01T05:00:00Z".parse().unwrap();
         assert_eq!(c.courses[0].on_learn, OnLearn::OpensLater(Some(opens)));
-        assert_eq!((c.courses[0].outline, c.outlines.len()), (OutlineState::Read { found: 5, undated: 5 }, 5));
+        assert_eq!(
+            (c.courses[0].outline, c.outlines.len()),
+            (OutlineState::Read { found: 5, undated: 5 }, 5)
+        );
         assert_eq!((c.courses[0].problems.len(), c.problems.len()), (0, 0));
     }
 
@@ -555,11 +665,17 @@ mod tests {
     #[tokio::test]
     async fn one_unreadable_outline_is_reported_by_name() {
         let outlines = TestServer::start(|path| match path {
-            "/viewer/api/search/?q=" => response("200 OK", "", r#"[
-                {"term":"1271","courses":"CS 136","title":"Invented","url":"/viewer/view/a1"}]"#),
+            "/viewer/api/search/?q=" => response(
+                "200 OK",
+                "",
+                r#"[
+                {"term":"1271","courses":"CS 136","title":"Invented","url":"/viewer/view/a1"}]"#,
+            ),
             _ => response("403 Forbidden", "", ""),
         });
-        let c = run_with(&server(|_| None), &outlines, None, winter(), &[]).await.unwrap();
+        let c = run_with(&server(|_| None), &outlines, None, winter(), &[])
+            .await
+            .unwrap();
         assert_eq!(c.courses[0].problems, [trouble(Part::Outline, Problem::Refused)]);
         assert_eq!((c.courses[0].outline, c.courses[0].found), (OutlineState::Unknown, 1));
     }
@@ -581,34 +697,62 @@ mod tests {
                     {"id":"c","attributes":{"name":"STAT 230"}}]}"#
                     .to_owned()
             } else {
-                let work = |id: &str| format!(
-                    r#"{{"id":"{id}","type":"assignments","attributes":{{"due":null,"submitted-at":null,"marks-sent-at":null}},
-                        "relationships":{{"exam-master":{{"data":{{"id":"m{id}","type":"exam-masters"}}}}}}}}"#);
-                let master = |id: &str, course: &str, due: &str| format!(
-                    r#"{{"id":"m{id}","type":"exam-masters","attributes":{{"title":"T{id}","due":"{due}"}},
-                        "relationships":{{"course":{{"data":{{"id":"{course}"}}}}}}}}"#);
+                let work = |id: &str| {
+                    format!(
+                        r#"{{"id":"{id}","type":"assignments","attributes":{{"due":null,"submitted-at":null,"marks-sent-at":null}},
+                        "relationships":{{"exam-master":{{"data":{{"id":"m{id}","type":"exam-masters"}}}}}}}}"#
+                    )
+                };
+                let master = |id: &str, course: &str, due: &str| {
+                    format!(
+                        r#"{{"id":"m{id}","type":"exam-masters","attributes":{{"title":"T{id}","due":"{due}"}},
+                        "relationships":{{"course":{{"data":{{"id":"{course}"}}}}}}}}"#
+                    )
+                };
                 let (now, old) = ("2027-02-04T04:59:00Z", "2025-10-04T04:59:00Z");
-                format!(r#"{{"data":[{}],"included":[{}],"links":{{"next":null}}}}"#,
+                format!(
+                    r#"{{"data":[{}],"included":[{}],"links":{{"next":null}}}}"#,
                     ["1", "2", "3", "4"].map(work).join(","),
-                    [master("1", "a", now), master("2", "b", old), master("3", "c", now), master("4", "c", old)].join(","))
+                    [
+                        master("1", "a", now),
+                        master("2", "b", old),
+                        master("3", "c", now),
+                        master("4", "c", old)
+                    ]
+                    .join(",")
+                )
             };
             response("200 OK", "", &body)
         });
         let c = run_with(&server(|_| None), &outlines(), Some(&crowdmark), winter(), &[])
             .await
             .unwrap();
-        let titles: Vec<_> =
-            c.deadlines.iter().map(|d| d.title.as_str()).filter(|t| t.starts_with('T')).collect();
+        let titles: Vec<_> = c
+            .deadlines
+            .iter()
+            .map(|d| d.title.as_str())
+            .filter(|t| t.starts_with('T'))
+            .collect();
         assert_eq!(titles, ["T1", "T3"]);
     }
 
     /// Crowdmark with these courses and no work.
     fn crowdmark(names: &[&str]) -> TestServer {
-        let courses: Vec<_> =
-            names.iter().map(|n| format!(r#"{{"id":"x","attributes":{{"name":"{n}"}}}}"#)).collect();
+        let courses: Vec<_> = names
+            .iter()
+            .map(|n| format!(r#"{{"id":"x","attributes":{{"name":"{n}"}}}}"#))
+            .collect();
         let courses = format!(r#"{{"data":[{}]}}"#, courses.join(","));
         TestServer::start(move |path| {
-            response("200 OK", "", if path.contains("/courses") { &courses } else { r#"{"data":[]}"# })
+            response(
+                "200 OK",
+                "",
+                if path.contains("/courses") {
+                    &courses
+                } else {
+                    r#"{"data":[]}"#
+                },
+            )
         })
     }
 
@@ -616,9 +760,13 @@ mod tests {
     async fn outlines_of_unlisted_courses_are_looked_up() {
         // As the owner's was: signed in, with an empty list of enrolled courses.
         let outlines = TestServer::start(|path| {
-            let row = |code: &str, url| format!(r#"{{"term":"1271","courses":"{code}","title":"T","url":"/viewer/view/{url}"}}"#);
+            let row = |code: &str, url| {
+                format!(r#"{{"term":"1271","courses":"{code}","title":"T","url":"/viewer/view/{url}"}}"#)
+            };
             let body = match path {
-                "/viewer/api/search/?q=" | "/viewer/api/search/?q=PHYS%20121" | "/viewer/api/search/?q=STAT%20230" => "[]".to_owned(),
+                "/viewer/api/search/?q=" | "/viewer/api/search/?q=PHYS%20121" | "/viewer/api/search/?q=STAT%20230" => {
+                    "[]".to_owned()
+                }
                 "/viewer/api/search/?q=CS%20136" => format!("[{}]", row("CS 136", "a1")),
                 "/viewer/api/search/?q=MATH%20138" => format!("[{},{}]", row("MATH 138", "b1"), row("MATH 138", "b2")),
                 "/viewer/view/a1" => include_str!("../../fixtures/outline.html").replace("Fall 2026", "Winter 2027"),
@@ -626,25 +774,32 @@ mod tests {
             };
             response("200 OK", "", &body)
         });
-        let names = ["CS 136 (Winter 2027)", "MATH 138 (Winter 2027)", "PHYS 121 (Winter 2027)"];
-        let c = run_with(&server(|_| None), &outlines, Some(&crowdmark(&names)), winter(), &[]).await.unwrap();
+        let names = [
+            "CS 136 (Winter 2027)",
+            "MATH 138 (Winter 2027)",
+            "PHYS 121 (Winter 2027)",
+        ];
+        let c = run_with(&server(|_| None), &outlines, Some(&crowdmark(&names)), winter(), &[])
+            .await
+            .unwrap();
         let shown: Vec<_> = c.courses.iter().map(|r| (r.course.as_str(), r.outline)).collect();
-        assert_eq!(shown, [
-            ("CS 136", OutlineState::Read { found: 5, undated: 5 }),
-            ("STAT 230", OutlineState::Missing),
-            // Nothing says which one is the student's.
-            ("MATH 138", OutlineState::Several(2)),
-            ("PHYS 121", OutlineState::Missing),
-        ]);
+        assert_eq!(
+            shown,
+            [
+                ("CS 136", OutlineState::Read { found: 5, undated: 5 }),
+                ("STAT 230", OutlineState::Missing),
+                // Nothing says which one is the student's.
+                ("MATH 138", OutlineState::Several(2)),
+                ("PHYS 121", OutlineState::Missing),
+            ]
+        );
         assert_eq!(c.courses[0].found, 1, "LEARN is still read for these courses");
         assert!(c.hidden.is_empty());
     }
 
     #[tokio::test]
     async fn half_a_course_can_fail() {
-        let server = server(|path| {
-            path.contains("/12/quizzes/").then(|| response("403 Forbidden", "", ""))
-        });
+        let server = server(|path| path.contains("/12/quizzes/").then(|| response("403 Forbidden", "", "")));
         let c = run(&server, &[]).await.unwrap();
         assert_eq!(c.courses[0].problems, []);
         assert_eq!(c.courses[1].problems, [trouble(Part::Quizzes, Problem::Refused)]);
@@ -672,12 +827,8 @@ mod tests {
     #[tokio::test]
     async fn no_course_list_means_no_check() {
         // Refused with a working session, then without one.
-        for (refused, expected) in
-            [("/enrollments/", Problem::Blocked), ("/lp/", Problem::SignedOut)]
-        {
-            let server = server(move |path| {
-                path.contains(refused).then(|| response("403 Forbidden", "", ""))
-            });
+        for (refused, expected) in [("/enrollments/", Problem::Blocked), ("/lp/", Problem::SignedOut)] {
+            let server = server(move |path| path.contains(refused).then(|| response("403 Forbidden", "", "")));
             assert_eq!(run(&server, &[]).await, Err(expected));
         }
     }
@@ -685,7 +836,9 @@ mod tests {
     #[tokio::test]
     async fn crowdmark_failing_does_not_lose_learn() {
         let other = TestServer::start(|_| response("401 Unauthorized", "", ""));
-        let c = run_with(&server(|_| None), &outlines(), Some(&other), winter(), &[]).await.unwrap();
+        let c = run_with(&server(|_| None), &outlines(), Some(&other), winter(), &[])
+            .await
+            .unwrap();
         assert_eq!(c.deadlines.len(), 2);
         assert_eq!(c.problems, [trouble(Part::Crowdmark, Problem::SignedOut)]);
     }
@@ -703,7 +856,9 @@ mod tests {
             crowdmark: None,
             odyssey: Some((&odyssey, &odyssey_base)),
         };
-        check(&sites, winter(), &Choices::new(), &[], now(), |_| ()).await.unwrap()
+        check(&sites, winter(), &Choices::new(), &[], now(), |_| ())
+            .await
+            .unwrap()
     }
 
     #[tokio::test]
@@ -715,7 +870,12 @@ mod tests {
              <tr><td>CS 135 Final</td><td>2026-12-10 09:00–11:30</td><td>ABC 123</td><td>A-1</td></tr>",
         )
         .await;
-        let exams: Vec<_> = c.deadlines.iter().filter(|d| d.sitting.is_some()).map(|d| d.title.as_str()).collect();
+        let exams: Vec<_> = c
+            .deadlines
+            .iter()
+            .filter(|d| d.sitting.is_some())
+            .map(|d| d.title.as_str())
+            .collect();
         assert_eq!(exams, ["Midterm", "Final"]);
         assert_eq!(c.problems, []);
     }
@@ -731,12 +891,31 @@ mod tests {
         )
         .await;
         let all = crate::merge::merge(c.deadlines, c.outlines);
-        let finals: Vec<_> = all.iter().filter(|m| m.deadline.title.contains("Final")).map(|m| &m.deadline).collect();
-        let short = |d: &Deadline| (d.course.clone(), d.due_at.unwrap().to_rfc3339(), d.sitting.as_ref().and_then(|s| s.room.clone()), d.weight.clone());
-        assert_eq!(finals.into_iter().map(short).collect::<Vec<_>>(), [
-            ("CS 136".into(), "2027-04-14T20:00:00+00:00".into(), Some("PAC 7".into()), Some("44% (in-person)".into())),
-            ("STAT 230".into(), "2027-04-21T23:30:00+00:00".into(), None, None),
-        ]);
+        let finals: Vec<_> = all
+            .iter()
+            .filter(|m| m.deadline.title.contains("Final"))
+            .map(|m| &m.deadline)
+            .collect();
+        let short = |d: &Deadline| {
+            (
+                d.course.clone(),
+                d.due_at.unwrap().to_rfc3339(),
+                d.sitting.as_ref().and_then(|s| s.room.clone()),
+                d.weight.clone(),
+            )
+        };
+        assert_eq!(
+            finals.into_iter().map(short).collect::<Vec<_>>(),
+            [
+                (
+                    "CS 136".into(),
+                    "2027-04-14T20:00:00+00:00".into(),
+                    Some("PAC 7".into()),
+                    Some("44% (in-person)".into())
+                ),
+                ("STAT 230".into(), "2027-04-21T23:30:00+00:00".into(), None, None),
+            ]
+        );
     }
 
     #[tokio::test]
@@ -749,15 +928,24 @@ mod tests {
     #[tokio::test]
     async fn a_course_that_was_read_is_not_read_again() {
         let learn = server(|path| {
-            assert!(!path.contains("/12/dropbox/") && !path.contains("/12/quizzes/"), "{path}");
+            assert!(
+                !path.contains("/12/dropbox/") && !path.contains("/12/quizzes/"),
+                "{path}"
+            );
             None
         });
         let outlines = outlines();
         let (outline, outline_base) = client(&outlines);
-        let sites =
-            Sites { learn: &learn_at(&learn), outline: (&outline, &outline_base), crowdmark: None, odyssey: None };
+        let sites = Sites {
+            learn: &learn_at(&learn),
+            outline: (&outline, &outline_base),
+            crowdmark: None,
+            odyssey: None,
+        };
         let already = ["1271 STAT 230".to_owned()];
-        let c = check(&sites, winter(), &Choices::new(), &already, now(), |_| ()).await.unwrap();
+        let c = check(&sites, winter(), &Choices::new(), &already, now(), |_| ())
+            .await
+            .unwrap();
         assert_eq!(c.read, ["1271 CS 136"]);
         assert!(c.hidden.is_empty());
         assert!(c.deadlines.iter().all(|d| d.course == "CS 136"));
@@ -766,9 +954,17 @@ mod tests {
 
     #[tokio::test]
     async fn a_course_with_a_problem_does_not_count_as_read() {
-        let c = run(&server(|p| p.contains("/12/quizzes/").then(|| response("403 Forbidden", "", ""))), &[]).await;
+        let c = run(
+            &server(|p| p.contains("/12/quizzes/").then(|| response("403 Forbidden", "", ""))),
+            &[],
+        )
+        .await;
         assert_eq!(c.unwrap().read, ["1271 CS 136"]);
-        let c = run(&server(|p| p.contains("/calendar/").then(|| response("403 Forbidden", "", ""))), &[]).await;
+        let c = run(
+            &server(|p| p.contains("/calendar/").then(|| response("403 Forbidden", "", ""))),
+            &[],
+        )
+        .await;
         assert!(c.unwrap().read.is_empty(), "the calendar is for every course");
     }
 }

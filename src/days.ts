@@ -5,8 +5,13 @@ export type When = { day: string; time: string | null; until: string | null };
 export type Now = { day: string; minute: number };
 
 const TORONTO = new Intl.DateTimeFormat("en-US", {
-  timeZone: "America/Toronto", hourCycle: "h23",
-  year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit",
+  timeZone: "America/Toronto",
+  hourCycle: "h23",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
 });
 
 export function inWaterloo(at: Date): Now {

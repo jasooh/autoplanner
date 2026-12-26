@@ -7,10 +7,23 @@ import { on, settled, startBench, type Bench, type Item, type Sites } from "./be
 
 export let b: Bench, page: Page;
 let wrong: string[][] = [];
-before(async () => { b = await startBench(); }, { timeout: 300_000 });
+before(
+  async () => {
+    b = await startBench();
+  },
+  { timeout: 300_000 },
+);
 after(() => b?.stop());
 // Whatever a test is about, nothing may fail or be blocked on the way.
-afterEach(async () => { const w = wrong; wrong = []; await page?.context().close().catch(() => {}); assert.deepEqual(w.flat(), []); });
+afterEach(async () => {
+  const w = wrong;
+  wrong = [];
+  await page
+    ?.context()
+    .close()
+    .catch(() => {});
+  assert.deepEqual(w.flat(), []);
+});
 
 type Look = Parameters<Bench["open"]>[0];
 export async function start(sites: Sites, look?: Look, toured = true) {
@@ -29,13 +42,24 @@ export async function reopen(look?: Look) {
   return page;
 }
 export const entry = async (title: string) => (await b.call("saved")).entries.find((e) => e.title === title) as Entry;
-export const row = (title: string) => page.locator(".page:not(.leaving) #list .rows [data-id]", { has: page.locator(`strong:text-is("${title}")`) });
+export const row = (title: string) =>
+  page.locator(".page:not(.leaving) #list .rows [data-id]", { has: page.locator(`strong:text-is("${title}")`) });
 export const side = () => page.locator(".page:not(.leaving) main > .detail");
 export const click = (what: string) => page.click(what);
 export const text = async (what: string) => (await page.locator(what).allInnerTexts()).join(" | ").replace(/\s+/g, " ").trim();
 export const has = async (what: string, words: string | RegExp) => {
   const wanted = typeof words === "string" ? new RegExp(words.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")) : words;
-  await page.waitForFunction(([w, r, f]) => new RegExp(r, f).test([...document.querySelectorAll<HTMLElement>(w)].map((n) => n.innerText).join(" | ").replace(/\s+/g, " ")), [what, wanted.source, wanted.flags] as const)
+  await page
+    .waitForFunction(
+      ([w, r, f]) =>
+        new RegExp(r, f).test(
+          [...document.querySelectorAll<HTMLElement>(w)]
+            .map((n) => n.innerText)
+            .join(" | ")
+            .replace(/\s+/g, " "),
+        ),
+      [what, wanted.source, wanted.flags] as const,
+    )
     .catch(async () => assert.match(await text(what), wanted));
 };
 export const lacks = async (what: string, words: RegExp) => assert.doesNotMatch(await text(what), words);
@@ -47,8 +71,12 @@ export const check = async (sites?: Sites) => {
   await page.waitForSelector(".checking .leaf.end:not(.leaving)");
   await settled(page);
 };
-export const shut = () => page.evaluate(() => document.querySelectorAll<HTMLElement>(".picker:popover-open").forEach((x) => x.hidePopover()));
-export const one = (when: string, more: Partial<Item> = {}): Sites => ({ courses: ["CS 136", "STAT 230"], items: [{ source: "LearnDropbox", course: "CS 136", title: "Essay", when: on(when), ...more }] });
+export const shut = () =>
+  page.evaluate(() => document.querySelectorAll<HTMLElement>(".picker:popover-open").forEach((x) => x.hidePopover()));
+export const one = (when: string, more: Partial<Item> = {}): Sites => ({
+  courses: ["CS 136", "STAT 230"],
+  items: [{ source: "LearnDropbox", course: "CS 136", title: "Essay", when: on(when), ...more }],
+});
 export const extend = async (day: string, how: "yes" | "ask" = "yes") => {
   await side().locator("[data-extend]").click();
   await click(`.extend [data-to="${day}"]`);

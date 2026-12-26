@@ -40,11 +40,14 @@ struct Row {
 
 impl Row {
     fn listed(self) -> Result<Listed, Problem> {
-        static PATH: LazyLock<Regex> =
-            LazyLock::new(|| Regex::new(r"^/viewer/view/[A-Za-z0-9-]+/?$").unwrap());
+        static PATH: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^/viewer/view/[A-Za-z0-9-]+/?$").unwrap());
         let codes = course_codes(&self.courses);
         Ok(Listed {
-            codes: if codes.is_empty() { vec![self.courses.trim().to_owned()] } else { codes },
+            codes: if codes.is_empty() {
+                vec![self.courses.trim().to_owned()]
+            } else {
+                codes
+            },
             title: self.title.unwrap_or_default().trim().to_owned(),
             term: Term::from_code(&self.term).ok_or(Problem::Unreadable)?,
             path: self.url.filter(|u| PATH.is_match(u)),
@@ -75,17 +78,16 @@ pub async fn signed_in(access: &Access, base: &Url) -> Result<(), Problem> {
 
 /// Looks up one course in one semester, by any of its codes. More than one
 /// answer means that its sections have different outlines.
-pub async fn find(
-    access: &Access,
-    base: &Url,
-    codes: &[String],
-    term: Term,
-) -> Result<Vec<Listed>, Problem> {
+pub async fn find(access: &Access, base: &Url, codes: &[String], term: Term) -> Result<Vec<Listed>, Problem> {
     let is_code = |c: &&String| course_codes(c) == [(*c).clone()];
     for code in codes.iter().filter(is_code) {
         let mut found: Vec<Listed> = vec![];
         // The search is loose, so other courses and semesters come too.
-        for l in search(access, base, code).await?.into_iter().filter_map(|r| r.listed().ok()) {
+        for l in search(access, base, code)
+            .await?
+            .into_iter()
+            .filter_map(|r| r.listed().ok())
+        {
             let same = l.term == term && l.path.is_some() && l.codes.contains(code);
             if same && !found.iter().any(|f| f.path == l.path) {
                 found.push(l);
@@ -103,12 +105,7 @@ pub async fn page(access: &Access, base: &Url, path: &str) -> Result<String, Pro
 }
 
 /// Reads one outline. `Ok(None)` means it gives no dates or marks.
-pub async fn read(
-    access: &Access,
-    base: &Url,
-    path: &str,
-    term: Term,
-) -> Result<Option<Outline>, Problem> {
+pub async fn read(access: &Access, base: &Url, path: &str, term: Term) -> Result<Option<Outline>, Problem> {
     match parse_outline(&page(access, base, path).await?) {
         Ok(outline) if outline.term == term.name() => Ok(Some(outline)),
         Err(OutlineProblem::NoDates) => Ok(None),
@@ -131,22 +128,29 @@ mod tests {
     async fn lists_the_students_courses() {
         let server = TestServer::start(|path| {
             assert_eq!(path, "/viewer/api/search/?q=");
-            response("200 OK", "", r#"[
+            response(
+                "200 OK",
+                "",
+                r#"[
                 {"term":"1271","courses":"CS 343, SE 343","sections":"001","title":"Concurrency",
                  "url":"/viewer/view/nc7p8w","instructors":["Made Up"]},
                 {"term":"1269","courses":"SE 380","title":"Control","url":null},
                 {"term":"1269","courses":"SE 390","title":"Design","url":"https://evil.example/viewer/view/a1"},
                 {"term":"1269","courses":"SE 464","title":"Software","url":"/viewer/view/../../oidc/logout/"}
-            ]"#)
+            ]"#,
+            )
         });
         let (access, base) = client(&server);
         let found = list(&access, &base).await.unwrap();
-        assert_eq!(found[0], Listed {
-            codes: vec!["CS 343".into(), "SE 343".into()],
-            title: "Concurrency".into(),
-            term: term("1271"),
-            path: Some("/viewer/view/nc7p8w".into()),
-        });
+        assert_eq!(
+            found[0],
+            Listed {
+                codes: vec!["CS 343".into(), "SE 343".into()],
+                title: "Concurrency".into(),
+                term: term("1271"),
+                path: Some("/viewer/view/nc7p8w".into()),
+            }
+        );
         let paths: Vec<_> = found[1..].iter().map(|l| l.path.as_deref()).collect();
         assert_eq!(paths, [None; 3], "only this site's outline pages are opened");
     }
@@ -155,19 +159,26 @@ mod tests {
     async fn outlines_are_found_by_course_and_semester() {
         let server = TestServer::start(|path| match path {
             "/viewer/api/search/?q=SE%20212" => response("200 OK", "", "[]"),
-            "/viewer/api/search/?q=CS%20212" => response("200 OK", "", r#"[
+            "/viewer/api/search/?q=CS%20212" => response(
+                "200 OK",
+                "",
+                r#"[
                 {"term":"1269","courses":"CS 212, SE 212","title":"Logic","url":"/viewer/view/a1"},
                 {"term":"1271","courses":"CS 212","title":"Logic","url":"/viewer/view/a2"},
                 {"term":"1269","courses":"CS 212E","title":"Other","url":"/viewer/view/a3"},
                 {"term":"TBD","courses":"CS 212","url":"/viewer/view/a4"},
                 {"term":"1269","courses":"CS 212","title":"No page","url":null}
-            ]"#),
+            ]"#,
+            ),
             _ => panic!("{path}"),
         });
         let (access, base) = client(&server);
         let codes = ["SE 212".to_owned(), "CS 212".to_owned()];
         let found = find(&access, &base, &codes, term("1269")).await.unwrap();
-        assert_eq!(found.iter().map(|l| l.path.as_deref()).collect::<Vec<_>>(), [Some("/viewer/view/a1")]);
+        assert_eq!(
+            found.iter().map(|l| l.path.as_deref()).collect::<Vec<_>>(),
+            [Some("/viewer/view/a1")]
+        );
     }
 
     #[tokio::test]
@@ -176,21 +187,26 @@ mod tests {
         let server = TestServer::start(move |_| response("200 OK", "", shell));
         let (access, base) = client(&server);
         assert_eq!(list(&access, &base).await, Err(Problem::SignedOut));
-        assert_eq!(read(&access, &base, "/viewer/view/a", term("1269")).await, Err(Problem::SignedOut));
+        assert_eq!(
+            read(&access, &base, "/viewer/view/a", term("1269")).await,
+            Err(Problem::SignedOut)
+        );
     }
 
     #[tokio::test]
     async fn an_empty_list_alone_does_not_prove_a_sign_in() {
         let row = r#"[{"term":"1269","courses":"CS 135","title":"","url":null}]"#;
-        let (inside, outside) = (r#"<a href="/oidc/logout/">Log Out</a>"#, r#"<a href="/oidc/login/">Log In</a>"#);
+        let (inside, outside) = (
+            r#"<a href="/oidc/logout/">Log Out</a>"#,
+            r#"<a href="/oidc/login/">Log In</a>"#,
+        );
         for (list, front, expected) in [
             (row, outside, Ok(())),
             ("[]", inside, Ok(())),
             ("[]", outside, Err(Problem::SignedOut)),
         ] {
-            let server = TestServer::start(move |path| {
-                response("200 OK", "", if path == "/viewer/" { front } else { list })
-            });
+            let server =
+                TestServer::start(move |path| response("200 OK", "", if path == "/viewer/" { front } else { list }));
             let (access, base) = client(&server);
             assert_eq!(signed_in(&access, &base).await, expected, "{list} {front}");
         }
@@ -199,9 +215,15 @@ mod tests {
     #[tokio::test]
     async fn failures_are_never_an_empty_list() {
         for (reply, expected) in [
-            (response("302 Found", "Location: https://sso.example/login\r\n", ""), Problem::SignedOut),
+            (
+                response("302 Found", "Location: https://sso.example/login\r\n", ""),
+                Problem::SignedOut,
+            ),
             (response("403 Forbidden", "", ""), Problem::Refused),
-            (response("200 OK", "", r#"[{"term":"soon","courses":"CS 1","title":""}]"#), Problem::Unreadable),
+            (
+                response("200 OK", "", r#"[{"term":"soon","courses":"CS 1","title":""}]"#),
+                Problem::Unreadable,
+            ),
             (response("200 OK", "", "{}"), Problem::Unreadable),
         ] {
             let server = TestServer::start(move |_| reply.clone());
@@ -218,7 +240,10 @@ mod tests {
         });
         let (access, base) = client(&server);
         assert_eq!(list(&access, &base).await, Err(Problem::SignedOut));
-        assert_eq!(read(&access, &base, "/viewer/view/a", term("1269")).await, Err(Problem::SignedOut));
+        assert_eq!(
+            read(&access, &base, "/viewer/view/a", term("1269")).await,
+            Err(Problem::SignedOut)
+        );
     }
 
     #[tokio::test]

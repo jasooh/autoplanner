@@ -14,15 +14,26 @@ export function move(what: string, from: Keyframe, ms = 190) {
 /** Changes a page, then moves the old one off it. Going back runs in reverse. */
 export function turn(what: string, change: () => void, back = false) {
   $$(".leaving").forEach((n) => n.remove());
-  $$(".turning").forEach((n) => { n.classList.remove("turning"); n.style.minHeight = ""; });
-  const now = $(what), was = now.getBoundingClientRect(), old = now.cloneNode(true) as HTMLElement;
+  $$(".turning").forEach((n) => {
+    n.classList.remove("turning");
+    n.style.minHeight = "";
+  });
+  const now = $(what),
+    was = now.getBoundingClientRect(),
+    old = now.cloneNode(true) as HTMLElement;
   change();
-  const page = $(what), stage = page.parentElement!;
+  const page = $(what),
+    stage = page.parentElement!;
   if (still.matches) return;
   const at = stage.getBoundingClientRect();
   old.classList.add("leaving");
   old.inert = true;
-  Object.assign(old.style, { left: `${was.left - at.left}px`, top: `${was.top - at.top}px`, width: `${was.width}px`, zIndex: back ? 0 : 2 });
+  Object.assign(old.style, {
+    left: `${was.left - at.left}px`,
+    top: `${was.top - at.top}px`,
+    width: `${was.width}px`,
+    zIndex: back ? 0 : 2,
+  });
   stage.classList.add("turning");
   stage.append(old);
   page.classList.add("arriving");
@@ -30,20 +41,34 @@ export function turn(what: string, change: () => void, back = false) {
   // Both pages lie flat. The upper one is uncovered or covered from its right
   // edge, and a soft fold follows that edge like a turning leaf.
   const [upper, under] = back ? [page, old] : [old, page];
-  const timing: KeyframeAnimationOptions = { duration: 230, easing: "cubic-bezier(.45, .05, .35, 1)", direction: back ? "reverse" : "normal", fill: "both" };
+  const timing: KeyframeAnimationOptions = {
+    duration: 230,
+    easing: "cubic-bezier(.45, .05, .35, 1)",
+    direction: back ? "reverse" : "normal",
+    fill: "both",
+  };
   const fold = document.createElement("div");
   fold.className = "leaving fold";
-  const end = was.width, wide = Math.min(90, end * 0.12);
-  Object.assign(fold.style, { left: old.style.left, top: old.style.top, width: `${wide}px`, height: `${Math.max(old.offsetHeight, page.offsetHeight)}px` });
+  const end = was.width,
+    wide = Math.min(90, end * 0.12);
+  Object.assign(fold.style, {
+    left: old.style.left,
+    top: old.style.top,
+    width: `${wide}px`,
+    height: `${Math.max(old.offsetHeight, page.offsetHeight)}px`,
+  });
   stage.append(fold);
   const runs = [
     upper.animate({ clipPath: ["inset(0)", "inset(0 100% 0 0)"] }, timing),
     under.animate({ clipPath: ["inset(0 0 0 100%)", "inset(0)"] }, timing),
-    fold.animate([
-      { transform: `translateX(${end}px) scaleX(0)` },
-      { transform: `translateX(${end / 2 - wide}px) scaleX(1)`, offset: 0.5 },
-      { transform: "translateX(0) scaleX(0)" },
-    ], timing),
+    fold.animate(
+      [
+        { transform: `translateX(${end}px) scaleX(0)` },
+        { transform: `translateX(${end / 2 - wide}px) scaleX(1)`, offset: 0.5 },
+        { transform: "translateX(0) scaleX(0)" },
+      ],
+      timing,
+    ),
   ];
   Promise.allSettled(runs.map((r) => r.finished)).then(() => {
     runs.forEach((r) => r.cancel());
@@ -66,7 +91,8 @@ export function slide(before: Map<string, number>, scrolled = 0, skip?: string):
   if (still.matches) return [];
   const now = places();
   return $$("#list > h2, #list > ul > li").flatMap((n) => {
-    const key = rowKey(n), moved = (before.get(key) ?? NaN) - now.get(key)! + scrolled;
+    const key = rowKey(n),
+      moved = (before.get(key) ?? NaN) - now.get(key)! + scrolled;
     if (key === skip || !(Math.abs(moved) > 0.5)) return [];
     return [n.animate([{ transform: `translateY(${moved}px)` }, {}], { duration: 260, easing: "cubic-bezier(.2, .7, .2, 1)" })];
   });
@@ -88,7 +114,8 @@ export function beside(box: HTMLElement, at: Where) {
   place(box);
 }
 function place(box: HTMLElement) {
-  const at = pinned.get(box)!.getBoundingClientRect(), high = box.offsetHeight;
+  const at = pinned.get(box)!.getBoundingClientRect(),
+    high = box.offsetHeight;
   box.style.left = `${inside(at.left, box.offsetWidth, innerWidth)}px`;
   box.style.top = `${inside(at.bottom + 6 + high > innerHeight ? at.top - high - 6 : at.bottom + 6, high, innerHeight)}px`;
 }

@@ -35,7 +35,8 @@ test("a chosen date is asked about again when a site moves it", async () => {
 });
 
 test("the list of questions stays short, and the words show once one is open", async () => {
-  const says = "Week 6 (Feb 8 to 12), bring two copies of your draft to class and give one to your partner, who reads it before the next class and writes a page about it. Drafts are not graded, but they count for taking part.";
+  const says =
+    "Week 6 (Feb 8 to 12), bring two copies of your draft to class and give one to your partner, who reads it before the next class and writes a page about it. Drafts are not graded, but they count for taking part.";
   const sites = semester();
   sites.items.find((i) => i.title === "Essay draft")!.says = says;
   await start(sites);
@@ -43,7 +44,8 @@ test("the list of questions stays short, and the words show once one is open", a
   await lacks("#attention .waiting", /says|bring two copies|Field trip form due the week/);
   await has("#attention .waiting", "Essay draft No date");
   await has("#attention .waiting", "Lab 5 Two dates");
-  for (const h of await page.locator("#attention .waiting li").evaluateAll((all) => all.map((n) => n.getBoundingClientRect().height))) assert.ok(h < 72, `${h}px high`);
+  for (const h of await page.locator("#attention .waiting li").evaluateAll((all) => all.map((n) => n.getBoundingClientRect().height)))
+    assert.ok(h < 72, `${h}px high`);
   await page.locator("[data-at]", { hasText: "Essay draft" }).click();
   await has("#attention .says", "Week 6 (Feb 8 to 12)");
   await has("#attention .says mark", "Feb 8 to 12");
@@ -68,7 +70,14 @@ test("the days to choose from flash, and stand out without motion too", async ()
   await settled(page);
   await page.locator("[data-at]", { hasText: "Essay draft" }).click();
   await settled(page);
-  const look = (what: string) => page.locator(what).first().evaluate((n) => { const s = getComputedStyle(n); return [s.animationName, s.outlineStyle, s.outlineWidth]; });
+  const look = (what: string) =>
+    page
+      .locator(what)
+      .first()
+      .evaluate((n) => {
+        const s = getComputedStyle(n);
+        return [s.animationName, s.outlineStyle, s.outlineWidth];
+      });
   assert.deepEqual(await look("#attention .hint .cover"), ["flash", "solid", "3px"]);
   assert.equal((await look("#attention td:not(.hint) .cover"))[0], "none");
   await click('[data-answer="2027-02-10"]');
@@ -97,7 +106,9 @@ test("a day can be chosen with the keyboard", async () => {
   const at = () => page.evaluate(() => (document.activeElement as HTMLElement).dataset.answer);
   assert.equal(await at(), "2027-02-08", "the first day it may be");
   await page.keyboard.press("ArrowRight");
-  await page.keyboard.press("ArrowDown"); await page.keyboard.press("ArrowDown"); await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("ArrowDown");
   assert.equal(await at(), "2027-03-02");
   await has("#attention .month", "March 2027");
   await page.keyboard.press("PageUp");
@@ -110,9 +121,14 @@ test("a day can be chosen with the keyboard", async () => {
 });
 
 test("what is on the calendar already isn't asked about, but can be", async () => {
-  await start({ courses: ["CS 136"], items: [
-    { source: "LearnDropbox", course: "CS 136", title: "Lab 2: Sensors", when: on("02-05 23:59") },
-    { source: "Outline", course: "CS 136", title: "Lab 2" }], lines: { "CS 136": ["Hand in lab 2 on Feb 5"] } });
+  await start({
+    courses: ["CS 136"],
+    items: [
+      { source: "LearnDropbox", course: "CS 136", title: "Lab 2: Sensors", when: on("02-05 23:59") },
+      { source: "Outline", course: "CS 136", title: "Lab 2" },
+    ],
+    lines: { "CS 136": ["Hand in lab 2 on Feb 5"] },
+  });
   assert.ok(await page.locator("#tab-attention b").isHidden());
   await click("#tab-attention");
   await has("#attention h2", "Nothing needs a date");
@@ -215,7 +231,9 @@ test("picking her section settles the classes on the calendar", async () => {
 test("news waits while she is typing, and shows after", async () => {
   await start(one("02-05 23:59"));
   await b.call("bench_sites", one("02-09 23:59"));
-  await page.evaluate(() => { (window as any).fake.slow = 150; });
+  await page.evaluate(() => {
+    (window as any).fake.slow = 150;
+  });
   await click("#check");
   await shut();
   await click('[data-piece="title"]');
@@ -229,7 +247,11 @@ test("news waits while she is typing, and shows after", async () => {
 
 test("a class that fails is named, keeps its work, and can be tried again", async () => {
   await start(semester());
-  await check({ ...semester(), items: semester().items.filter((i) => i.course !== "CS 136"), failing: { "CS 136": [{ part: "Assignments", problem: "Down" }] } });
+  await check({
+    ...semester(),
+    items: semester().items.filter((i) => i.course !== "CS 136"),
+    failing: { "CS 136": [{ part: "Assignments", problem: "Down" }] },
+  });
   await has(".checking", "CS 136 LEARN couldn't be read");
   await shut();
   await has("#list", "Assignment 3");
@@ -244,30 +266,40 @@ test("a class that fails is named, keeps its work, and can be tried again", asyn
 
 test("closing LEARN's window checks nothing and keeps everything", async () => {
   await start(semester());
-  await page.evaluate(() => { (window as any).fake.signIn.learn = false; });
+  await page.evaluate(() => {
+    (window as any).fake.signIn.learn = false;
+  });
   await check();
   await has(".checking", "Not signed in Nothing was checked, and nothing changed.");
   await shut();
   await has(".top [role=status]", "Couldn't check");
   await has("#list", "Assignment 3");
-  await page.evaluate(() => { (window as any).fake.signIn = { crowdmark: false }; });
+  await page.evaluate(() => {
+    (window as any).fake.signIn = { crowdmark: false };
+  });
   await check();
   await has(".checking", "Nothing changed");
 });
 
 test("being offline says so, and the button works again", async () => {
   await start(semester());
-  await page.evaluate(() => { (window as any).fake.fail = { check: { reason: "Problem", detail: "Offline" } }; });
+  await page.evaluate(() => {
+    (window as any).fake.fail = { check: { reason: "Problem", detail: "Offline" } };
+  });
   await check();
   await has(".checking", "Couldn't check LEARN couldn't be reached.");
-  await page.evaluate(() => { (window as any).fake.fail = {}; });
+  await page.evaluate(() => {
+    (window as any).fake.fail = {};
+  });
   await click(".checking [data-again]");
   await has(".checking", "Nothing changed");
 });
 
 test("another student's account never mixes with her planner", async () => {
   await start(semester());
-  await page.evaluate(() => { (window as any).fake.fail = { check: { reason: "DifferentStudent", detail: "Someone Else" } }; });
+  await page.evaluate(() => {
+    (window as any).fake.fail = { check: { reason: "DifferentStudent", detail: "Someone Else" } };
+  });
   await click("#check");
   await has("#setup", "You're signed in as Someone Else");
   await click('[data-does="keep"]');
@@ -276,10 +308,13 @@ test("another student's account never mixes with her planner", async () => {
 });
 
 test("while two sites disagree, neither one is named as where the date is from", async () => {
-  await start({ courses: ["PLAN 103"], items: [
-    { source: "LearnDropbox", course: "PLAN 103", title: "Policy brief", when: on("02-12 23:59") },
-    { source: "Outline", course: "PLAN 103", title: "Policy brief", when: on("02-10") },
-  ] });
+  await start({
+    courses: ["PLAN 103"],
+    items: [
+      { source: "LearnDropbox", course: "PLAN 103", title: "Policy brief", when: on("02-12 23:59") },
+      { source: "Outline", course: "PLAN 103", title: "Policy brief", when: on("02-10") },
+    ],
+  });
   await row("Policy brief").click();
   await has("main > .detail", "LEARN says");
   await has("main > .detail", "Outline says");

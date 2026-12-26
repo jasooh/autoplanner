@@ -33,7 +33,9 @@ impl TestServer {
 
     /// The headers of the next request, lowercased.
     pub fn next_request(&self) -> String {
-        self.requests.recv_timeout(std::time::Duration::from_secs(5)).expect("no request arrived")
+        self.requests
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .expect("no request arrived")
     }
 }
 

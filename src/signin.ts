@@ -27,7 +27,9 @@ export async function signInAll(crowdmark: boolean, pages: Pages): Promise<boole
     pages.start(site);
     // An earlier sign-in often still works, and then no window opens.
     let stop = () => {};
-    const timer = setTimeout(() => { stop = pages.waiting(site); }, 1500);
+    const timer = setTimeout(() => {
+      stop = pages.waiting(site);
+    }, 1500);
     let ok = false;
     try {
       ok = await invoke<boolean>("sign_in", { site: site.toLowerCase() });

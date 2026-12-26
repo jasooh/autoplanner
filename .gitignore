@@ -6,14 +6,6 @@ dist/
 src-tauri/target/
 src-tauri/gen/
 
-# Python (outline parser, later)
-__pycache__/
-*.pyc
-.venv/
-.pytest_cache/
-build/
-*.spec
-
 # Local databases
 *.sqlite
 *.sqlite3

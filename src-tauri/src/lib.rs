@@ -1,26 +1,25 @@
-pub mod access;
-pub mod category;
-pub mod check;
-pub mod courses;
-pub mod crowdmark;
+mod access;
+mod category;
+mod check;
+mod courses;
+mod crowdmark;
 mod debug;
-pub mod feed;
-pub mod learn;
-pub mod lessons;
-pub mod merge;
-pub mod noted;
+mod learn;
+mod lessons;
+mod merge;
+mod noted;
 mod odyssey;
-pub mod outline;
-pub mod outline_site;
-pub mod own;
-pub mod session;
-pub mod sign_in;
-pub mod store;
-pub mod suggest;
-pub mod term;
+mod outline;
+mod outline_site;
+mod own;
+mod session;
+mod sign_in;
+mod store;
+mod suggest;
+mod term;
 #[cfg(test)]
 mod test_server;
-pub mod types;
+mod types;
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -235,7 +234,12 @@ struct Shelf {
 impl Shelf {
     fn read(db: &Connection, term: Term) -> Result<Shelf, Failure> {
         let code = term.code();
-        Ok(Shelf { term, items: store::load(db, &code)?, mine: store::mine(db, &code)?, lines: json_setting(db, &of(term, LINES))? })
+        Ok(Shelf {
+            term,
+            items: store::load(db, &code)?,
+            mine: store::mine(db, &code)?,
+            lines: json_setting(db, &of(term, LINES))?,
+        })
     }
 
     fn entries(&self) -> Vec<Entry> {
@@ -247,7 +251,10 @@ fn read_saved(db: &Connection) -> Result<Saved, Failure> {
     let semester = semester(db)?;
     let mut saved = Saved {
         semester,
-        span: semester.map(|t| Span { first: t.first(), last: t.last() }),
+        span: semester.map(|t| Span {
+            first: t.first(),
+            last: t.last(),
+        }),
         courses: vec![],
         categories: vec![],
         entries: vec![],
@@ -275,8 +282,16 @@ fn read_saved(db: &Connection) -> Result<Saved, Failure> {
     saved.unread = unread(db, term)?;
 
     let listed = ticked(db, term)?.into_iter().map(|c| c.code);
-    let dated = saved.entries.iter().filter(|e| !e.gone && !category::is_key(&e.course)).map(|e| e.course.clone());
-    let all: BTreeSet<String> = listed.chain(dated).chain(saved.lessons.iter().map(|l| l.course.clone())).filter(shown).collect();
+    let dated = saved
+        .entries
+        .iter()
+        .filter(|e| !e.gone && !category::is_key(&e.course))
+        .map(|e| e.course.clone());
+    let all: BTreeSet<String> = listed
+        .chain(dated)
+        .chain(saved.lessons.iter().map(|l| l.course.clone()))
+        .filter(shown)
+        .collect();
     saved.courses = all.into_iter().collect();
 
     saved.categories = json_setting(db, CATEGORIES)?;
@@ -285,7 +300,11 @@ fn read_saved(db: &Connection) -> Result<Saved, Failure> {
         let key = c.key();
         c.holds = saved.entries.iter().filter(|e| e.course == key && !e.gone).count();
         if !c.gone {
-            saved.entries.iter_mut().filter(|e| e.course == key).for_each(|e| e.course.clone_from(&c.name));
+            saved
+                .entries
+                .iter_mut()
+                .filter(|e| e.course == key)
+                .for_each(|e| e.course.clone_from(&c.name));
         }
     }
     // What is left is in one that she deleted.
@@ -297,7 +316,10 @@ fn read_saved(db: &Connection) -> Result<Saved, Failure> {
 fn ticked(db: &Connection, term: Term) -> Result<Vec<Course>, Failure> {
     let (list, choices): (Option<CourseList>, Choices) = (json_setting(db, COURSES)?, json_setting(db, CHOICES)?);
     let courses = list.map(|l| l.courses).unwrap_or_default();
-    Ok(courses.into_iter().filter(|c| c.term.is_none_or(|t| t == term) && c.picked(&choices)).collect())
+    Ok(courses
+        .into_iter()
+        .filter(|c| c.term.is_none_or(|t| t == term) && c.picked(&choices))
+        .collect())
 }
 
 fn json_setting<T: DeserializeOwned + Default>(db: &Connection, key: &str) -> Result<T, Failure> {
@@ -312,7 +334,11 @@ fn set_json(db: &Connection, key: &str, value: &impl Serialize) -> Result<(), Fa
 
 fn unread(db: &Connection, term: Term) -> Result<Vec<String>, Failure> {
     let read: Vec<String> = json_setting(db, &of(term, READ))?;
-    Ok(ticked(db, term)?.into_iter().filter(|c| !read.contains(&c.id())).map(|c| c.code).collect())
+    Ok(ticked(db, term)?
+        .into_iter()
+        .filter(|c| !read.contains(&c.id()))
+        .map(|c| c.code)
+        .collect())
 }
 
 /// Saves the course list, unless it lacks the outline site's courses and an
@@ -364,8 +390,17 @@ fn change_category(db: &Connection, action: &category::Change) -> Result<Saved, 
 fn put(db: &Connection, term: Term, record: i64, now: Option<&Mine>, id: Option<&str>) -> Result<Done, Failure> {
     let rev = store::set_mine(db, &term.code(), record, now)?;
     let saved = read_saved(db)?;
-    let id = saved.entries.iter().find(|e| e.is_record(record)).map(|e| e.id.as_str()).or(id);
-    Ok(Done { id: id.map(Into::into), undo: Undo { id: record, rev }, saved })
+    let id = saved
+        .entries
+        .iter()
+        .find(|e| e.is_record(record))
+        .map(|e| e.id.as_str())
+        .or(id);
+    Ok(Done {
+        id: id.map(Into::into),
+        undo: Undo { id: record, rev },
+        saved,
+    })
 }
 
 fn undo_one(db: &Connection, what: Undo) -> Result<Saved, Failure> {
@@ -551,7 +586,15 @@ impl Opened {
         let outline = open(Site::Outline)?;
         let odyssey = open(Site::Odyssey)?;
         let crowdmark = with_crowdmark.then(|| open(Site::Crowdmark)).transpose()?;
-        Ok((Opened { learn, outline, crowdmark, odyssey }, user))
+        Ok((
+            Opened {
+                learn,
+                outline,
+                crowdmark,
+                odyssey,
+            },
+            user,
+        ))
     }
 
     fn sites(&self) -> Sites<'_> {
@@ -576,11 +619,7 @@ fn known_semesters(app: AppHandle) -> Result<Option<Semesters>, Failure> {
 /// Reads what the student can choose from. `replace` forgets another student's
 /// data.
 #[tauri::command]
-async fn semesters(
-    app: AppHandle,
-    running: State<'_, Running>,
-    replace: bool,
-) -> Result<Semesters, Failure> {
+async fn semesters(app: AppHandle, running: State<'_, Running>, replace: bool) -> Result<Semesters, Failure> {
     let _running = running.start()?;
     let (opened, _) = Opened::new(&app, replace).await?;
     let now = Utc::now();
@@ -607,7 +646,12 @@ fn chosen(app: &AppHandle) -> Result<(Term, Choices), Failure> {
 /// Reads the chosen semester. With `missing`, only the courses that are not
 /// saved yet, and with `only`, just that one.
 #[tauri::command]
-async fn check(app: AppHandle, running: State<'_, Running>, missing: bool, only: Option<String>) -> Result<Checked, Failure> {
+async fn check(
+    app: AppHandle,
+    running: State<'_, Running>,
+    missing: bool,
+    only: Option<String>,
+) -> Result<Checked, Failure> {
     let _running = running.start()?;
     let (opened, user) = Opened::new(&app, false).await?;
     let (term, choices) = chosen(&app)?;
@@ -615,7 +659,11 @@ async fn check(app: AppHandle, running: State<'_, Running>, missing: bool, only:
     let skip = {
         let db = database(&app)?;
         match &only {
-            Some(code) => ticked(&db, term)?.iter().filter(|c| c.code != *code).map(Course::id).collect(),
+            Some(code) => ticked(&db, term)?
+                .iter()
+                .filter(|c| c.code != *code)
+                .map(Course::id)
+                .collect(),
             None if missing => json_setting(&db, &of(term, READ))?,
             None => vec![],
         }
@@ -631,7 +679,13 @@ async fn check(app: AppHandle, running: State<'_, Running>, missing: bool, only:
 
 /// Saves a check, all of it or nothing, and says what it changed. `whole` is
 /// when it was, if it read everything.
-fn keep(db: &Connection, term: Term, user: &User, result: Check, whole: Option<DateTime<Utc>>) -> Result<Checked, Failure> {
+fn keep(
+    db: &Connection,
+    term: Term,
+    user: &User,
+    result: Check,
+    whole: Option<DateTime<Utc>>,
+) -> Result<Checked, Failure> {
     let code = term.code();
     store::atomically(db, || {
         // Someone else may have been chosen, or another semester, meanwhile.
@@ -641,8 +695,18 @@ fn keep(db: &Connection, term: Term, user: &User, result: Check, whole: Option<D
         let before = Shelf::read(db, term)?;
         set_json(db, &of(term, HIDDEN), &result.hidden)?;
         save_list(db, &result.list)?;
-        let mut read: Vec<String> = if whole.is_some() { vec![] } else { json_setting(db, &of(term, READ))? };
-        let checked = |id: &String| result.list.courses.iter().any(|c| c.id() == *id && result.courses.iter().any(|r| r.course == c.code));
+        let mut read: Vec<String> = if whole.is_some() {
+            vec![]
+        } else {
+            json_setting(db, &of(term, READ))?
+        };
+        let checked = |id: &String| {
+            result
+                .list
+                .courses
+                .iter()
+                .any(|c| c.id() == *id && result.courses.iter().any(|r| r.course == c.code))
+        };
         read.retain(|id| !checked(id));
         read.extend(result.read);
         set_json(db, &of(term, READ), &read)?;
@@ -660,7 +724,11 @@ fn keep(db: &Connection, term: Term, user: &User, result: Check, whole: Option<D
         let mut meetings: BTreeMap<String, Vec<Meeting>> = json_setting(db, &of(term, MEETINGS))?;
         meetings.extend(result.meetings);
         set_json(db, &of(term, MEETINGS), &meetings)?;
-        let mut reports: Vec<CourseReport> = if whole.is_some() { vec![] } else { json_setting(db, &of(term, REPORTS))? };
+        let mut reports: Vec<CourseReport> = if whole.is_some() {
+            vec![]
+        } else {
+            json_setting(db, &of(term, REPORTS))?
+        };
         reports.retain(|r| !result.courses.iter().any(|c| c.course == r.course));
         reports.extend(result.courses);
         reports.sort_by(|a, b| a.course.cmp(&b.course));
@@ -673,13 +741,23 @@ fn keep(db: &Connection, term: Term, user: &User, result: Check, whole: Option<D
         let saved = read_saved(db)?;
         let mut news = own::news(&before.entries(), &Shelf::read(db, term)?.entries());
         news.retain(|n| saved.entries.iter().any(|e| e.id == n.id));
-        Ok(Checked { name: user.name.clone(), news, first: before.items.is_empty(), newer: result.newer, saved })
+        Ok(Checked {
+            name: user.name.clone(),
+            news,
+            first: before.items.is_empty(),
+            newer: result.newer,
+            saved,
+        })
     })
 }
 
 #[tauri::command]
 fn include_crowdmark(app: AppHandle, include: bool) -> Result<(), Failure> {
-    Ok(store::set_setting(&database(&app)?, CROWDMARK, if include { "yes" } else { "no" })?)
+    Ok(store::set_setting(
+        &database(&app)?,
+        CROWDMARK,
+        if include { "yes" } else { "no" },
+    )?)
 }
 
 /// Forgets the sign-ins. Saved deadlines stay.
@@ -762,7 +840,10 @@ mod tests {
     }
 
     fn user(id: &str) -> User {
-        User { id: id.into(), name: "Made".into() }
+        User {
+            id: id.into(),
+            name: "Made".into(),
+        }
     }
 
     /// A database with the winter chosen.
@@ -775,12 +856,18 @@ mod tests {
 
     fn list(codes: &[&str], outline_problem: Option<session::Problem>) -> CourseList {
         CourseList {
-            courses: courses::combine(vec![], codes.iter().map(|c| outline_site::Listed {
-                codes: vec![c.to_string()],
-                title: "Made up".into(),
-                term: term("1271"),
-                path: None,
-            }).collect()),
+            courses: courses::combine(
+                vec![],
+                codes
+                    .iter()
+                    .map(|c| outline_site::Listed {
+                        codes: vec![c.to_string()],
+                        title: "Made up".into(),
+                        term: term("1271"),
+                        path: None,
+                    })
+                    .collect(),
+            ),
             outline_problem,
             crowdmark_problem: None,
             listed_at: Utc::now(),
@@ -789,7 +876,14 @@ mod tests {
 
     fn report(course: &str, outline: OutlineState, mentions: &[&str]) -> CourseReport {
         let mentions = mentions.iter().map(|m| m.to_string()).collect();
-        CourseReport { course: course.into(), on_learn: courses::OnLearn::Open, found: 0, outline, mentions, problems: vec![] }
+        CourseReport {
+            course: course.into(),
+            on_learn: courses::OnLearn::Open,
+            found: 0,
+            outline,
+            mentions,
+            problems: vec![],
+        }
     }
 
     fn read_outline() -> OutlineState {
@@ -813,23 +907,53 @@ mod tests {
 
     fn check_all(db: &Connection, due: &str) -> Checked {
         let now = "2027-02-01T12:00:00Z".parse().unwrap();
-        keep(db, term("1271"), &user("1"), result(vec![learn("1", "A3", due)]), Some(now)).unwrap()
+        keep(
+            db,
+            term("1271"),
+            &user("1"),
+            result(vec![learn("1", "A3", due)]),
+            Some(now),
+        )
+        .unwrap()
     }
 
     fn in_category(name: &str, title: &str) -> New {
-        let when = own::When { day: "2027-02-05".parse().unwrap(), time: Some("17:00".into()), until: None };
-        New { course: name.into(), title: title.into(), when, test: true, room: Some("5".into()), seat: None }
+        let when = own::When {
+            day: "2027-02-05".parse().unwrap(),
+            time: Some("17:00".into()),
+            until: None,
+        };
+        New {
+            course: name.into(),
+            title: title.into(),
+            when,
+            test: true,
+            room: Some("5".into()),
+            seat: None,
+        }
     }
 
     #[test]
     fn a_category_holds_things_that_no_check_touches() {
         let db = winter();
         check_all(&db, "2027-02-03T04:59:00Z");
-        assert!(matches!(add_one(&db, &in_category("Gym", "Buy shoes")), Err(Failure::Changed)));
+        assert!(matches!(
+            add_one(&db, &in_category("Gym", "Buy shoes")),
+            Err(Failure::Changed)
+        ));
         change_category(&db, &category::Change::Add("Gym".into())).unwrap();
         let added = add_one(&db, &in_category("Gym", "A3")).unwrap();
-        let e = added.saved.entries.iter().find(|e| e.id == *added.id.as_ref().unwrap()).unwrap().clone();
-        assert_eq!((e.course.as_str(), e.test, &e.room, e.added), ("Gym", false, &None, true));
+        let e = added
+            .saved
+            .entries
+            .iter()
+            .find(|e| e.id == *added.id.as_ref().unwrap())
+            .unwrap()
+            .clone();
+        assert_eq!(
+            (e.course.as_str(), e.test, &e.room, e.added),
+            ("Gym", false, &None, true)
+        );
         assert_eq!(added.saved.courses, ["CS 136", "STAT 230"]);
         // The class has an A3 on that very day now, which is not hers.
         let after = check_all(&db, "2027-02-05T22:00:00Z");
@@ -847,21 +971,44 @@ mod tests {
         check_all(&db, "2027-02-03T04:59:00Z");
         change_category(&db, &Change::Add("Gym".into())).unwrap();
         add_one(&db, &in_category("Gym", "Buy shoes")).unwrap();
-        let saved = change_category(&db, &Change::Rename { id: 1, name: "Sport".into() }).unwrap();
-        assert!(saved.entries.iter().any(|e| e.title == "Buy shoes" && e.course == "Sport"));
+        let saved = change_category(
+            &db,
+            &Change::Rename {
+                id: 1,
+                name: "Sport".into(),
+            },
+        )
+        .unwrap();
+        assert!(saved
+            .entries
+            .iter()
+            .any(|e| e.title == "Buy shoes" && e.course == "Sport"));
         let gone = change_category(&db, &Change::Delete(1)).unwrap();
         assert!(!gone.entries.iter().any(|e| e.title == "Buy shoes"));
-        assert_eq!((gone.categories[0].gone, gone.categories[0].holds, gone.courses.len()), (true, 1, 2));
+        assert_eq!(
+            (gone.categories[0].gone, gone.categories[0].holds, gone.courses.len()),
+            (true, 1, 2)
+        );
         // One of the same name starts empty.
         let again = change_category(&db, &Change::Add("Sport".into())).unwrap();
         assert_eq!((again.entries.len(), again.categories[1].holds), (1, 0));
-        assert!(matches!(change_category(&db, &Change::PutBack(1)), Err(Failure::NameTaken)));
+        assert!(matches!(
+            change_category(&db, &Change::PutBack(1)),
+            Err(Failure::NameTaken)
+        ));
         change_category(&db, &Change::Delete(2)).unwrap();
         assert_eq!(change_category(&db, &Change::PutBack(1)).unwrap().entries.len(), 2);
         // They are hers in every semester. What is in them is not.
         choose(&db, term("1275"), Choices::new()).unwrap();
         let spring = read_saved(&db).unwrap();
-        assert_eq!((spring.entries.len(), spring.categories[0].name.as_str(), spring.categories[0].holds), (0, "Sport", 0));
+        assert_eq!(
+            (
+                spring.entries.len(),
+                spring.categories[0].name.as_str(),
+                spring.categories[0].holds
+            ),
+            (0, "Sport", 0)
+        );
     }
 
     #[test]
@@ -871,8 +1018,18 @@ mod tests {
         add_one(&db, &in_category("Cs 136", "Buy shoes")).unwrap();
         let saved = check_all(&db, "2027-02-03T04:59:00Z").saved;
         assert_eq!(saved.categories[0].name, "Cs 136 (yours)");
-        assert_eq!(saved.entries.iter().map(|e| e.course.as_str()).collect::<BTreeSet<_>>(), ["CS 136", "Cs 136 (yours)"].into());
-        assert!(add_one(&db, &in_category("Cs 136 (yours)", "Socks")).unwrap().saved.categories[0].holds == 2);
+        assert_eq!(
+            saved.entries.iter().map(|e| e.course.as_str()).collect::<BTreeSet<_>>(),
+            ["CS 136", "Cs 136 (yours)"].into()
+        );
+        assert!(
+            add_one(&db, &in_category("Cs 136 (yours)", "Socks"))
+                .unwrap()
+                .saved
+                .categories[0]
+                .holds
+                == 2
+        );
     }
 
     fn act(db: &Connection, action: Action) -> Result<Done, Failure> {
@@ -881,7 +1038,13 @@ mod tests {
     }
 
     fn day(db: &Connection) -> String {
-        read_saved(db).unwrap().entries[0].when.as_ref().unwrap().day.format("%b %-d").to_string()
+        read_saved(db).unwrap().entries[0]
+            .when
+            .as_ref()
+            .unwrap()
+            .day
+            .format("%b %-d")
+            .to_string()
     }
 
     #[test]
@@ -920,11 +1083,15 @@ mod tests {
         assert!(matches!(undo_one(&db, done.undo), Err(Failure::Changed)));
         let first = act(&db, Action::Extend("2027-02-08".parse().unwrap())).unwrap();
         let second = act(&db, Action::Extend("2027-02-10".parse().unwrap())).unwrap();
-        assert!(matches!(undo_one(&db, first.undo), Err(Failure::Changed)), "only the last one");
+        assert!(
+            matches!(undo_one(&db, first.undo), Err(Failure::Changed)),
+            "only the last one"
+        );
         undo_one(&db, second.undo).unwrap();
         assert_eq!(day(&db), "Feb 8");
 
-        let new: New = serde_json::from_str(r#"{"course":"CS 136","title":"Read","when":{"day":"2027-02-02"}}"#).unwrap();
+        let new: New =
+            serde_json::from_str(r#"{"course":"CS 136","title":"Read","when":{"day":"2027-02-02"}}"#).unwrap();
         let added = add_one(&db, &new).unwrap();
         assert_eq!((added.saved.entries.len(), added.id), (2, Some("own/3".into())));
         assert_eq!(undo_one(&db, added.undo).unwrap().entries.len(), 1);
@@ -933,18 +1100,31 @@ mod tests {
     #[test]
     fn a_refused_change_saves_nothing() {
         let db = winter();
-        assert!(matches!(change_one(&db, "x", "", &Action::Delete), Err(Failure::Changed)));
+        assert!(matches!(
+            change_one(&db, "x", "", &Action::Delete),
+            Err(Failure::Changed)
+        ));
         check_all(&db, FEB3_LATE);
         let before = read_saved(&db).unwrap();
-        assert!(matches!(act(&db, Action::Extend("2027-05-08".parse().unwrap())), Err(Failure::BadDate)));
+        assert!(matches!(
+            act(&db, Action::Extend("2027-05-08".parse().unwrap())),
+            Err(Failure::BadDate)
+        ));
         assert!(matches!(act(&db, Action::Keep), Err(Failure::Changed)));
         let e = &before.entries[0];
-        assert!(matches!(change_one(&db, &e.id, "old", &Action::Ask("2027-02-08".parse().unwrap())), Err(Failure::Changed)));
+        assert!(matches!(
+            change_one(&db, &e.id, "old", &Action::Ask("2027-02-08".parse().unwrap())),
+            Err(Failure::Changed)
+        ));
         assert_eq!(read_saved(&db).unwrap(), before);
-        let nameless: New = serde_json::from_str(r#"{"course":"CS 136","title":" ","when":{"day":"2027-02-02"}}"#).unwrap();
+        let nameless: New =
+            serde_json::from_str(r#"{"course":"CS 136","title":" ","when":{"day":"2027-02-02"}}"#).unwrap();
         assert!(matches!(add_one(&db, &nameless), Err(Failure::NoName)));
         let db = self::db();
-        assert!(matches!(change_one(&db, "x", "", &Action::Delete), Err(Failure::NoSemester)));
+        assert!(matches!(
+            change_one(&db, "x", "", &Action::Delete),
+            Err(Failure::NoSemester)
+        ));
     }
 
     #[test]
@@ -955,7 +1135,10 @@ mod tests {
         claim(&real, &user("1"), false).unwrap();
         choose(&real, term("1271"), Choices::new()).unwrap();
         check_all(&real, FEB3_LATE);
-        assert!(matches!(desk(&folder, true), Err(Failure::Changed)), "it has not started");
+        assert!(
+            matches!(desk(&folder, true), Err(Failure::Changed)),
+            "it has not started"
+        );
         assert!(!practise_in(&folder, true).unwrap().toured);
         let copy = desk(&folder, true).unwrap();
         act(&copy, Action::Delete).unwrap();
@@ -972,19 +1155,44 @@ mod tests {
 
     #[test]
     fn only_the_four_sites_can_be_opened() {
-        assert!(["LEARN", "Outline", "Odyssey", "Crowdmark"].iter().all(|s| site_address(s).is_some()));
+        assert!(["LEARN", "Outline", "Odyssey", "Crowdmark"]
+            .iter()
+            .all(|s| site_address(s).is_some()));
         assert_eq!(site_address("https://evil.example"), None);
     }
 
     #[test]
     fn actions_are_read_as_the_window_sends_them() {
         let read = |text: &str| serde_json::from_str::<Action>(text).unwrap();
-        let when = own::When { day: "2027-02-02".parse().unwrap(), time: Some("17:00".into()), until: None };
-        assert_eq!(read(r#"{"date":{"when":{"day":"2027-02-02","time":"17:00","until":null}}}"#), Action::Date { when: when.clone(), title: None, settle: false });
-        assert_eq!(read(r#"{"use":{"day":"2027-02-02","time":"17:00"}}"#), Action::Use(when));
-        assert_eq!(read(r#"{"write":{"what":"room","value":""}}"#), Action::Write { what: own::Fact::Room, value: "".into() });
+        let when = own::When {
+            day: "2027-02-02".parse().unwrap(),
+            time: Some("17:00".into()),
+            until: None,
+        };
+        assert_eq!(
+            read(r#"{"date":{"when":{"day":"2027-02-02","time":"17:00","until":null}}}"#),
+            Action::Date {
+                when: when.clone(),
+                title: None,
+                settle: false
+            }
+        );
+        assert_eq!(
+            read(r#"{"use":{"day":"2027-02-02","time":"17:00"}}"#),
+            Action::Use(when)
+        );
+        assert_eq!(
+            read(r#"{"write":{"what":"room","value":""}}"#),
+            Action::Write {
+                what: own::Fact::Room,
+                value: "".into()
+            }
+        );
         assert_eq!(read(r#""end_extension""#), Action::EndExtension);
-        assert_eq!(read(r#"{"extend":"2027-02-08"}"#), Action::Extend("2027-02-08".parse().unwrap()));
+        assert_eq!(
+            read(r#"{"extend":"2027-02-08"}"#),
+            Action::Extend("2027-02-08".parse().unwrap())
+        );
         assert_eq!(read(r#"{"later":true}"#), Action::Later(true));
         assert_eq!(read(r#"{"keep_written":"seat"}"#), Action::KeepWritten(own::Fact::Seat));
         assert_eq!(read(r#""put_back""#), Action::PutBack);
@@ -998,15 +1206,32 @@ mod tests {
         check_all(&db, FEB3_LATE);
         act(&db, Action::Extend("2027-02-08".parse().unwrap())).unwrap();
         claim(&db, &user("1"), false).unwrap();
-        assert!(matches!(claim(&db, &user("2"), false), Err(Failure::DifferentStudent(_))));
+        assert!(matches!(
+            claim(&db, &user("2"), false),
+            Err(Failure::DifferentStudent(_))
+        ));
         assert_eq!(day(&db), "Feb 8", "nothing is lost by asking");
         claim(&db, &user("2"), true).unwrap();
         choose(&db, term("1271"), Choices::new()).unwrap();
         let empty = read_saved(&db).unwrap();
-        assert_eq!((empty.entries.len(), empty.last_checked, empty.crowdmark, empty.reports.len()), (0, None, Some(false), 0));
+        assert_eq!(
+            (
+                empty.entries.len(),
+                empty.last_checked,
+                empty.crowdmark,
+                empty.reports.len()
+            ),
+            (0, None, Some(false), 0)
+        );
         assert_eq!(store::mine(&db, "1271").unwrap(), []);
         // A check that began as the first student is not saved.
-        let late = keep(&db, term("1271"), &user("1"), result(vec![learn("1", "A3", FEB3_LATE)]), None);
+        let late = keep(
+            &db,
+            term("1271"),
+            &user("1"),
+            result(vec![learn("1", "A3", FEB3_LATE)]),
+            None,
+        );
         assert!(matches!(late, Err(Failure::Changed)));
         assert_eq!(read_saved(&db).unwrap().entries, []);
     }
@@ -1014,15 +1239,24 @@ mod tests {
     #[test]
     fn a_check_of_one_course_leaves_the_others_alone() {
         let db = winter();
-        let stat = |due| types::Deadline { course: "STAT 230".into(), ..learn("2", "Quiz", due) };
+        let stat = |due| types::Deadline {
+            course: "STAT 230".into(),
+            ..learn("2", "Quiz", due)
+        };
         let both = Check {
-            courses: vec![report("CS 136", read_outline(), &["Lab 1 is due Feb 3."]), report("STAT 230", OutlineState::Unknown, &[])],
+            courses: vec![
+                report("CS 136", read_outline(), &["Lab 1 is due Feb 3."]),
+                report("STAT 230", OutlineState::Unknown, &[]),
+            ],
             meetings: BTreeMap::from([("CS 136".into(), vec![])]),
             ..result(vec![learn("1", "A3", FEB3_LATE), stat(FEB3_LATE)])
         };
         keep(&db, term("1271"), &user("1"), both, Some(Utc::now())).unwrap();
         let saved = read_saved(&db).unwrap();
-        assert_eq!((saved.entries.len(), saved.unread.clone(), saved.reports.len()), (3, vec!["STAT 230".to_owned()], 2));
+        assert_eq!(
+            (saved.entries.len(), saved.unread.clone(), saved.reports.len()),
+            (3, vec!["STAT 230".to_owned()], 2)
+        );
         let one = Check {
             courses: vec![report("STAT 230", OutlineState::NoDates, &[])],
             read: vec!["1271 STAT 230".into()],
@@ -1031,15 +1265,24 @@ mod tests {
         let checked = keep(&db, term("1271"), &user("1"), one, None).unwrap();
         assert_eq!(checked.news.len(), 1);
         assert_eq!((checked.saved.entries.len(), checked.saved.unread.len()), (3, 0));
-        assert_eq!(checked.saved.last_checked, saved.last_checked, "not everything was checked");
+        assert_eq!(
+            checked.saved.last_checked, saved.last_checked,
+            "not everything was checked"
+        );
         assert_eq!(checked.saved.reports[1].outline, OutlineState::NoDates);
     }
 
     #[test]
     fn unclear_lines_last_until_the_outline_is_read_again() {
         let db = winter();
-        let read = |lines: &[&str]| Check { courses: vec![report("CS 136", read_outline(), lines)], ..result(vec![]) };
-        let failed = || Check { courses: vec![report("CS 136", OutlineState::Unknown, &[])], ..result(vec![]) };
+        let read = |lines: &[&str]| Check {
+            courses: vec![report("CS 136", read_outline(), lines)],
+            ..result(vec![])
+        };
+        let failed = || Check {
+            courses: vec![report("CS 136", OutlineState::Unknown, &[])],
+            ..result(vec![])
+        };
         let titles = |c: Check| {
             let saved = keep(&db, term("1271"), &user("1"), c, None).unwrap().saved;
             saved.entries.into_iter().map(|e| e.title).collect::<Vec<_>>()
@@ -1053,12 +1296,27 @@ mod tests {
     fn classes_need_a_section_if_there_are_several() {
         let db = winter();
         let meeting = |section: &str| Meeting {
-            section: section.into(), kind: "LEC".into(), days: vec![1],
+            section: section.into(),
+            kind: "LEC".into(),
+            days: vec![1],
             dates: vec![("2027-01-06".parse().unwrap(), "2027-04-06".parse().unwrap())],
-            from: "09:30".into(), until: "10:20".into(), room: None,
+            from: "09:30".into(),
+            until: "10:20".into(),
+            room: None,
         };
         let meetings = BTreeMap::from([("CS 136".to_owned(), vec![meeting("001"), meeting("002")])]);
-        let saved = keep(&db, term("1271"), &user("1"), Check { meetings, ..result(vec![]) }, None).unwrap().saved;
+        let saved = keep(
+            &db,
+            term("1271"),
+            &user("1"),
+            Check {
+                meetings,
+                ..result(vec![])
+            },
+            None,
+        )
+        .unwrap()
+        .saved;
         assert_eq!((saved.lessons.len(), saved.sections.len()), (0, 1));
         set_section(&db, "CS 136", "LEC", Some("002".into())).unwrap();
         // A check that couldn't read the outline keeps the classes.
@@ -1074,7 +1332,10 @@ mod tests {
         check_all(&db, FEB3_LATE);
         store::set_setting(&db, &of(term("1271"), HIDDEN), r#"["CS 136"]"#).unwrap();
         let saved = read_saved(&db).unwrap();
-        assert_eq!((saved.entries.len(), saved.courses, saved.reports.len()), (0, vec!["STAT 230".to_owned()], 0));
+        assert_eq!(
+            (saved.entries.len(), saved.courses, saved.reports.len()),
+            (0, vec!["STAT 230".to_owned()], 0)
+        );
         assert_eq!(store::load(&db, "1271").unwrap().len(), 1);
     }
 
@@ -1089,7 +1350,12 @@ mod tests {
         set_json(&db, &of(winter, READ), &["1271 CS 136"]).unwrap();
 
         let tick = |cs, stat| {
-            choose(&db, winter, Choices::from([("1271 CS 136".into(), cs), ("1271 STAT 230".into(), stat)])).unwrap();
+            choose(
+                &db,
+                winter,
+                Choices::from([("1271 CS 136".into(), cs), ("1271 STAT 230".into(), stat)]),
+            )
+            .unwrap();
             let saved = read_saved(&db).unwrap();
             (saved.entries.len(), saved.unread)
         };

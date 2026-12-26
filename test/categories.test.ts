@@ -25,7 +25,13 @@ test("a final gets its date from Odyssey once it is posted", async () => {
   await start(sites);
   await click("#tab-attention");
   await has("#attention .waiting", /CS 136 Final/);
-  await check({ ...sites, items: [...sites.items, { source: "Odyssey", course: "CS 136", title: "Final Examination", when: on("04-14 16:00-18:30"), test: true, room: "PAC 7" }] });
+  await check({
+    ...sites,
+    items: [
+      ...sites.items,
+      { source: "Odyssey", course: "CS 136", title: "Final Examination", when: on("04-14 16:00-18:30"), test: true, room: "PAC 7" },
+    ],
+  });
   await has(".checking .leaf.end", /Final/);
   await shut();
   await has("#attention h2", "Nothing needs a date");
@@ -70,7 +76,10 @@ test("a name is used once, and is needed", async () => {
   await page.fill(".category input", "Writing");
   await click(".category .check");
   await page.waitForSelector('.filter [data-class="Writing"]');
-  assert.deepEqual((await b.call("saved")).categories.map((c) => c.name), ["Work", "Writing"]);
+  assert.deepEqual(
+    (await b.call("saved")).categories.map((c) => c.name),
+    ["Work", "Writing"],
+  );
 });
 
 test("renaming keeps what is in it, and she stays there", async () => {
@@ -91,7 +100,11 @@ test("a deleted category comes back with everything in it", async () => {
   await make("Work");
   await write("shift sat 9am");
   await row("Shift").waitFor();
-  const remove = async () => { await click(".filter [data-rename]"); await click(".category [data-drop]"); await has(".toast", "Work deleted"); };
+  const remove = async () => {
+    await click(".filter [data-rename]");
+    await click(".category [data-drop]");
+    await has(".toast", "Work deleted");
+  };
   await remove();
   await lacks("#list .rows", /Shift/);
   assert.deepEqual(await names(), ["All classes", "CS 136", "STAT 230"]);
@@ -119,7 +132,16 @@ test("adding on the calendar can make a category on the way", async () => {
   assert.equal(await page.inputValue(".new [name=title]"), "Chapter 3");
   assert.equal(await page.locator(".new .kinds").count(), 0);
   // It looks like a button, under its name.
-  assert.ok(await page.locator(".new [data-pick]").evaluate((n) => n.previousSibling && getComputedStyle(n).borderTopStyle === "solid" && n.getBoundingClientRect().top - n.parentElement!.getBoundingClientRect().top > 10));
+  assert.ok(
+    await page
+      .locator(".new [data-pick]")
+      .evaluate(
+        (n) =>
+          n.previousSibling &&
+          getComputedStyle(n).borderTopStyle === "solid" &&
+          n.getBoundingClientRect().top - n.parentElement!.getBoundingClientRect().top > 10,
+      ),
+  );
   await click(".new [data-pick]");
   await pick("February 10");
   await click(".new .check");
@@ -149,12 +171,22 @@ test("the line on the list asks for a class or category, and can make one", asyn
 
 test("many categories scroll in a place of their own, at every size", async () => {
   await start(one("02-05 23:59"), { width: 1200, height: 750 });
-  for (let n = 1; n <= 18; n++) await b.call("category", { action: { add: n % 3 ? `Thing ${n}` : `WWWWWW a long name no ${n}` }, practice: false });
+  for (let n = 1; n <= 18; n++)
+    await b.call("category", { action: { add: n % 3 ? `Thing ${n}` : `WWWWWW a long name no ${n}` }, practice: false });
   for (const [k, course] of ["Thing 1", "WWWWWW a long name no 18"].entries()) {
-    await b.call("add", { new: { course, title: "Errand", when: { day: `2027-02-0${5 + k}`, time: k ? null : "15:00", until: null }, test: false }, practice: false });
+    await b.call("add", {
+      new: { course, title: "Errand", when: { day: `2027-02-0${5 + k}`, time: k ? null : "15:00", until: null }, test: false },
+      practice: false,
+    });
   }
   await reopen({ width: 1200, height: 750 });
-  for (const [width, height] of [[1200, 750], [960, 600], [1920, 1080], [760, 600], [600, 600]]) {
+  for (const [width, height] of [
+    [1200, 750],
+    [960, 600],
+    [1920, 1080],
+    [760, 600],
+    [600, 600],
+  ]) {
     await page.setViewportSize({ width, height });
     await page.evaluate(() => document.querySelector("#scroll")!.scrollTo({ top: 0 }));
     for (const tab of ["list", "calendar"]) {
@@ -163,7 +195,7 @@ test("many categories scroll in a place of their own, at every size", async () =
       assert.deepEqual(await stays(page), [], `${width} by ${height}, ${tab}`);
       const last = page.locator('.filter [data-class="WWWWWW a long name no 18"]');
       await last.scrollIntoViewIfNeeded();
-      const at = () => page.evaluate(() => (document.querySelector(".shelf")!.scrollTop || document.querySelector(".filter")!.scrollTop));
+      const at = () => page.evaluate(() => document.querySelector(".shelf")!.scrollTop || document.querySelector(".filter")!.scrollTop);
       const before = await at();
       await last.click();
       await settled(page);
@@ -171,10 +203,11 @@ test("many categories scroll in a place of their own, at every size", async () =
       assert.deepEqual(await stays(page), [], `${width} by ${height}, ${tab}, chosen`);
       await click(".filter [data-rename]");
       await page.keyboard.press("Escape");
-      if (width >= 960) for (const x of ['[data-class=""]', "[data-new-category]", ".replay"]) {
-        const r = (await page.locator(`.filter ${x}`).boundingBox())!;
-        assert.ok(r.y > 0 && r.y + r.height <= height, `${x} is out of a window of ${width} by ${height}`);
-      }
+      if (width >= 960)
+        for (const x of ['[data-class=""]', "[data-new-category]", ".replay"]) {
+          const r = (await page.locator(`.filter ${x}`).boundingBox())!;
+          assert.ok(r.y > 0 && r.y + r.height <= height, `${x} is out of a window of ${width} by ${height}`);
+        }
       await click('.filter [data-class=""]');
     }
   }

@@ -21,7 +21,10 @@ pub struct Category {
 #[serde(rename_all = "snake_case")]
 pub enum Change {
     Add(String),
-    Rename { id: u32, name: String },
+    Rename {
+        id: u32,
+        name: String,
+    },
     /// What is in it goes with it, and comes back with it.
     Delete(u32),
     PutBack(u32),
@@ -46,7 +49,11 @@ impl Category {
 
     /// The name to show. A class may have got the same one later.
     pub fn label(&self, courses: &[String]) -> String {
-        if courses.iter().any(|c| same(c, &self.name)) { format!("{} (yours)", self.name) } else { self.name.clone() }
+        if courses.iter().any(|c| same(c, &self.name)) {
+            format!("{} (yours)", self.name)
+        } else {
+            self.name.clone()
+        }
     }
 }
 
@@ -63,10 +70,19 @@ fn same(a: &str, b: &str) -> bool {
 /// Makes one change. `courses` are the classes, in the order of their colours.
 pub fn change(all: &mut Vec<Category>, courses: &[String], change: &Change) -> Result<(), Refused> {
     let free = |all: &[Category], name: &str, id: u32| {
-        let taken = courses.iter().any(|c| same(c, name)) || all.iter().any(|c| !c.gone && c.id != id && same(&c.name, name));
-        if taken { Err(Refused::NameTaken) } else { Ok(()) }
+        let taken =
+            courses.iter().any(|c| same(c, name)) || all.iter().any(|c| !c.gone && c.id != id && same(&c.name, name));
+        if taken {
+            Err(Refused::NameTaken)
+        } else {
+            Ok(())
+        }
     };
-    let find = |all: &[Category], id: u32, gone: bool| all.iter().position(|c| c.id == id && c.gone == gone).ok_or(Refused::Changed);
+    let find = |all: &[Category], id: u32, gone: bool| {
+        all.iter()
+            .position(|c| c.id == id && c.gone == gone)
+            .ok_or(Refused::Changed)
+    };
     match change {
         Change::Add(name) => {
             let name = written(name)?;
@@ -76,7 +92,13 @@ pub fn change(all: &mut Vec<Category>, courses: &[String], change: &Change) -> R
             colours.for_each(|c| used[c % COLOURS] += 1);
             let colour = (0..COLOURS).min_by_key(|c| used[*c]).unwrap_or(0);
             let id = all.iter().map(|c| c.id).max().unwrap_or(0) + 1;
-            all.push(Category { id, name, colour, gone: false, holds: 0 });
+            all.push(Category {
+                id,
+                name,
+                colour,
+                gone: false,
+                holds: 0,
+            });
         }
         Change::Rename { id, name } => {
             let (at, name) = (find(all, *id, false)?, written(name)?);
@@ -99,7 +121,11 @@ pub fn change(all: &mut Vec<Category>, courses: &[String], change: &Change) -> R
 fn written(name: &str) -> Result<String, Refused> {
     let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
     let name: String = name.chars().take(LONGEST).collect();
-    if name.is_empty() { Err(Refused::NoName) } else { Ok(name.trim_end().to_owned()) }
+    if name.is_empty() {
+        Err(Refused::NoName)
+    } else {
+        Ok(name.trim_end().to_owned())
+    }
 }
 
 #[cfg(test)]
@@ -125,9 +151,15 @@ mod tests {
         assert_eq!(add(" \t"), Err(Refused::NoName));
         assert_eq!(add(&"é".repeat(60)), Ok(()));
         assert_eq!(all[1].name.chars().count(), LONGEST);
-        let own = Change::Rename { id: 1, name: "part-time job".into() };
+        let own = Change::Rename {
+            id: 1,
+            name: "part-time job".into(),
+        };
         assert_eq!(change(&mut all, &courses, &own), Ok(()));
-        let others = Change::Rename { id: 1, name: "é".repeat(LONGEST) };
+        let others = Change::Rename {
+            id: 1,
+            name: "é".repeat(LONGEST),
+        };
         assert_eq!(change(&mut all, &courses, &others), Err(Refused::NameTaken));
     }
 
@@ -138,7 +170,10 @@ mod tests {
         for n in 0..12 {
             change(&mut all, &courses, &Change::Add(format!("C{n}"))).unwrap();
         }
-        assert_eq!(all.iter().map(|c| c.colour).collect::<Vec<_>>(), [5, 6, 7, 0, 1, 2, 3, 4, 5, 6, 7, 0]);
+        assert_eq!(
+            all.iter().map(|c| c.colour).collect::<Vec<_>>(),
+            [5, 6, 7, 0, 1, 2, 3, 4, 5, 6, 7, 0]
+        );
     }
 
     #[test]
@@ -148,12 +183,25 @@ mod tests {
         assert_eq!(act(Change::PutBack(1)), Err(Refused::Changed));
         act(Change::Delete(1)).unwrap();
         assert_eq!(act(Change::Delete(1)), Err(Refused::Changed));
-        assert_eq!(act(Change::Rename { id: 1, name: "Pool".into() }), Err(Refused::Changed));
+        assert_eq!(
+            act(Change::Rename {
+                id: 1,
+                name: "Pool".into()
+            }),
+            Err(Refused::Changed)
+        );
         // A new one is another one, even with the same name.
         act(Change::Add("Gym".into())).unwrap();
         assert_eq!(act(Change::PutBack(1)), Err(Refused::NameTaken));
-        act(Change::Rename { id: 3, name: "Pool".into() }).unwrap();
+        act(Change::Rename {
+            id: 3,
+            name: "Pool".into(),
+        })
+        .unwrap();
         act(Change::PutBack(1)).unwrap();
-        assert_eq!(all.iter().map(|c| (c.id, c.name.as_str(), c.gone)).collect::<Vec<_>>(), [(1, "Gym", false), (2, "Work", false), (3, "Pool", false)]);
+        assert_eq!(
+            all.iter().map(|c| (c.id, c.name.as_str(), c.gone)).collect::<Vec<_>>(),
+            [(1, "Gym", false), (2, "Work", false), (3, "Pool", false)]
+        );
     }
 }

@@ -10,30 +10,58 @@ import type { Saved } from "../src/plan.ts";
 const root = join(import.meta.dirname, "..");
 type When = { day: string; time?: string; until?: string };
 export type Item = {
-  source: "LearnDropbox" | "Outline" | "Crowdmark" | "Odyssey"; course: string; title: string; when?: When; closes?: When;
-  says?: string; worth?: string; test?: boolean; room?: string; seat?: string;
+  source: "LearnDropbox" | "Outline" | "Crowdmark" | "Odyssey";
+  course: string;
+  title: string;
+  when?: When;
+  closes?: When;
+  says?: string;
+  worth?: string;
+  test?: boolean;
+  room?: string;
+  seat?: string;
 };
 type Trouble = { part: string; problem: string };
 export type Sites = {
-  courses: string[]; names?: Record<string, string>; items: Item[]; lines?: Record<string, string[]>; problems?: Trouble[]; failing?: Record<string, Trouble[]>; newer?: string;
-  meetings?: Record<string, { section: string; kind: string; days: number[]; dates: [string, string][]; from: string; until: string; room: string | null }[]>;
+  courses: string[];
+  names?: Record<string, string>;
+  items: Item[];
+  lines?: Record<string, string[]>;
+  problems?: Trouble[];
+  failing?: Record<string, Trouble[]>;
+  newer?: string;
+  meetings?: Record<
+    string,
+    { section: string; kind: string; days: number[]; dates: [string, string][]; from: string; until: string; room: string | null }[]
+  >;
 };
 
 /** "02-05", "02-05 23:59" or "02-05 14:30-15:20", in 2027. */
 export function on(text: string): When {
-  const [day, times = ""] = text.split(" "), [time, until] = times.split("-");
+  const [day, times = ""] = text.split(" "),
+    [time, until] = times.split("-");
   return { day: `2027-${day}`, ...(time && { time }), ...(until && { until }) };
 }
 
 export async function startBench() {
-  const child = spawn("cargo", ["test", "--quiet", "--lib", "bench::bench", "--", "--ignored", "--nocapture"], { cwd: join(root, "src-tauri"), stdio: ["pipe", "pipe", "inherit"] });
+  const child = spawn("cargo", ["test", "--quiet", "--lib", "bench::bench", "--", "--ignored", "--nocapture"], {
+    cwd: join(root, "src-tauri"),
+    stdio: ["pipe", "pipe", "inherit"],
+  });
   const port = await new Promise<string>((done, fail) => {
     let said = "";
-    child.stdout.on("data", (d) => { said += d; const m = /bench on (\d+)/.exec(said); if (m) done(m[1]); });
+    child.stdout.on("data", (d) => {
+      said += d;
+      const m = /bench on (\d+)/.exec(said);
+      if (m) done(m[1]);
+    });
     child.on("exit", () => fail(new Error(`The Rust side didn't start: ${said}`)));
   });
   const ask = async (name: string, args: unknown = {}) =>
-    (await (await fetch(`http://127.0.0.1:${port}`, { method: "POST", body: JSON.stringify({ name, args }) })).json()) as { ok?: unknown; error?: { reason: string } };
+    (await (await fetch(`http://127.0.0.1:${port}`, { method: "POST", body: JSON.stringify({ name, args }) })).json()) as {
+      ok?: unknown;
+      error?: { reason: string };
+    };
   const call = async <T = Saved>(name: string, args: unknown = {}): Promise<T> => {
     const { ok, error } = await ask(name, args);
     if (error) throw new Error(`${name}: ${JSON.stringify(error)}`);
@@ -54,32 +82,60 @@ export async function startBench() {
 
   type Look = { now?: string; width?: number; height?: number; motion?: boolean; agent?: string; scale?: number; zone?: string };
   /** What went wrong on a page: errors, and anything the CSP blocked. */
-  const open = async ({ now = "2027-02-03T10:00:00-05:00", width = 1120, height = 780, motion, agent, scale, zone = "Asia/Tokyo" }: Look = {}) => {
+  const open = async ({
+    now = "2027-02-03T10:00:00-05:00",
+    width = 1120,
+    height = 780,
+    motion,
+    agent,
+    scale,
+    zone = "Asia/Tokyo",
+  }: Look = {}) => {
     const context = await browser.newContext({
-      viewport: { width, height }, reducedMotion: motion ? "no-preference" : "reduce", timezoneId: zone, deviceScaleFactor: scale, userAgent: agent,
+      viewport: { width, height },
+      reducedMotion: motion ? "no-preference" : "reduce",
+      timezoneId: zone,
+      deviceScaleFactor: scale,
+      userAgent: agent,
     });
-    const page = await context.newPage(), wrong: string[] = [];
+    const page = await context.newPage(),
+      wrong: string[] = [];
     page.setDefaultTimeout(5000);
     page.on("pageerror", (e) => wrong.push(String(e.stack ?? e)));
-    page.on("console", (m) => { if (m.type() === "error" || m.type() === "warning") wrong.push(m.text()); });
+    page.on("console", (m) => {
+      if (m.type() === "error" || m.type() === "warning") wrong.push(m.text());
+    });
     await page.clock.setFixedTime(new Date(now));
     await page.exposeFunction("bench", ask);
     await page.addInitScript(() => {
-      const w = window as any, calls: unknown[][] = [], heard = new Map<string, number>(), back = new Map<number, (x: unknown) => void>();
+      const w = window as any,
+        calls: unknown[][] = [],
+        heard = new Map<string, number>(),
+        back = new Map<number, (x: unknown) => void>();
       let last = 0;
       // The tests set these to hold up or change what the app gets.
       w.fake = { calls, signIn: {}, slow: 0, before: undefined };
       w.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
       w.__TAURI_INTERNALS__ = {
         metadata: { currentWindow: { label: "main" }, currentWebview: { label: "main" } },
-        transformCallback: (f: (x: unknown) => void) => { back.set(++last, f); return last; },
+        transformCallback: (f: (x: unknown) => void) => {
+          back.set(++last, f);
+          return last;
+        },
         invoke: async (name: string, args: any) => {
           calls.push([name, args]);
-          if (name === "plugin:event|listen") { heard.set(args.event, args.handler); return ++last; }
+          if (name === "plugin:event|listen") {
+            heard.set(args.event, args.handler);
+            return ++last;
+          }
           if (name.startsWith("plugin:")) return null;
           if (["open_site", "show_sign_in", "disconnect"].includes(name)) return null;
-          if (name === "cancel_sign_in") { w.fake.cancel?.(); return null; }
-          if (name === "sign_in") return typeof w.fake.signIn[args.site] === "function" ? w.fake.signIn[args.site]() : (w.fake.signIn[args.site] ?? true);
+          if (name === "cancel_sign_in") {
+            w.fake.cancel?.();
+            return null;
+          }
+          if (name === "sign_in")
+            return typeof w.fake.signIn[args.site] === "function" ? w.fake.signIn[args.site]() : (w.fake.signIn[args.site] ?? true);
           const { ok, error } = w.fake.fail?.[name] ? { ok: null, error: w.fake.fail[name] } : await w.bench(name, args);
           if (error) throw error;
           if (name !== "check") return ok;
@@ -106,15 +162,23 @@ export async function startBench() {
     await call("check", { missing: false, only: null });
     return toured ? call("practise", { start: false }) : call("saved");
   };
-  const stop = async () => { await browser.close(); server.close(); child.stdin.end(); };
+  const stop = async () => {
+    await browser.close();
+    server.close();
+    child.stdin.end();
+  };
   return { ask, call, seed, open, stop };
 }
 export type Bench = Awaited<ReturnType<typeof startBench>>;
 
 /** Waits until a check that runs behind the page is over. */
-export const settled = (page: Page) => page.waitForFunction(() => document.querySelector("#check")?.textContent === "Check for changes" && !document.querySelector(".leaving"));
+export const settled = (page: Page) =>
+  page.waitForFunction(() => document.querySelector("#check")?.textContent === "Check for changes" && !document.querySelector(".leaving"));
 
-const every: [string, string][] = [["2027-01-05", "2027-02-12"], ["2027-02-22", "2027-04-06"]];
+const every: [string, string][] = [
+  ["2027-01-05", "2027-02-12"],
+  ["2027-02-22", "2027-04-06"],
+];
 /** A made-up semester. */
 export const semester = (): Sites => ({
   courses: ["CS 136", "EARTH 121", "ENGL 119", "STAT 230"],

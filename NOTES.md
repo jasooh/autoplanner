@@ -1,25 +1,26 @@
 # Notes
 
+What was tested, and why things are the way they are. For what the app is and how to run it, see [README.md](README.md).
+
 ## Status
 
-Work is on the branch `claude/deadline-poc`. The app signs in to LEARN, outline.uwaterloo.ca, Crowdmark and Odyssey, asks once whether the semester and classes are right, then collects, saves and shows the deadlines. It has the Planner design from `drafts/`, described in [DESIGN.md](DESIGN.md) and [PRODUCT.md](PRODUCT.md). How sign-in works is in [docs/learn-flow.md](docs/learn-flow.md).
+Work is on the branch `claude/deadline-poc`. The app signs in to LEARN, outline.uwaterloo.ca, Crowdmark and Odyssey, asks once whether the semester and classes are right, then collects, saves and shows the deadlines. Its design is described in [DESIGN.md](DESIGN.md) and [PRODUCT.md](PRODUCT.md). How sign-in works is in [docs/learn-flow.md](docs/learn-flow.md).
 
 **Passed**
 
-- 239 Rust tests, 3 more that need private files.
+- 229 Rust tests, 3 more that need private files.
 - 135 frontend tests. Most open the built pages in Chromium, with the app's real security rules, and click through them against the real Rust code and a real SQLite file. Only the sites and the sign-in windows are made up.
 - A random test: 1,160 made-up semesters of 25 steps each, with sites changing dates or failing while extensions are asked for, approved, refused and undone. After every step it checks that her date is never lost, that every new date is announced, and that Undo restores everything. Two faults put into the code on purpose were both caught.
 - A whole made-up term with five first-year planning classes, from signing in to June: extensions, changed dates, sites that disagree or fail. The list, the calendar and Needs attention are compared with the database along the way.
 - A random user on the built pages (`test/monkey.test.ts`): clicks, typing, resizing, sites changing and days passing. After each step nothing may be cut off, covered or outside the window, and the pages must match the database.
 - Every page and pop-up at ten window sizes, with the scrollbar Windows shows, which takes room from the page.
 - The whole app on Linux: it opens saved deadlines, takes an extension, and still has it after a restart. With no saved data, it shows the first page.
-- The Windows installer builds on Linux. It has not been installed or run.
-- Earlier, on the owner's Mac, as reported by the owner: signing in, and fetching from LEARN, Outline and Odyssey.
+- The Windows installer builds on Linux. Installing, and updating from an older version, were tried in Wine.
+- As reported by the owner: signing in and fetching from LEARN, Outline and Odyssey on a Mac, and an earlier version on Windows.
 
 **Untested**
 
-- The new design on a Mac or on Windows, including the window buttons in the top line.
-- The new design with a real account.
+- Version 1.2.0 on a real Windows PC or Mac, or with a real account.
 - Weekly classes read from a real outline's Class Schedule. The reader was tested on made-up tables only.
 - Winter 2027 pages from the real sites.
 
@@ -62,7 +63,7 @@ The installer can be built on Linux:
 npx tauri build --target x86_64-pc-windows-gnu --bundles nsis
 ```
 
-This needs `nsis`, `gcc-mingw-w64-x86-64` and the Rust target `x86_64-pc-windows-gnu`. The installer is not signed, so Windows SmartScreen warns about it. Steps 5 to 10 below are the same on Windows. Nothing has been run on Windows yet.
+This needs `nsis`, `gcc-mingw-w64-x86-64` and the Rust target `x86_64-pc-windows-gnu`. The installer is not signed, so Windows SmartScreen warns about it. Steps 5 to 10 below are the same on Windows.
 
 ## Test it on your Mac
 
@@ -86,7 +87,7 @@ This needs `nsis`, `gcc-mingw-w64-x86-64` and the Rust target `x86_64-pc-windows
    cd autoplanner && npm install
    ```
 
-3. Check that the tests pass on a Mac. Expect 239 passed and 3 ignored.
+3. Check that the tests pass on a Mac. Expect 229 passed and 3 ignored.
 
    ```bash
    (cd src-tauri && cargo test)
@@ -124,14 +125,16 @@ Below are the decisions made while building, each with its reason and, where it 
 
 - **Branch `claude/deadline-poc`.** The repo was empty, so there was no `main` to branch from.
 - **Tauri 2, pinned to major version 2.** Version 3 is alpha only, and the plan says 2.
-- **Bundle target is `.app` only.** Simplest for a proof of concept. A DMG can come later.
+- **Built as an `.app` for the Mac and an installer for Windows.**
+- **Code is laid out by `cargo fmt` and Prettier.** Prettier isn't installed with the project: `npx prettier@3 --write "src/*.{ts,css}" "test/*.ts"`.
+- **Taken out in 1.2.0**, still in the git history: the design drafts, and a reader for LEARN's calendar feed that was never connected, because signing in gives more.
 - **Logo.** A page with a bookmark, drawn in `src-tauri/icons/logo.svg`. The other icons are made from it with `npx tauri icon`; the Mac one has a margin around it (824 of 1024).
 - **Installer.** Its words for Isabella are in `src-tauri/installer/isabella.nsh`, its pictures beside it at twice the size Windows asks for. The small "Made for Isabella" line is `copyright` in `tauri.conf.json`.
 - **Window size.** `tauri.windows.conf.json` and `tauri.macos.conf.json` replace the shared list of windows, so sizes have to be changed in all three. A test compares them.
 - **Only what is under the top line scrolls** (`#scroll`). When the whole page did, the scrollbar on Windows pushed the close button out of the corner and moved everything 15px between a long page and a short one.
 - **Pop-ups follow what they belong to** when the window changes size, and always stay inside it.
 
-## Task 4: combine and save
+## Combining and saving
 
 - **Punctuation becomes a space when matching titles.** Plainly deleting it would make "Quiz 1.0" equal "Quiz 10". Short names are written out, so "A3", "A-03" and "Asn#3" all match "Assignment 3".
 - **A title repeated within one source is never combined.** With two "Reflection" dropboxes there is no telling which one the outline means, so all of them stay separate.
@@ -139,20 +142,9 @@ Below are the decisions made while building, each with its reason and, where it 
 - **Only one second date is kept**, as the plan says. If three sources give three dates, the third is dropped, but the item is still marked as a conflict.
 - **`source` on a combined item is the source that supplied the date**, so it can be the outline when LEARN has no date.
 - **If one source fails, its saved date and weight are kept.** The outline alone cannot "move" a LEARN date; it creates a conflict instead.
-- **A settled conflict, or a day that gains a time, is reported as `Moved`.** The plan has no separate kind for these.
 - **Deadlines removed from LEARN are not reported or deleted.** They look the same as a failed check. Cost: cancelled work stays in the list.
-- **For Task 6: pass unchanged items to `save` too.** `diff` does not report a new weight or title, but `save` stores it.
 
-## Task 5: calendar feed
-
-- **Keychain storage was not written.** It needs a Mac to check. `feed_deadlines` takes the link as an argument and nothing stores it yet.
-- **The feed layout is a guess until you try a real one.** I assumed the course is in `LOCATION`, the due time is `DTSTART`, and titles end in " - Due" (which is removed so they match the dropbox title). Cost if wrong: duplicate items or odd course names, not wrong dates, unless `DTSTART` is not the due time. Check that one first.
-- **"Availability Ends" is a closing date, not a due date.** Opening times are left out. Other events stay in with their full title.
-- **A time with no time zone, or an unknown one, becomes "date needed"**, following the "never guess" rule.
-- **A partly unreadable calendar is an error**, not a shorter list.
-- **Repeating events show their first date only.** Due dates should not repeat.
-
-## Task 1: log in
+## The sign-in windows
 
 - **Cookies are read through the main window.** Windows share one cookie store, so it works after the login window is closed.
 - **The web view itself keeps cookies on disk**, like a browser does. The app never writes them, but this is what lets a login survive a restart. If you want nothing on disk, both windows need to be private ones, and you would log in on every launch.
@@ -170,9 +162,9 @@ Differences from the design are listed in section 11 of docs/learn-flow.md.
 - **All window cookies are read, then filtered** to what a browser would send to that site. On a Mac, `cookies_for_url` leaves out cookies set for the whole of `uwaterloo.ca`.
 - **Seconds are ignored when comparing dates**, because one site may say 11:59:00 and another 11:59:59.
 - **If the calendar shows both a due date and a closing date for a quiz**, they are one item.
-- **Deadlines that disappear from LEARN are still kept**, as in Task 4.
+- **Deadlines that disappear from LEARN are still kept.**
 
-## Task 3: course outlines
+## Course outlines
 
 - **Written in Rust with `scraper`, not Python with Scrapling.** The plan allows this. It avoids bundling Python into the Mac app.
 - **Outlines are fetched after signing in, and nothing is uploaded.** The list comes from `/viewer/api/search/?q=`, the request behind "My Enrolled Courses" on the site. It is undocumented. Several student tools use it, such as [waterloo-learn-mcp](https://github.com/petersenmatthew/waterloo-learn-mcp) and [WatDesk](https://github.com/Jelly-RayTian/WatDesk). Cost if it changes: outlines stop, LEARN keeps working.

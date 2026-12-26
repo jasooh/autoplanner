@@ -30,7 +30,9 @@ type How = {
   pretend?: boolean;
 };
 
-const book = $(".checking"), button = $<HTMLButtonElement>("#check"), status = $(".top [role=status]");
+const book = $(".checking"),
+  button = $<HTMLButtonElement>("#check"),
+  status = $(".top [role=status]");
 const yes = html`<svg class="mark" viewBox="0 0 16 16" role="img" aria-label="Done"><path pathLength="1" d="M2.5 8.5l3.5 3.5 7.5-8"/></svg>`;
 const no = html`<svg class="mark no" viewBox="0 0 16 16" role="img" aria-label="Failed"><path pathLength="1" d="M4 4l8 8M12 4l-8 8"/></svg>`;
 export const state = { running: false, different: (_name: string) => {}, noSemester: () => {}, first: () => {}, finished: () => {} };
@@ -53,9 +55,16 @@ export function idle(trouble = false) {
 const leaf = () => $(`${root} .leaf:not(.leaving)`);
 function page(body: Html, kind = "") {
   // How it went wrong is said beside the planner, which comes next.
-  if (kind === " end" && root !== ".checking") { root = ".checking"; put(book, GETTING); }
+  if (kind === " end" && root !== ".checking") {
+    root = ".checking";
+    put(book, GETTING);
+  }
   if (!leaf()) return;
-  const change = () => { const now = leaf(); now.className = `leaf${kind}`; put(now, body); };
+  const change = () => {
+    const now = leaf();
+    now.className = `leaf${kind}`;
+    put(now, body);
+  };
   if (root !== ".checking" || book.matches(":popover-open")) turn(`${root} .leaf:not(.leaving)`, change);
   else change();
 }
@@ -77,32 +86,53 @@ function told({ id, kind }: News): string {
   if (!i) return "Changed";
   const place = [i.room && `Room ${i.room}`, i.seat && `seat ${i.seat}`].filter(Boolean).join(", ");
   switch (kind) {
-    case "new": return i.at ? `New, due ${dayName(i.at.day)}` : "New";
-    case "moved": return i.at ? `Now ${full(i.at)}` : "The date is gone";
-    case "needs": return "Needs a date from you";
-    case "two": return "Two dates found";
-    case "clash": return i.clash[0] ? `${i.clash[0].from} now says ${full(i.clash[0].when)}` : "The date changed";
-    case "differs": return i.differs[0] ? `${i.differs[0].from} now says ${i.differs[0].what} ${i.differs[0].value}` : "The room or seat changed";
-    case "place": return place || "The room or seat changed";
+    case "new":
+      return i.at ? `New, due ${dayName(i.at.day)}` : "New";
+    case "moved":
+      return i.at ? `Now ${full(i.at)}` : "The date is gone";
+    case "needs":
+      return "Needs a date from you";
+    case "two":
+      return "Two dates found";
+    case "clash":
+      return i.clash[0] ? `${i.clash[0].from} now says ${full(i.clash[0].when)}` : "The date changed";
+    case "differs":
+      return i.differs[0] ? `${i.differs[0].from} now says ${i.differs[0].what} ${i.differs[0].value}` : "The room or seat changed";
+    case "place":
+      return place || "The room or seat changed";
   }
 }
 
 /** Says whether everything went as it should. */
 export async function checkAll(how: How = {}): Promise<boolean> {
-  if (state.running) { if (!how.quiet) openBook(); return false; }
+  if (state.running) {
+    if (!how.quiet) openBook();
+    return false;
+  }
   state.running = true;
-  const { quiet, pretend, only } = how, crowdmark = !!app.saved.crowdmark, before = [...status.childNodes];
+  const { quiet, pretend, only } = how,
+    crowdmark = !!app.saved.crowdmark,
+    before = [...status.childNodes];
   const say = (text: string) => put(status, html`${text}`);
   const pause = (ms: number) => (quiet ? Promise.resolve() : wait(ms));
   button.classList.add("busy");
   button.textContent = "Checking";
-  if (only !== undefined || how.missing) { reading.again = only ?? ""; draw(); }
+  if (only !== undefined || how.missing) {
+    reading.again = only ?? "";
+    draw();
+  }
 
-  const reports = new Map<string, CourseReport>(), rest = new Map<Part, boolean>();
-  let listed: Extract<Step, { step: "listed" }> | undefined, over = false, wake = () => {};
+  const reports = new Map<string, CourseReport>(),
+    rest = new Map<Part, boolean>();
+  let listed: Extract<Step, { step: "listed" }> | undefined,
+    over = false,
+    wake = () => {};
   /** Waits for news from the check, until there is some or it is over. */
   const until = async (there: () => boolean) => {
-    while (!there() && !over) await new Promise<void>((r) => { wake = r; });
+    while (!there() && !over)
+      await new Promise<void>((r) => {
+        wake = r;
+      });
   };
   const hear = (s: Step) => {
     if (s.step === "listed") listed = s;
@@ -110,7 +140,8 @@ export async function checkAll(how: How = {}): Promise<boolean> {
     else rest.set(s.part, s.ok);
     wake();
   };
-  let stop = () => {}, result: Checked | undefined;
+  let stop = () => {},
+    result: Checked | undefined;
   root = how.setup ? "#setup .getting" : ".checking";
   if (!how.setup) put(book, GETTING);
   try {
@@ -119,19 +150,39 @@ export async function checkAll(how: How = {}): Promise<boolean> {
       put(leaf(), html`<h2>Signing in</h2>${steps(names)}`);
       openBook();
       say("Signing in");
-      const help = () => $(`${root} .leaf:not(.leaving) .help`), nth = (s: SiteName) => names.indexOf(s);
+      const help = () => $(`${root} .leaf:not(.leaving) .help`),
+        nth = (s: SiteName) => names.indexOf(s);
       const ok = await signInAll(crowdmark, {
         start: (s) => lineAt(nth(s))?.classList.add("going"),
         waiting: (s) => {
-          put(help(), html`<p>${TODO[s].todo}</p><div class="acts"><button class="check" data-window>Show the window</button><button class="plain" data-skip>${TODO[s].skip}</button></div>`);
+          put(
+            help(),
+            html`<p>${TODO[s].todo}</p><div class="acts"><button class="check" data-window>Show the window</button><button class="plain" data-skip>${TODO[s].skip}</button></div>`,
+          );
           if (!book.matches(":popover-open")) openBook();
-          const hint = setTimeout(() => put(help(), html`<p>${DUO_HINT}</p><div class="acts"><button class="check" data-window>Show the window</button><button class="plain" data-skip>${TODO[s].skip}</button></div>`), DUO_HINT_AFTER);
-          return () => { clearTimeout(hint); if (help()) put(help(), html``); };
+          const hint = setTimeout(
+            () =>
+              put(
+                help(),
+                html`<p>${DUO_HINT}</p><div class="acts"><button class="check" data-window>Show the window</button><button class="plain" data-skip>${TODO[s].skip}</button></div>`,
+              ),
+            DUO_HINT_AFTER,
+          );
+          return () => {
+            clearTimeout(hint);
+            if (help()) put(help(), html``);
+          };
         },
-        done: (s, good) => { mark(nth(s), good, good ? "" : "Skipped"); return pause(120); },
+        done: (s, good) => {
+          mark(nth(s), good, good ? "" : "Skipped");
+          return pause(120);
+        },
       });
       if (!ok) {
-        page(html`<h2>Not signed in</h2><p>Nothing was checked, and nothing changed.</p><div class="acts"><button class="check" data-again>Try again</button></div>`, " end");
+        page(
+          html`<h2>Not signed in</h2><p>Nothing was checked, and nothing changed.</p><div class="acts"><button class="check" data-again>Try again</button></div>`,
+          " end",
+        );
         idle(true);
         return false;
       }
@@ -144,16 +195,24 @@ export async function checkAll(how: How = {}): Promise<boolean> {
     let failed: Failure | undefined;
     const work = pretend
       ? (async () => {
-        await wait(500);
-        hear({ step: "listed", courses: app.saved.courses, crowdmark, failed: [] });
-        for (const course of app.saved.courses) hear({ step: "course", report: { course, on_learn: "Open", found: 0, outline: "NoDates", mentions: [], problems: [] } });
-        hear({ step: "rest", part: "Odyssey", ok: true });
-      })()
+          await wait(500);
+          hear({ step: "listed", courses: app.saved.courses, crowdmark, failed: [] });
+          for (const course of app.saved.courses)
+            hear({ step: "course", report: { course, on_learn: "Open", found: 0, outline: "NoDates", mentions: [], problems: [] } });
+          hear({ step: "rest", part: "Odyssey", ok: true });
+        })()
       : (async () => {
-        stop = await listen<Step>("progress", ({ payload }) => hear(payload));
-        result = await invoke<Checked>("check", { missing: !!how.missing, only: only ?? null });
-      })();
-    void work.catch((e: Failure) => { failed = e; }).then(() => { over = true; wake(); });
+          stop = await listen<Step>("progress", ({ payload }) => hear(payload));
+          result = await invoke<Checked>("check", { missing: !!how.missing, only: only ?? null });
+        })();
+    void work
+      .catch((e: Failure) => {
+        failed = e;
+      })
+      .then(() => {
+        over = true;
+        wake();
+      });
 
     say("Finding your classes");
     lineAt(0)?.classList.add("going");
@@ -163,13 +222,19 @@ export async function checkAll(how: How = {}): Promise<boolean> {
     mark(0, !failed);
     mark(1, !failed && !silent.some((p) => siteOf(p) === "Outline"));
     if (!failed) {
-      put($(`${root} .read`), html`${courses.map((c) => html`<span class="course${colour(c)}" data-read="${c}">${c}</span>`)}${how.setup && html`<span class="course" data-read="">Exams and seats</span>`}`);
+      put(
+        $(`${root} .read`),
+        html`${courses.map((c) => html`<span class="course${colour(c)}" data-read="${c}">${c}</span>`)}${how.setup && html`<span class="course" data-read="">Exams and seats</span>`}`,
+      );
       await pause(300);
     }
     for (const course of failed ? [] : courses) {
       const names = sites(!!listed?.crowdmark).filter((s) => s !== "Odyssey");
       say(`Reading ${course}`);
-      page(html`<h2${course.length > 12 ? html` class="long"` : ""}>${course}</h2>${how.setup && html`<p class="title">${how.setup.get(course) ?? ""}</p>`}${steps(names)}`, colour(course));
+      page(
+        html`<h2${course.length > 12 ? html` class="long"` : ""}>${course}</h2>${how.setup && html`<p class="title">${how.setup.get(course) ?? ""}</p>`}${steps(names)}`,
+        colour(course),
+      );
       reads(course);
       await pause(260);
       lineAt(0)?.classList.add("going");
@@ -206,18 +271,35 @@ export async function checkAll(how: How = {}): Promise<boolean> {
     // Anything she changed meanwhile is in there too.
     const fresh = await next(() => invoke<typeof app.saved>("saved"));
     if (fresh) {
-      if (occupied()) app.incoming = fresh; else take(fresh);
+      if (occupied()) app.incoming = fresh;
+      else take(fresh);
     }
     reading.again = undefined;
-    if (!app.incoming) { draw(); if (!first && !quiet) move("#attention .notice", { opacity: 0 }); }
+    if (!app.incoming) {
+      draw();
+      if (!first && !quiet) move("#attention .notice", { opacity: 0 });
+    }
     ending(news, first, !!how.setup);
     return true;
   } catch (error) {
     const f = error as Failure;
-    if (f.reason === "DifferentStudent" && !quiet) { book.hidePopover(); idle(true); state.different(f.detail); return false; }
-    if (f.reason === "NoSemester") { if (book.matches(":popover-open")) book.hidePopover(); state.noSemester(); return false; }
-    const text = f.reason === "Problem" ? (f.detail === "SignedOut" ? "Sign in again to look for changes." : why(f.detail, "LEARN")) : refused(f);
-    page(html`<h2>Couldn't check</h2><p>${text}</p><p>Everything you have is still here.</p><div class="acts"><button class="check" data-again>${f.reason === "Problem" && f.detail === "SignedOut" ? "Sign in" : "Try again"}</button></div>`, " end");
+    if (f.reason === "DifferentStudent" && !quiet) {
+      book.hidePopover();
+      idle(true);
+      state.different(f.detail);
+      return false;
+    }
+    if (f.reason === "NoSemester") {
+      if (book.matches(":popover-open")) book.hidePopover();
+      state.noSemester();
+      return false;
+    }
+    const text =
+      f.reason === "Problem" ? (f.detail === "SignedOut" ? "Sign in again to look for changes." : why(f.detail, "LEARN")) : refused(f);
+    page(
+      html`<h2>Couldn't check</h2><p>${text}</p><p>Everything you have is still here.</p><div class="acts"><button class="check" data-again>${f.reason === "Problem" && f.detail === "SignedOut" ? "Sign in" : "Try again"}</button></div>`,
+      " end",
+    );
     idle(true);
     return false;
   } finally {
@@ -226,26 +308,54 @@ export async function checkAll(how: How = {}): Promise<boolean> {
     reading.again = undefined;
     button.classList.remove("busy");
     button.textContent = "Check for changes";
-    if (!pretend) { if (!occupied() && !document.body.classList.contains("setup")) draw(); state.finished(); }
+    if (!pretend) {
+      if (!occupied() && !document.body.classList.contains("setup")) draw();
+      state.finished();
+    }
   }
 }
 
 function ending(news: News[], first: boolean, setup = false) {
-  const { reports, problems, unread, toured } = app.incoming ?? app.saved, gap = gaps(reports, problems, unread);
-  const title = first ? `${count(app.saved.entries.filter((e) => !e.need).length, "deadline")} found` : news.length ? count(news.length, "change") : "Nothing changed";
+  const { reports, problems, unread, toured } = app.incoming ?? app.saved,
+    gap = gaps(reports, problems, unread);
+  const title = first
+    ? `${count(app.saved.entries.filter((e) => !e.need).length, "deadline")} found`
+    : news.length
+      ? count(news.length, "change")
+      : "Nothing changed";
   const asking = app.items.filter((i) => question(i) === "date" && !i.need!.later).length;
-  if (!setup) page(html`<h2>${title}</h2>
-    ${first ? asking > 0 && html`<p>${asking === 1 ? "One thing needs" : `${asking} things need`} a date from you.</p>`
-      : news.length > 0 && html`<div class="found">${news.map((n) => { const i = item(n.id); return i && html`<button data-news="${n.id}">${tag(i.course)}<b>${nameOf(i)}</b><small>${told(n)}</small></button>`; })}</div>`}
+  if (!setup)
+    page(
+      html`<h2>${title}</h2>
+    ${
+      first
+        ? asking > 0 && html`<p>${asking === 1 ? "One thing needs" : `${asking} things need`} a date from you.</p>`
+        : news.length > 0 &&
+          html`<div class="found">${news.map((n) => {
+            const i = item(n.id);
+            return i && html`<button data-news="${n.id}">${tag(i.course)}<b>${nameOf(i)}</b><small>${told(n)}</small></button>`;
+          })}</div>`
+    }
     ${gap.slice(0, 3).map((g) => html`<p>${g.course && tag(g.course)} ${g.text.split(". ")[0].replace(/\.$/, "")}</p>`)}
-    ${(gap.length > 0 || !toured) && html`<div class="acts">${!toured && html`<button class="check" data-tour>Show me around</button>`}${gap.length > 0 && html`<button class="plain" data-gaps>See what to do</button>`}</div>`}`, " end");
+    ${(gap.length > 0 || !toured) && html`<div class="acts">${!toured && html`<button class="check" data-tour>Show me around</button>`}${gap.length > 0 && html`<button class="plain" data-gaps>See what to do</button>`}</div>`}`,
+      " end",
+    );
   if (gap.length) put(status, html`<button class="link">Something may be missing</button>`);
   else if (news.length && !first) put(status, html`<button class="link">${title}</button>`);
   else idle();
 }
 
-button.onclick = () => (app.practice && !state.running ? void checkAll({ pretend: true }) : state.running ? openBook() : app.saved.last_checked ? void checkAll() : state.first());
-status.onclick = ({ target }) => { if ((target as HTMLElement).closest("button")) openBook(); };
+button.onclick = () =>
+  app.practice && !state.running
+    ? void checkAll({ pretend: true })
+    : state.running
+      ? openBook()
+      : app.saved.last_checked
+        ? void checkAll()
+        : state.first();
+status.onclick = ({ target }) => {
+  if ((target as HTMLElement).closest("button")) openBook();
+};
 document.addEventListener("click", ({ target }) => {
   const d = (target as HTMLElement).closest<HTMLElement>(":is(.checking, .getting) button")?.dataset;
   if (!d) return;
@@ -255,9 +365,20 @@ document.addEventListener("click", ({ target }) => {
 book.addEventListener("click", ({ target }) => {
   const d = (target as HTMLElement).closest("button")?.dataset;
   if (!d) return;
-  if ("again" in d) { book.hidePopover(); if (app.saved.last_checked) void checkAll(); else state.first(); }
-  else if ("gaps" in d) { book.hidePopover(); app.at = "gaps"; open("attention"); draw(); $("#gaps")?.scrollIntoView({ block: "nearest" }); }
-  else if (d.news) { book.hidePopover(); visit(d.news); }
+  if ("again" in d) {
+    book.hidePopover();
+    if (app.saved.last_checked) void checkAll();
+    else state.first();
+  } else if ("gaps" in d) {
+    book.hidePopover();
+    app.at = "gaps";
+    open("attention");
+    draw();
+    $("#gaps")?.scrollIntoView({ block: "nearest" });
+  } else if (d.news) {
+    book.hidePopover();
+    visit(d.news);
+  }
 });
 document.addEventListener("click", ({ target }) => {
   const course = (target as HTMLElement).closest<HTMLElement>("#planner [data-retry]")?.dataset.retry;

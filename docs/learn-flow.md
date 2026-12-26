@@ -181,8 +181,6 @@ Limits: 3 courses at a time, a 30-second timeout, up to 2 retries for network er
 | `lib.rs` | `connect`, `check`, `cancel`, `disconnect`, plus progress events to the main window |
 | `main.ts` | The four steps above, in whichever UI direction you choose |
 
-`feed.rs` also needs a fix. It currently keeps entries such as "Quiz 1 - Availability Ends" as ordinary deadlines. They should become closing dates.
-
 `merge.rs` needs to match calendar events with the same assignment or quiz, so nothing shows twice.
 
 **Tests**, all against the local test server: every row of the table in section 6 that involves LEARN's answers, plus two pages of courses, the 200 "expired" page, 11:59 PM across the clock change, an end date without a due date, a calendar entry that is only a start or end date, and two different dates for one item.
@@ -210,5 +208,5 @@ Limits: 3 courses at a time, a 30-second timeout, up to 2 retries for network er
 - **Sign-in is noticed by looking at the window's address** every 0.7 seconds, not on page load. This also covers pages that change without loading.
 - **Calendar entries made by hand** are kept only if the title mentions an exam, midterm, final, test, quiz, assignment, "due" or "deadline". Otherwise every lecture would be listed. Cost: an exam with an unusual title is missed.
 - **Unticking a course hides its deadlines**, including Crowdmark's. They stay saved and return when it is ticked again.
-- **The student picks a semester** and its courses after signing in, and **course outlines** are fetched from outline.uwaterloo.ca. See "Semesters" and "Task 3" in NOTES.md.
+- **The student picks a semester** and its courses after signing in, and **course outlines** are fetched from outline.uwaterloo.ca. See "Semesters" and "Course outlines" in NOTES.md.
 - **Not built:** the calendar link offer and an "Add dates" button. Undated items have their own section.

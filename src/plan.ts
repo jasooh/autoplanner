@@ -88,7 +88,7 @@ export const mayBeDue = (i: Item, day: string, now: Now) =>
 export const byDate = (items: Item[]) =>
   items.filter((i) => i.at).sort((a, b) => compare(a.at!, b.at!) || a.course.localeCompare(b.course) || a.title.localeCompare(b.title));
 
-export type Kind = "date" | "two" | "clash" | "differs";
+type Kind = "date" | "two" | "clash" | "differs";
 /** What only she can answer about it. */
 export function question(i: Item): Kind | null {
   if (i.gone || i.done || i.past) return null;
@@ -97,11 +97,26 @@ export function question(i: Item): Kind | null {
 }
 
 export type Lesson = {
-  id: string; course: string; kind: string; section: string; day: string;
-  from: number; to: number; room: string | null; often: number[];
+  id: string;
+  course: string;
+  kind: string;
+  section: string;
+  day: string;
+  from: number;
+  to: number;
+  room: string | null;
+  often: number[];
 };
 const KINDS: Record<string, string> = {
-  LEC: "Lecture", TUT: "Tutorial", LAB: "Lab", SEM: "Seminar", DIS: "Discussion", STU: "Studio", PRJ: "Project", WRK: "Work term", CLN: "Clinic",
+  LEC: "Lecture",
+  TUT: "Tutorial",
+  LAB: "Lab",
+  SEM: "Seminar",
+  DIS: "Discussion",
+  STU: "Studio",
+  PRJ: "Project",
+  WRK: "Work term",
+  CLN: "Clinic",
 };
 export const kindName = (kind: string) => KINDS[kind] ?? "Class";
 
@@ -111,8 +126,15 @@ export function lessonsOn(all: Saved["lessons"], day: string): Lesson[] {
   for (const l of all.filter(meets)) {
     const id = `class/${l.course}/${l.kind}${l.section}/${day}/${l.from}`;
     found.set(id, {
-      id, day, course: l.course, kind: kindName(l.kind), section: l.section,
-      from: minutes(l.from), to: minutes(l.until), room: l.room, often: l.days,
+      id,
+      day,
+      course: l.course,
+      kind: kindName(l.kind),
+      section: l.section,
+      from: minutes(l.from),
+      to: minutes(l.until),
+      room: l.room,
+      often: l.days,
     });
   }
   return [...found.values()].sort((a, b) => a.from - b.from);
@@ -127,13 +149,14 @@ export function nextLesson(all: Saved["lessons"], now: Now, last: string): Lesso
 }
 
 /** Something with a place on the hours of a day. */
-export type Block = { from: number; to: number; lane: number; of: number };
+type Block = { from: number; to: number; lane: number; of: number };
 /** Things at the same time share the width of the day, side by side. Short ones
  * are drawn taller than they are, so they count as 44 minutes. */
 export function abreast<T extends { from: number; to: number }>(day: T[]): (T & Block)[] {
   const all = day.map((e) => ({ ...e, lane: 0, of: 1 })).sort((a, b) => a.from - b.from || b.to - a.to);
   const end = (e: Block) => Math.max(e.to, e.from + 44);
-  let group: (T & Block)[] = [], until = 0;
+  let group: (T & Block)[] = [],
+    until = 0;
   const close = () => {
     const of = Math.max(0, ...group.map((e) => e.lane)) + 1;
     for (const e of group) e.of = of;

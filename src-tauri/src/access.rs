@@ -55,8 +55,19 @@ impl Access {
 }
 
 async fn direct(client: &Client, url: &Url, accept: &str) -> Result<Reply, Problem> {
-    let failed = |e: reqwest::Error| if e.is_timeout() { Problem::Down } else { Problem::Offline };
-    let reply = client.get(url.clone()).header("Accept", accept).send().await.map_err(failed)?;
+    let failed = |e: reqwest::Error| {
+        if e.is_timeout() {
+            Problem::Down
+        } else {
+            Problem::Offline
+        }
+    };
+    let reply = client
+        .get(url.clone())
+        .header("Accept", accept)
+        .send()
+        .await
+        .map_err(failed)?;
     let retry = reply.headers().get("Retry-After");
     Ok(Reply {
         status: reply.status(),
@@ -75,7 +86,9 @@ async fn in_window(window: &WebviewWindow, url: &Url, accept: &str) -> Result<Re
     if here.origin() != url.origin() {
         return Err(Problem::SignedOut);
     }
-    window.eval(start_script(id, url, accept)).map_err(|_| Problem::SignedOut)?;
+    window
+        .eval(start_script(id, url, accept))
+        .map_err(|_| Problem::SignedOut)?;
 
     // A script's result can't be waited for, so ask until it is there.
     let started = Instant::now();

@@ -10,7 +10,8 @@ import { TAKEN } from "./words.ts";
 type Change = { add: string } | { rename: { id: number; name: string } } | { delete: number } | { put_back: number };
 
 async function save(action: Change): Promise<boolean> {
-  const { practice } = app, saved = await next(() => invoke<Saved>("category", { action, practice }));
+  const { practice } = app,
+    saved = await next(() => invoke<Saved>("category", { action, practice }));
   if (saved) take(saved);
   return !!saved;
 }
@@ -28,10 +29,14 @@ function open(name: string) {
 
 /** A new one, or `name` to change that one. `then` gets the new one's name. */
 export function edit(link: Where, name?: string, then: (name: string) => void = open) {
-  const box = $(".category"), was = name === undefined ? undefined : category(name);
+  const box = $(".category"),
+    was = name === undefined ? undefined : category(name);
   if (name !== undefined && !was) return;
-  put(box, html`<form class="edit"><label>${was ? "Name" : "New category"}<input name="category" value="${was?.name ?? ""}" autocomplete="off" maxlength="24"></label>
-    <div class="acts"><button class="check">${was ? "Save" : "Add"}</button>${was && html`<button type="button" class="plain" data-drop>Delete</button>`}</div></form>`);
+  put(
+    box,
+    html`<form class="edit"><label>${was ? "Name" : "New category"}<input name="category" value="${was?.name ?? ""}" autocomplete="off" maxlength="24"></label>
+    <div class="acts"><button class="check">${was ? "Save" : "Add"}</button>${was && html`<button type="button" class="plain" data-drop>Delete</button>`}</div></form>`,
+  );
   const input = box.querySelector("input")!;
   input.oninput = () => input.setCustomValidity("");
   box.onclick = async ({ target }) => {
@@ -69,12 +74,16 @@ export function edit(link: Where, name?: string, then: (name: string) => void = 
 /** Everything that was in it comes back too. */
 export async function putBack(id: number) {
   hush();
-  const done = await save({ put_back: id }), c = categories().find((x) => x.id === id);
-  if (done && c) open(c.name); else draw();
+  const done = await save({ put_back: id }),
+    c = categories().find((x) => x.id === id);
+  if (done && c) open(c.name);
+  else draw();
 }
 
 document.addEventListener("click", ({ target }) => {
-  const node = target as HTMLElement, link = node.closest<HTMLElement>("[data-new-category]"), old = node.closest<HTMLElement>("[data-rename]");
+  const node = target as HTMLElement,
+    link = node.closest<HTMLElement>("[data-new-category]"),
+    old = node.closest<HTMLElement>("[data-rename]");
   if (link && link.closest(".filter")) edit(link);
   if (old) edit(old, old.dataset.rename);
   const back = node.closest<HTMLElement>("[data-put-category]");

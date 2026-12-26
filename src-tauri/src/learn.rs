@@ -95,8 +95,7 @@ impl Learn {
         struct Availability {
             end_date: Option<DateTime<Utc>>,
         }
-        let folders: Vec<Folder> =
-            self.list(&format!("{}/dropbox/folders/", course.org_unit_id)).await?;
+        let folders: Vec<Folder> = self.list(&format!("{}/dropbox/folders/", course.org_unit_id)).await?;
         Ok(folders
             .into_iter()
             .filter(|f| !f.is_hidden)
@@ -133,11 +132,7 @@ impl Learn {
     }
 
     /// Finds exams and other dates that are only in the calendar.
-    pub async fn calendar(
-        &self,
-        courses: &[Course],
-        now: DateTime<Utc>,
-    ) -> Result<Vec<Deadline>, Problem> {
+    pub async fn calendar(&self, courses: &[Course], now: DateTime<Utc>) -> Result<Vec<Deadline>, Problem> {
         let time = |t: DateTime<Utc>| t.to_rfc3339_opts(SecondsFormat::Millis, true);
         let (from, to) = (time(now - Days::new(14)), time(now + Days::new(240)));
         let mut found = vec![];
@@ -172,8 +167,9 @@ impl Learn {
         }
         let mut found = vec![];
         for batch in courses.chunks(BATCH) {
-            let items: Vec<Item> =
-                self.list(&format!("content/myItems/?orgUnitIdsCSV={}", ids(batch))).await?;
+            let items: Vec<Item> = self
+                .list(&format!("content/myItems/?orgUnitIdsCSV={}", ids(batch)))
+                .await?;
             for i in items.into_iter().filter(|i| i.due_date.is_some() && !i.is_exempt) {
                 let course = i.org_unit_id.find(batch)?;
                 found.push(Deadline {
@@ -233,7 +229,11 @@ fn undated(source: Source, source_id: String, course: &Course, title: &str) -> D
 }
 
 fn ids(courses: &[Course]) -> String {
-    courses.iter().map(|c| c.org_unit_id.to_string()).collect::<Vec<_>>().join(",")
+    courses
+        .iter()
+        .map(|c| c.org_unit_id.to_string())
+        .collect::<Vec<_>>()
+        .join(",")
 }
 
 #[derive(Deserialize)]
@@ -263,7 +263,12 @@ struct Openness {
 
 impl Enrolment {
     fn course(self, now: DateTime<Utc>) -> Course {
-        let Openness { is_active, can_access, start_date, end_date } = self.access;
+        let Openness {
+            is_active,
+            can_access,
+            start_date,
+            end_date,
+        } = self.access;
         let when = if start_date.is_some_and(|t| t > now) {
             When::OpensLater(start_date)
         } else if !can_access {
@@ -299,7 +304,10 @@ impl OrgUnit {
             OrgUnit::Number(n) => Some(*n),
             OrgUnit::Text(t) => t.parse().ok(),
         };
-        courses.iter().find(|c| Some(c.org_unit_id) == id).ok_or(Problem::Unreadable)
+        courses
+            .iter()
+            .find(|c| Some(c.org_unit_id) == id)
+            .ok_or(Problem::Unreadable)
     }
 }
 
@@ -321,8 +329,7 @@ impl Event {
     /// `None` for opening times, and for events that are not course work.
     fn deadline(self, course: &Course) -> Option<Deadline> {
         static WORK: LazyLock<Regex> = LazyLock::new(|| {
-            Regex::new(r"(?i)\b(exams?|midterms?|finals?|tests?|quiz(zes)?|due|deadline|assignments?)\b")
-                .unwrap()
+            Regex::new(r"(?i)\b(exams?|midterms?|finals?|tests?|quiz(zes)?|due|deadline|assignments?)\b").unwrap()
         });
         let (title, by_title) = entry_kind(self.title.trim());
         let kind = match self.event_type {
@@ -331,7 +338,11 @@ impl Event {
             Some(2 | 4) => EntryKind::Opens,
             _ => by_title,
         };
-        let day = self.start_day.as_deref().and_then(toronto_day).filter(|_| self.is_all_day_event);
+        let day = self
+            .start_day
+            .as_deref()
+            .and_then(toronto_day)
+            .filter(|_| self.is_all_day_event);
         let at = day.or(self.start_date_time);
         let (due_at, closes_at) = match kind {
             EntryKind::Opens => return None,
@@ -368,13 +379,18 @@ pub(crate) mod testing {
 
     pub fn learn_at(server: &TestServer) -> Learn {
         let (access, base) = client(server);
-        Learn { access, base, versions: Versions { lp: "1.50".into(), le: "1.80".into() } }
+        Learn {
+            access,
+            base,
+            versions: Versions {
+                lp: "1.50".into(),
+                le: "1.80".into(),
+            },
+        }
     }
 
     pub fn enrolment(id: u64, name: &str, access: &str) -> String {
-        format!(
-            r#"{{"OrgUnit":{{"Id":{id},"Name":"{name}","Code":"x_{id}"}},"Access":{{{access}}}}}"#
-        )
+        format!(r#"{{"OrgUnit":{{"Id":{id},"Name":"{name}","Code":"x_{id}"}},"Access":{{{access}}}}}"#)
     }
 
     pub const OPEN: &str = r#""IsActive":true,"CanAccess":true,"StartDate":null,"EndDate":null"#;
@@ -443,8 +459,8 @@ mod tests {
     #[tokio::test]
     async fn a_page_that_repeats_is_an_error_not_a_loop() {
         let server = TestServer::start(|_| {
-            let page = enrolments(&[enrolment(11, "CS 136", OPEN)])
-                .replace("\"HasMoreItems\":false", "\"HasMoreItems\":true");
+            let page =
+                enrolments(&[enrolment(11, "CS 136", OPEN)]).replace("\"HasMoreItems\":false", "\"HasMoreItems\":true");
             response("200 OK", "", &page)
         });
         assert_eq!(learn_at(&server).list_courses(now()).await, Err(Problem::Unreadable));
@@ -482,9 +498,14 @@ mod tests {
             {"Id":2,"Name":"Secret","IsHidden":true,"DueDate":null,"Availability":null}
         ]"#);
         let found = learn_at(&server).assignments(&cs136()).await.unwrap();
-        let expected = Deadline { closes_at: at(FEB5_LATE), ..learn("1", "A3", FEB3_LATE) };
+        let expected = Deadline {
+            closes_at: at(FEB5_LATE),
+            ..learn("1", "A3", FEB3_LATE)
+        };
         assert_eq!(found, [expected]);
-        assert!(server.next_request().contains("get /d2l/api/le/1.80/11/dropbox/folders/ "));
+        assert!(server
+            .next_request()
+            .contains("get /d2l/api/le/1.80/11/dropbox/folders/ "));
         let shown = found[0].due_at.unwrap().with_timezone(&chrono_tz::America::Toronto);
         assert_eq!(shown.to_string(), "2027-02-03 23:59:00 EST");
     }
@@ -570,8 +591,10 @@ mod tests {
             event(4, "A4 - Due", "null"),
         ])
         .await;
-        let shown: Vec<_> =
-            found.iter().map(|d| (d.title.as_str(), d.due_at, d.closes_at)).collect();
+        let shown: Vec<_> = found
+            .iter()
+            .map(|d| (d.title.as_str(), d.due_at, d.closes_at))
+            .collect();
         assert_eq!(
             shown,
             [
@@ -598,7 +621,10 @@ mod tests {
     #[tokio::test]
     async fn all_day_exam_is_a_day_not_a_time() {
         let all_day = event(1, "Midterm", "1")
-            .replace("\"StartDateTime\":\"2027-02-04T04:59:00.000Z\"", "\"StartDateTime\":null")
+            .replace(
+                "\"StartDateTime\":\"2027-02-04T04:59:00.000Z\"",
+                "\"StartDateTime\":null",
+            )
             .replace("\"IsAllDayEvent\":false", "\"IsAllDayEvent\":true")
             .replace("\"StartDay\":null", "\"StartDay\":\"2027-02-03T00:00:00.000\"");
         let found = calendar(&[all_day]).await;
@@ -623,15 +649,22 @@ mod tests {
         let server = TestServer::start(move |_| response("200 OK", "", &body));
         let found = learn_at(&server).content(&[cs136()]).await.unwrap();
         assert_eq!(found.len(), 1);
-        assert_eq!((found[0].course.as_str(), found[0].source), ("CS 136", Source::LearnContent));
+        assert_eq!(
+            (found[0].course.as_str(), found[0].source),
+            ("CS 136", Source::LearnContent)
+        );
         assert_eq!(found[0].due_at, at(FEB3_LATE));
     }
 
     #[tokio::test]
     async fn many_courses_are_asked_for_in_batches() {
         let server = ok(r#"{"Next":null,"Objects":[]}"#);
-        let courses: Vec<_> =
-            (0..101).map(|i| Course { org_unit_id: 1000 + i, ..cs136() }).collect();
+        let courses: Vec<_> = (0..101)
+            .map(|i| Course {
+                org_unit_id: 1000 + i,
+                ..cs136()
+            })
+            .collect();
         learn_at(&server).content(&courses).await.unwrap();
         assert!(server.next_request().contains("1099"));
         assert!(server.next_request().contains("1100"));
