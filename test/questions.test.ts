@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { on, semester, settled, type Item, type Sites } from "./bench.ts";
-import { b, check, click, entry, has, lacks, one, page, reopen, row, shut, start } from "./tools.ts";
+import { b, check, click, entry, has, lacks, one, page, reopen, row, shut, side, start } from "./tools.ts";
 
 // Needs attention
 
@@ -139,6 +139,29 @@ test("what is on the calendar already isn't asked about, but can be", async () =
   await click('[data-answer="2027-02-10"]');
   await click('.timer [data-time=""]');
   assert.equal((await entry("Lab 2")).when!.day, "2027-02-10");
+});
+
+test("a date of her own that is undone from the list leaves nothing behind", async () => {
+  await start({
+    courses: ["CS 136"],
+    items: [
+      { source: "LearnDropbox", course: "CS 136", title: "Lab 2: Sensors", when: on("02-05 23:59") },
+      { source: "Outline", course: "CS 136", title: "Lab 2" },
+    ],
+  });
+  await click("#tab-attention");
+  await click("#attention .noted-list summary");
+  await click("#attention .noted-list [data-ask]");
+  await click('[data-answer="2027-02-10"]');
+  await click('.timer [data-time=""]');
+  await has("#attention .waiting", "Lab 2 Wed, Feb 10");
+  await click("#tab-list");
+  await row("Lab 2").click();
+  await side().locator('[data-do="unanswer"]').click();
+  await page.waitForFunction(() => !document.querySelector("#list")!.textContent!.includes("Feb 10"));
+  await click("#tab-attention");
+  await has("#attention h2", "Nothing needs a date");
+  await has("#attention .noted-list", "Lab 2 Lab 2: Sensors, Fri, Feb 5");
 });
 
 test("something with no date gets a day, then a time", async () => {

@@ -336,3 +336,40 @@ test("what she adds later turns up on a site without a double", async () => {
   await shut();
   await has("#list .rows", "Sat, Feb 13 CS 136 A4");
 });
+
+test("a click anywhere in the box to add goes to what she types", async () => {
+  await start(one("02-20 17:00"));
+  await click("#list .add");
+  await page.fill(".line input", "stat 230 quiz fri");
+  await page.waitForTimeout(500);
+  const box = (await page.locator(".line").boundingBox())!,
+    middle = box.x + box.width / 2;
+  for (const [x, y] of [
+    [box.x + 4, box.y + 4],
+    [middle, box.y + 4],
+    [box.x + box.width - 4, box.y + 20],
+    [middle, box.y + box.height - 25],
+    [middle, box.y + box.height - 4],
+  ]) {
+    await page.evaluate(() => (document.activeElement as HTMLElement).blur());
+    await page.mouse.click(x, y);
+    assert.equal(await page.evaluate(() => document.activeElement?.closest(".line input") !== null), true, `${x - box.x}, ${y - box.y}`);
+    assert.equal(await page.inputValue(".line input"), "stat 230 quiz fri");
+  }
+  await click(".line .plain");
+  await page.waitForFunction(() => document.querySelector<HTMLElement>(".line")!.hidden);
+});
+
+test("the empty part of a time box opens the list of times", async () => {
+  await start(one("02-20 17:00"));
+  await click("#tab-calendar");
+  await page.locator("#calendar [data-add]").first().click({ force: true });
+  await page.waitForSelector(".new [name=from]");
+  // The list is the browser's own, so it is seen from what a click lands on.
+  const box = page.locator(".new [name=from]"),
+    { width, height } = (await box.boundingBox())!;
+  const opened = () => page.evaluate(() => document.querySelector(".new [name=from]:open") !== null);
+  assert.equal(await opened(), false);
+  await box.click({ position: { x: width / 2 + 10, y: height / 2 } });
+  await page.waitForFunction(() => document.querySelector(".new [name=from]:open"));
+});

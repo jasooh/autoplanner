@@ -131,6 +131,12 @@ input.oninput = () => {
   parts();
 };
 $(".line .plain").onclick = shutLine;
+// The whole box is one field to her, so a click on any empty part of it counts.
+box.addEventListener("mousedown", (e) => {
+  if ((e.target as HTMLElement).closest("input, button")) return;
+  e.preventDefault();
+  input.focus();
+});
 document.addEventListener("pointerdown", ({ target }) => {
   // Clicking elsewhere puts an empty line away.
   if (

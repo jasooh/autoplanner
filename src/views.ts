@@ -439,7 +439,7 @@ export const order: string[] = [];
 /** On the calendar as something else, but she wants to give it a date. */
 export const asked = new Set<string>();
 export function wanted(): Item[] {
-  const all = app.items.filter((i) => !i.gone && (pending(i) || settled.has(i.id)));
+  const all = app.items.filter((i) => !i.gone && (pending(i) || (settled.has(i.id) && i.at)));
   for (const i of all) if (!order.includes(i.id)) order.push(i.id);
   return all.sort((a, b) => order.indexOf(a.id) - order.indexOf(b.id));
 }

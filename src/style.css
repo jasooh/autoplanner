@@ -1313,6 +1313,20 @@ calendar-month::part(selected):hover {
   min-height: 0;
 }
 
+/* All of a time box opens the list of times, not only its clock. The numbers
+ * are left alone, for typing. */
+input[type="time"]::-webkit-datetime-edit {
+  flex: none;
+}
+input[type="time"]::-webkit-calendar-picker-indicator {
+  flex: 1;
+  height: 20px;
+  padding: 0;
+  background-position: right center;
+  background-size: 16px;
+  background-repeat: no-repeat;
+}
+
 /* Adding */
 button.add[data-add] {
   height: 28px;
@@ -1545,6 +1559,7 @@ button.add[data-add]:hover {
   border: 1px solid #8f8a99;
   border-radius: 8px;
   background: #fff;
+  cursor: text;
 }
 .line:focus-within {
   border-color: var(--plum);
